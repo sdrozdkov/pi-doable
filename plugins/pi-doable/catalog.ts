@@ -1,20 +1,12 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { git } from './git.ts'
+export { git } from './git.ts'
+import { theme } from './designs.ts'
 import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import type { Brief } from './contract.ts'
 
-export async function git(repo: string, args: string[], env = {}) {
-  return (
-    await promisify(execFile)('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
-      cwd: repo,
-      env: { PATH: process.env.PATH, ...env },
-      timeout: 15000,
-    })
-  ).stdout.trim()
-}
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 const warning = 'Check placeholder copy and unverified claims before release.'
 type Manifest = {
@@ -74,8 +66,10 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
   if (!name || !brief.goal.trim() || !slug.test(id) || id.length > 48) throw Error('Invalid brief')
-  const brand = brief.brand?.trim() || name,
-    designSystem = brief.designSystem?.trim() || 'starter@1.0.0'
+  const designSystem = brief.designSystem?.trim() || 'starter@1.0.0'
+  const design = designSystem === 'starter@1.0.0' ? undefined : await theme(repo, designSystem)
+  const brand = brief.brand?.trim() || design?.brand || name
+  if (design && design.brand !== brand) throw Error('Brand mismatch')
   const manifest = {
     id,
     name,
@@ -114,6 +108,7 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
       audience: brief.audience || 'Everyone is welcome.',
       cta: brief.cta || 'Find out more',
     })
+    if (design) await writeFile(join(app, 'src/design.css'), design.css)
     await put('landing.json', manifest)
     await put('brief.json', brief)
     const env = { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root }
@@ -138,6 +133,59 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
       base,
       '-m',
       `Create ${id}`,
+    )
+    await run('update-ref', 'HEAD', sha, base)
+    return card
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+// Update only the manifest and reserved generated stylesheet. Never check out,
+// follow links, overwrite layout or promote a stale selection.
+export async function adoptDesign(
+  repo: string,
+  { id, from, to }: { id: string; from: string; to: string },
+) {
+  const base = await git(repo, ['rev-parse', 'HEAD'])
+  const current = (await listSites(repo, base)).find((s) => s.id === id)
+  if (
+    !current ||
+    current.designSystem !== from ||
+    from === to ||
+    from.split('@')[0] !== to.split('@')[0]
+  )
+    throw Error('Stale or incompatible pin')
+  const design = await theme(repo, to)
+  if (design.brand !== current.brand) throw Error('Brand mismatch')
+  const path = `sites/${id}`
+  const manifest = JSON.parse(await git(repo, ['show', `${base}:${path}/landing.json`]))
+  manifest.designSystem = to
+  const card = validate(manifest, id)
+  const root = await mkdtemp(join(tmpdir(), 'adopt-'))
+  try {
+    const run = (...args: string[]) => git(repo, args, { GIT_INDEX_FILE: join(root, 'index') })
+    await run('read-tree', base)
+    for (const [file, data] of [
+      ['landing.json', JSON.stringify(manifest, null, 2) + '\n'],
+      ['src/design.css', design.css],
+    ] as const) {
+      const temp = join(root, 'data')
+      await writeFile(temp, data)
+      const hash = await run('hash-object', '-w', '--no-filters', temp)
+      await run('update-index', '--cacheinfo', '100644', hash, `${path}/${file}`)
+    }
+    const sha = await run(
+      '-c',
+      'user.name=Landing sites',
+      '-c',
+      'user.email=sites@example.invalid',
+      'commit-tree',
+      await run('write-tree'),
+      '-p',
+      base,
+      '-m',
+      `Adopt ${to} on ${id}`,
     )
     await run('update-ref', 'HEAD', sha, base)
     return card

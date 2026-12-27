@@ -10,7 +10,7 @@ export const Route = createFileRoute('/details')({
     ],
   }),
   component: () => (
-    <main className="grid min-h-dvh place-content-center bg-[#f7e6bf] p-8 text-[#102e28] [overflow-wrap:anywhere]">
+    <main className="brand-surface grid min-h-dvh place-content-center bg-[#f7e6bf] p-8 text-[#102e28] [overflow-wrap:anywhere]">
       <h1 className="text-5xl tracking-tight">{details.heading}</h1>
       <p className="my-8 max-w-xl text-2xl">{hero.audience}</p>
       <Link to="/" className="py-4 underline">

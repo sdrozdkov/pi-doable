@@ -5,19 +5,19 @@ export const Route = createFileRoute('/')({ component: LandingPage })
 
 function LandingPage() {
   return (
-    <main className="grid min-h-dvh items-center gap-10 bg-[#102e28] px-[8vw] py-12 text-[#fffbea] lg:grid-cols-[1.1fr_1fr]">
+    <main className="brand-surface grid min-h-dvh items-center gap-10 bg-[#102e28] px-[8vw] py-12 text-[#fffbea] lg:grid-cols-[1.1fr_1fr]">
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <div className="mb-10 flex items-center gap-3 font-medium">
-          <span aria-hidden="true" className="inline-block size-5 rounded-t-full bg-[#ffaf66]" />
+          <span aria-hidden="true" className="brand-mark inline-block size-5 rounded-t-full bg-[#ffaf66]" />
           {hero.brand}
         </div>
         <h1 className="text-[clamp(3.25rem,7.5vw,7.5rem)] leading-none font-medium tracking-[-0.065em]">
           {hero.heading}
         </h1>
-        <p className="mt-6 max-w-lg text-xl leading-relaxed text-[#d2e4db]">{hero.description}</p>
+        <p className="brand-copy mt-6 max-w-lg text-xl leading-relaxed text-[#d2e4db]">{hero.description}</p>
         <Link
           to="/details"
-          className="mt-9 inline-flex items-center gap-6 rounded-full bg-[#ffbf7c] px-6 py-4 font-semibold text-[#102e28] hover:bg-white"
+          className="brand-action mt-9 inline-flex items-center gap-6 rounded-full bg-[#ffbf7c] px-6 py-4 font-semibold text-[#102e28] hover:bg-white"
         >
           {hero.cta}
           <span aria-hidden="true">→</span>

@@ -1,5 +1,6 @@
 import { DraftEditor } from './draft-editor.tsx'
-import { Catalog, CatalogView, type Card, type Brief } from './contract.ts'
+import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
+import { Catalog, CatalogView, type Card, type Design, type Brief } from './contract.ts'
 import styles from './catalog.module.css'
 import { useEffect, useState } from 'react'
 import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
@@ -95,6 +96,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
       return () => clearTimeout(t)
     }
   }, [launch])
+  const [designs, setDesigns] = useState<Static<typeof Design>[]>([])
   const [cards, setCards] = useState<Static<typeof Card>[]>([])
   const [query, search] = useState('')
   const [proposal, propose] = useState<Static<typeof Brief>>()
@@ -104,6 +106,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     const result = await action.run((ctx) => browse.find({ query: '' }, ctx))
     if (result.kind === 'done') {
       setCards(result.value)
+      const available = await action.run((ctx) => browse.designs(ctx))
+      if (available.kind === 'done') setDesigns(available.value)
       if (initial && create) {
         const pending = await action.run((ctx) => create.pending(ctx))
         if (pending.kind === 'done' && pending.value[0]) {
@@ -175,12 +179,11 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
             Defaults: English, your site name as brand, starter@1.0.0, general audience and a
             details page.
           </p>
+          <DesignPicker designs={designs} proposal={proposal} />
           <details open={!!proposal}>
             <summary>Customize the brief</summary>
             {Object.entries({
               id: 'Identifier',
-              brand: 'Brand',
-              designSystem: 'Design system (name@1.0.0)',
               audience: 'Audience message',
               cta: 'Call to action',
               assets: 'Asset notes',
@@ -200,6 +203,11 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
         </form>
       ) : (
         <>
+          <DesignManager
+            held={held}
+            designs={designs}
+            added={(design) => setDesigns((old) => [...old, design])}
+          />
           <div className={styles.row}>
             <input
               type="search"
@@ -218,6 +226,16 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               <div>
                 {site.brand} / {site.designSystem}
               </div>
+              <Adoption
+                key={site.designSystem}
+                site={site}
+                held={held}
+                designs={designs}
+                updated={(card) => {
+                  setLaunch(undefined)
+                  setCards((old) => old.map((s) => (s.id === card.id ? card : s)))
+                }}
+              />
               <p>{site.warning}</p>
               {launch?.id === site.id ? (
                 <a

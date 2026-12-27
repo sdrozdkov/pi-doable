@@ -1,4 +1,14 @@
-import { arr, opt, participant, admin, method, obj, str, viewer } from '@earendil-works/pi-roam/v1'
+import {
+  arr,
+  opt,
+  editor,
+  participant,
+  admin,
+  method,
+  obj,
+  str,
+  viewer,
+} from '@earendil-works/pi-roam/v1'
 import { sites } from './plugin.ts'
 
 export const messages = sites.messages({
@@ -8,6 +18,8 @@ export const messages = sites.messages({
     title: 'Shared starter',
     catalog: 'Landing sites',
     createSite: 'Create site',
+    manage: 'Manage design systems',
+    designError: 'Check the adaptation, version and current site pin. Refresh before retrying.',
     failed: 'Check the brief, unique identifier, version and project configuration, then retry.',
     preview: 'Preview',
     prepare: 'Prepare preview',
@@ -67,6 +79,8 @@ export const CopyPatch = obj({
 })
 export const DraftChange = obj({ id: str(), version: str(), copy: DraftCopy })
 export const Draft = obj({ base: str(), shared: str(), version: str(), copy: DraftCopy })
+export const Guidance = obj({ pin: str(), untrustedGuidance: str() })
+export const Design = obj({ pin: str(), brand: str(), paper: str(), ink: str(), accent: str() })
 export const Catalog = sites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
@@ -84,6 +98,11 @@ export const Catalog = sites.thing('catalog', {
     prepare: method(obj({ id: str() }), Ticket),
     find: method(obj({ query: str() }), arr(Card)),
     create: method(Brief, Card),
+    publishDesign: method(obj({ source: str({ max: 180000 }) }), Design),
+    designSource: method(obj({ pin: str() }), str()),
+    designs: method(undefined, arr(Design)),
+    adoptDesign: method(obj({ id: str(), from: str(), to: str() }), Card),
+    guidance: method(undefined, Guidance),
   },
   ticks: {
     editDraft: {
@@ -98,16 +117,26 @@ export const Catalog = sites.thing('catalog', {
       atLeast: viewer,
       for: 'people',
     },
-    browse: { label: messages.message('preview'), gives: ['find', 'focus'], atLeast: viewer },
+    browse: {
+      label: messages.message('preview'),
+      gives: ['find', 'focus', 'designs'],
+      atLeast: viewer,
+    },
     propose: {
       label: messages.message('catalog'),
-      gives: ['browse', 'suggest', 'select', 'suggestEdit'],
+      gives: ['browse', 'suggest', 'select', 'guidance', 'suggestEdit'],
       atLeast: participant,
     },
     createSite: {
       label: messages.message('createSite'),
-      gives: ['propose', 'pending', 'create'],
+      gives: ['propose', 'pending', 'create', 'adoptDesign'],
       atLeast: participant,
+      for: 'people',
+    },
+    manageDesigns: {
+      label: messages.message('manage'),
+      gives: ['publishDesign', 'designSource'],
+      atLeast: editor,
       for: 'people',
     },
   },
