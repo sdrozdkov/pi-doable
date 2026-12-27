@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
@@ -75,6 +76,28 @@ it('draft edits belong to this participant in this session, survive restart and 
         c,
       ),
     )
+  // Hold Git after admission, while this authenticated operation is still pending.
+  const path = process.env.PATH
+  const blocked = join(root, 'blocked')
+  const release = join(root, 'release')
+  writeFileSync(join(root, 'git'), `#!/bin/sh
+  touch "${blocked}"
+  while [ ! -f "${release}" ]; do sleep 0.02; done
+  exec /usr/bin/git "$@"
+  `, { mode: 0o700 })
+  process.env.PATH = `${root}:${path}`
+  const pending = assert.rejects(save())
+  try {
+    for (let n = 0; n < 200 && !existsSync(blocked); n++) await delay(10)
+    assert.ok(existsSync(blocked))
+    await k.role(project, project, { kind: 'person', person: alice.person }, 'viewer')
+  } finally {
+    process.env.PATH = path
+    writeFileSync(release, '')
+  }
+  await pending
+  await k.role(project, project, { kind: 'person', person: alice.person }, 'participant')
+  assert.equal((await read()).copy.heading, 'Studio')
   assert.equal((await save()).copy.heading, 'Morning market')
   await k.reload()
   assert.equal((await read()).copy.heading, 'Morning market')

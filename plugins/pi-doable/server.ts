@@ -1,7 +1,7 @@
 import { draftLocation, editDraft } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
-import type { Static } from '@earendil-works/pi-roam/v1'
+import type { Context, Static } from '@earendil-works/pi-roam/v1'
 import { adoptDesign, createSite, listSites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
@@ -239,11 +239,19 @@ export default defineFacet((host) => {
         if (focus.size >= 256) focus.delete(focus.keys().next().value!)
         focus.set(key, id)
       }
-      async function draft(id: string, change?: Static<typeof DraftChange>) {
+      async function draft(id: string, ctx: Context, change?: Static<typeof DraftChange>) {
         const repo = await access('editDraft')
         if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
         try {
-          return await editDraft(repo, workspace, caller.person, id, change)
+          const save = change && {
+            change,
+            authorize: async () => {
+              const current = await access('editDraft')
+              ctx.abortSignal?.throwIfAborted()
+              return current
+            },
+          }
+          return await editDraft(repo, workspace, caller.person, id, save)
         } catch {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
@@ -273,8 +281,8 @@ export default defineFacet((host) => {
             ctx,
           )
         },
-        draft: ({ id }) => draft(id),
-        saveDraft: (change) => draft(change.id, change),
+        draft: ({ id }, ctx) => draft(id, ctx),
+        saveDraft: (change, ctx) => draft(change.id, ctx, change),
         suggest: async (brief) => {
           await access('propose')
           if (proposals.size >= 128) proposals.delete(proposals.keys().next().value!)
