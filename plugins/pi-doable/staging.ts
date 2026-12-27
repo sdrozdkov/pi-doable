@@ -116,6 +116,8 @@ async function probe(live: Deployment, path: string) {
   if (!total) throw Error('Empty response')
   return Buffer.concat(chunks).toString('utf8')
 }
+class Unhealthy extends Error {}
+
 async function launch(repo: string, artifact: string, revision: string) {
   const project = 'stage-' + token(),
     dir = join(repo + '.staging', project)
@@ -150,7 +152,7 @@ async function launch(repo: string, artifact: string, revision: string) {
       if (html?.includes('<html')) return { live, html }
       await delay(300)
     }
-    throw Error('Unhealthy')
+    throw new Unhealthy('Unhealthy')
   } catch (error) {
     await stop(repo, project).catch(() => {})
     throw error
@@ -229,18 +231,28 @@ export async function deploy(
   target: Target,
   request: string,
 ) {
-  const old = await current(repo, id, target)
-  const { live } = await launch(repo, artifact, revision)
+  let failure: 'route' | 'access' | 'startup' = 'route'
+  let live: Deployment | undefined
   try {
+    const old = await current(repo, id, target)
+    failure = 'startup'
+    live = (await launch(repo, artifact, revision)).live
+    failure = 'route'
     const tmp = join(repo + '.staging', live.project + '.tmp')
     await writeFile(tmp, JSON.stringify({ ...live, request }), { mode: 0o600 })
+    failure = 'access'
     if ((await authorize()) !== repo) throw Error('Access changed')
+    failure = 'route'
     await rename(tmp, descriptor(repo, id, target))
+    if (old) await stop(repo, old.project).catch(() => {})
+    return 'live' as const
   } catch (error) {
-    await stop(repo, live.project).catch(() => {})
-    throw error
+    if (live) {
+      await rm(join(repo + '.staging', live.project + '.tmp'), { force: true }).catch(() => {})
+      await stop(repo, live.project).catch(() => {})
+    }
+    return error instanceof Unhealthy ? ('health' as const) : failure
   }
-  if (old) await stop(repo, old.project).catch(() => {})
 }
 
 // A Pi restart preserves Compose projects, but a missing or replaced runner

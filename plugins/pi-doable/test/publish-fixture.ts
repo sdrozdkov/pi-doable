@@ -152,4 +152,5 @@ esac
     { mode: 0o700 },
   )
   process.env.PATH = dir + ':' + path
+  return relay
 }

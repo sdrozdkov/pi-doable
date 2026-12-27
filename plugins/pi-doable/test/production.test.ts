@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
+import { mkdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { current } from '../staging.ts'
 import { fixture, stagingFixture } from './publish-fixture.ts'
 
 it('local production requires Owner configuration and current project Editor access', async (t) => {
@@ -123,4 +126,48 @@ it('staging approvals cannot authorize production, even when the target is switc
   delete process.env.PI_DOABLE_RELEASE_BINDINGS
   assert.match((await confirm(job)).message, /not approved for production/)
   assert.equal(git('rev-parse', 'HEAD'), shared)
+})
+
+it('records lost production access after merge without replacing the live route', async (t) => {
+  const { k, alice, a, project, thing, check, save, repo, git } = await fixture(t)
+  const relay = await stagingFixture(t)
+  process.env.PI_DOABLE_PRODUCTION = 'local'
+  await k.role(project, project, { kind: 'person', person: alice.person }, 'editor')
+  const site = { id: 'studio', target: 'production' } as const
+  const publish = ({ candidate, request }: { candidate: string; request?: string }) =>
+    k.holding(alice, a, thing, (ref, c) => ref.publish!({ ...site, candidate, request }, c))
+  const first = await publish(await check(site.target))
+  assert.equal(first.state, 'live', first.message)
+  await save('Updated studio')
+  const ready = await check(site.target)
+  assert.equal(ready.state, 'ready', ready.message)
+  relay.once('request', () => {
+    delete process.env.PI_DOABLE_PRODUCTION
+  })
+  const failed = await publish(ready)
+  process.env.PI_DOABLE_PRODUCTION = 'local'
+  assert.equal(git('rev-parse', 'HEAD'), ready.candidate)
+  assert.equal((await current(repo, site.id, site.target))?.request, first.request)
+  const rows = await k.holding(alice, a, thing, (ref, c) => ref.releases!(site, c))
+  assert.deepEqual(rows[0].result, failed)
+  assert.equal(failed.state, 'blocked')
+  assert.match(failed.message, /access/i)
+})
+
+it('reports a route replacement failure without exposing the descriptor path', async (t) => {
+  const { k, alice, a, project, thing, check, repo } = await fixture(t)
+  const relay = await stagingFixture(t)
+  process.env.PI_DOABLE_PRODUCTION = 'local'
+  await k.role(project, project, { kind: 'person', person: alice.person }, 'editor')
+  const site = { id: 'studio', target: 'production' }
+  const { candidate, request } = await check(site.target)
+  const path = join(repo + '.staging', 'studio.production.json')
+  relay.once('request', () => mkdirSync(path))
+  const failed = await k.holding(alice, a, thing, (ref, c) =>
+    ref.publish!({ ...site, candidate, request }, c),
+  )
+  rmSync(path, { recursive: true })
+  assert.equal(failed.state, 'blocked')
+  assert.match(failed.message, /route/)
+  assert.ok(!failed.message.includes(repo))
 })

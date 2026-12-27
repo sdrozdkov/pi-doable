@@ -179,11 +179,19 @@ export async function release(scope: Scope, candidate?: string, request?: string
             return true
           })
           if (merged) {
-            result.message = `Merged, but ${target} health check failed. Previous release kept. Check server rendering and Docker, then retry.`
-            await deploy(repo, id, result.artifact, candidate, authorize, target, result.request!)
-            result.checks = [...result.checks, 'Health']
-            result.state = 'live'
-            result.message = `Published to ${target}.`
+            const outcome = await deploy(repo, id, result.artifact, candidate, authorize, target, result.request!)
+            if (outcome === 'live') {
+              result.checks = [...result.checks, 'Health']
+              result.state = 'live'
+              result.message = `Published to ${target}.`
+            } else {
+              result.message = {
+                route: `Merged, but the ${target} route could not be updated. Check server storage and permissions.`,
+                access: `Merged, but ${target} access changed. Previous release kept. Verify publishing access and run checks again.`,
+                startup: `Merged, but ${target} could not start. Previous release kept. Check Docker and the Compose configuration.`,
+                health: `Merged, but ${target} health check failed. Previous release kept. Check server rendering and Docker, then retry.`,
+              }[outcome]
+            }
           }
         } catch {
           // Keep the current phase's safe message, never expose Git/Docker stderr.
