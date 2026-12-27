@@ -1,27 +1,79 @@
 import { randomBytes } from 'node:crypto'
 import { createServer, request, type IncomingMessage } from 'node:http'
 
-type Grant = { expires: number; canRead: () => boolean | Promise<boolean> }
-type Config = { origin: string; piOrigin: string; port: number; upstream: string; relayKey: string }
+type Route = {
+  integration?: (body: unknown) => Promise<unknown>
+  touch?: () => void
+  target: URL
+  authorization: string
+}
+type Grant = Route & { origin: string; expires: number; canRead: () => boolean | Promise<boolean> }
+type Config = {
+  origin: string
+  draftOrigin?: string
+  sharedHosts?: boolean
+  piOrigin: string
+  port: number
+  upstream?: string
+  relayKey?: string
+}
 const cookie = '__Host-pi-doable'
 const sessionSeconds = 15 * 60
 const token = () => randomBytes(32).toString('hex')
 
 // One trusted, loopback-only listener per configured preview. The HTTPS ingress
 // forwards only the dedicated preview hostname, never Pi's own origin.
-export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Config) {
-  const target = new URL(upstream)
+export function startPreview({
+  origin,
+  piOrigin,
+  port,
+  draftOrigin,
+  sharedHosts,
+  upstream,
+  relayKey,
+}: Config) {
+  const target = upstream ? new URL(upstream) : undefined
   if (
-    !/^[a-f0-9]{64}$/.test(relayKey) ||
+    (relayKey !== undefined && !/^[a-f0-9]{64}$/.test(relayKey)) ||
     ![origin, piOrigin].every((url) => new URL(url).origin === url && url.startsWith('https://')) ||
     new URL(origin).hostname === new URL(piOrigin).hostname ||
-    target.origin !== upstream ||
-    target.protocol !== 'http:' ||
-    target.hostname !== '127.0.0.1'
+    !!target !== !!relayKey ||
+    (target &&
+      (target.origin !== upstream ||
+        target.protocol !== 'http:' ||
+        target.hostname !== '127.0.0.1'))
   ) {
     throw new Error('Expected distinct HTTPS hosts and a loopback HTTP upstream')
   }
-  const authorization = `Bearer ${relayKey}`
+  if (
+    draftOrigin &&
+    (new URL(draftOrigin).origin !== draftOrigin ||
+      !draftOrigin.startsWith('https://') ||
+      !/^[a-z0-9.-]+$/.test(new URL(draftOrigin).hostname))
+  )
+    throw Error('Invalid drafts host')
+  function requestOrigin(req: IncomingMessage) {
+    return draftOrigin || sharedHosts ? `https://${req.headers.host}` : origin
+  }
+  function allowed(value: string) {
+    if (value === origin) return true
+    if (!value.startsWith('https://')) return false
+    const sharedSuffix = '.' + new URL(origin).host
+    if (
+      sharedHosts &&
+      value.endsWith(sharedSuffix) &&
+      /^s-[a-f0-9]{32}$/.test(value.slice(8, -sharedSuffix.length))
+    )
+      return new URL(value).hostname !== new URL(piOrigin).hostname
+    if (!draftOrigin) return false
+    const suffix = '.' + new URL(draftOrigin).host
+    return (
+      value.endsWith(suffix) &&
+      /^[a-z0-9-]+$/.test(value.slice(8, -suffix.length)) &&
+      new URL(value).hostname !== new URL(piOrigin).hostname
+    )
+  }
+  const fallback = target ? { target, authorization: `Bearer ${relayKey}` } : undefined
   const launches = new Map<string, Grant>()
   const sessions = new Map<string, Grant>()
   let closed = false
@@ -61,12 +113,13 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
       ?.split(/; */)
       .find((s) => s.startsWith(cookie + '='))
       ?.slice(cookie.length + 1)
-    return sessions.get(key ?? '')
+    const grant = sessions.get(key ?? '')
+    return grant?.origin === requestOrigin(req) ? grant : undefined
   }
   async function exchange(req: IncomingMessage) {
     if (
       req.method !== 'POST' ||
-      req.headers.origin !== origin ||
+      req.headers.origin !== requestOrigin(req) ||
       !req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')
     )
       return
@@ -78,9 +131,9 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
     const code = new URLSearchParams(body).get('code') ?? ''
     const grant = launches.get(code)
     launches.delete(code)
-    if (!grant || !(await permitted(grant))) return
+    if (!grant || grant.origin !== requestOrigin(req) || !(await permitted(grant))) return
     const id = token()
-    sessions.set(id, { canRead: grant.canRead, expires: Date.now() + sessionSeconds * 1000 })
+    sessions.set(id, { ...grant, expires: Date.now() + sessionSeconds * 1000 })
     return id
   }
   const server = createServer(async (req, res) => {
@@ -89,6 +142,7 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
     res.setHeader('X-Robots-Tag', 'noindex, nofollow')
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; worker-src 'none'")
     const deny = () => res.writeHead(403).end()
+    if (!allowed(requestOrigin(req))) return deny()
     // Pi only allows same-origin form actions. A top-level link carries a
     // short-lived grant in the fragment, never in an HTTP request target.
     if (req.url === '/_preview/launch' && req.method === 'GET') {
@@ -121,15 +175,40 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
         .end()
     }
     const grant = session(req)
+    if (req.url === '/_preview/integrations') {
+      if (
+        !grant?.integration ||
+        req.method !== 'POST' ||
+        req.headers.origin !== grant.origin ||
+        req.headers['content-type'] !== 'application/json' ||
+        !Number(req.headers['content-length']) ||
+        Number(req.headers['content-length']) > 1024
+      )
+        return deny()
+      try {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk)
+        if (!(await permitted(grant))) return deny()
+        const result = await grant.integration(JSON.parse(Buffer.concat(chunks).toString()))
+        grant.touch?.()
+        return res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify(result))
+      } catch {
+        return deny()
+      }
+    }
     if (
       !req.url?.startsWith('/') ||
       !['GET', 'HEAD'].includes(req.method ?? '') ||
       req.headers['service-worker'] ||
-      (req.headers.origin && req.headers.origin !== origin) ||
+      (req.headers.origin && req.headers.origin !== requestOrigin(req)) ||
       !(await permitted(grant))
     )
       return deny()
-    if (res.destroyed) return
+    if (res.destroyed || !grant) return
+    const { target, authorization } = grant
+    grant.touch?.()
     monitor(grant, res)
     // Forward only starter assets and rendering requests. Never pass Pi or
     // gateway credentials, upstream cookies, redirects or CORS policy through.
@@ -164,7 +243,7 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
     if (
       req.method !== 'GET' ||
       !req.url?.startsWith('/') ||
-      req.headers.origin !== origin ||
+      req.headers.origin !== requestOrigin(req) ||
       req.headers['sec-websocket-protocol'] !== 'vite-hmr' ||
       !key ||
       !(await permitted(grant))
@@ -172,7 +251,8 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
       client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
-    if (client.destroyed) return
+    if (client.destroyed || !grant) return
+    const { target, authorization } = grant
     monitor(grant, client)
     sockets.add(client)
     const bridge = request(target, {
@@ -231,13 +311,16 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
   })
   return {
     ready,
-    issue(canRead: Grant['canRead']) {
+    issue(canRead: Grant['canRead'], route: Route | undefined = fallback, launchOrigin = origin) {
       if (closed || !server.listening) throw Error('Preview not listening')
       for (const grants of [launches, sessions]) {
         for (const [id, grant] of grants) if (grant.expires <= Date.now()) grants.delete(id)
       }
       const code = token()
-      launches.set(code, { canRead, expires: Date.now() + 30_000 })
+      if (!route || route.target.protocol !== 'http:' || route.target.hostname !== '127.0.0.1')
+        throw Error('Not a private relay')
+      if (!allowed(launchOrigin)) throw Error('Unknown launch origin')
+      launches.set(code, { ...route, origin: launchOrigin, canRead, expires: Date.now() + 30_000 })
       return code
     },
     close() {

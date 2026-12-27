@@ -6,4 +6,12 @@ root=$(cd "${PI_ROAM_ROOT:-../plugins/pi-doable/node_modules/@earendil-works/pi-
 chrome=${CHROME_BIN:-$(node -p "require('playwright').chromium.executablePath()")}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-env -i PATH="$PATH" HOME="$tmp" ROAM_ROOT="$root" CHROME_BIN="$chrome" node live.mjs "$fixture"
+if [ "${CATALOG:-}" = 1 ]; then
+  mkdir -p "$tmp/.docker/cli-plugins"
+  for tool in docker-compose docker-buildx; do
+    if [ -x "$HOME/.docker/cli-plugins/$tool" ]; then
+      ln -s "$HOME/.docker/cli-plugins/$tool" "$tmp/.docker/cli-plugins/$tool"
+    fi
+  done
+fi
+env -i RESTORE_SMOKE="${RESTORE_SMOKE:-}" PUBLISH_FLOW="${PUBLISH_FLOW:-}" INTEGRATIONS="${INTEGRATIONS:-}" REVIEW_FLOW="${REVIEW_FLOW:-}" DRAFTS="${DRAFTS:-}" DESIGN_FLOW="${DESIGN_FLOW:-}" CATALOG="${CATALOG:-}" EVIDENCE="${EVIDENCE:-}" PATH="$PATH" HOME="$tmp" ROAM_ROOT="$root" CHROME_BIN="$chrome" node live.mjs "$fixture"

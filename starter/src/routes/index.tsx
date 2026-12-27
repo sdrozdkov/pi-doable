@@ -1,16 +1,40 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Art } from '../art'
+import { PreviewTests } from '../integrations'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import hero from '../hero.en.json'
 
 export const Route = createFileRoute('/')({ component: LandingPage })
 
 function LandingPage() {
   return (
-    <main className="grid min-h-dvh place-content-center bg-teal-950 px-6 py-16 text-amber-50">
-      <div className="max-w-3xl">
-        <div aria-hidden="true" className="mb-8 h-12 w-24 rounded-t-full bg-orange-300" />
-        <h1 className="text-6xl font-medium tracking-tight sm:text-8xl">{hero.heading}</h1>
-        <p className="mt-6 max-w-lg text-xl leading-relaxed text-teal-100">{hero.description}</p>
+    <>
+      <Hero />
+      {import.meta.env.DEV && <PreviewTests />}
+    </>
+  )
+}
+
+function Hero() {
+  return (
+    <main className="brand-surface grid min-h-dvh items-center gap-10 bg-ink px-[8vw] py-12 text-paper lg:grid-cols-[1.1fr_1fr]">
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <div className="mb-10 flex items-center gap-3 font-medium">
+          <span aria-hidden="true" className="brand-mark inline-block size-5 rounded-t-full bg-[#ffaf66]" />
+          {hero.brand}
+        </div>
+        <h1 className="text-[clamp(3.25rem,7.5vw,7.5rem)] leading-none font-medium tracking-[-0.065em]">
+          {hero.heading}
+        </h1>
+        <p className="brand-copy mt-6 max-w-lg text-xl leading-relaxed text-[#d2e4db]">{hero.description}</p>
+        <Link
+          to="/details"
+          className="brand-action mt-9 inline-flex items-center gap-6 rounded-full bg-accent px-6 py-4 font-semibold text-ink hover:bg-white"
+        >
+          {hero.cta}
+          <span aria-hidden="true">→</span>
+        </Link>
       </div>
+      <Art />
     </main>
   )
 }

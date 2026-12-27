@@ -24,6 +24,11 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const review = process.env.REVIEW_FLOW === '1'
+const integrations = process.env.INTEGRATIONS === '1'
+const drafts = process.env.DRAFTS === '1'
+const design = process.env.DESIGN_FLOW === '1'
+const catalog = process.env.CATALOG === '1'
 const hero = join(root, 'starter/src/hero.en.json'),
   before = readFileSync(hero)
 let server,
@@ -76,7 +81,7 @@ try {
   const temp = tcp(),
     port = await listen(temp)
   temp.close()
-  const origin = `https://127.0.0.1:${await ingress(() => port)}`
+  const origin = `https://${catalog ? 'shared.test' : '127.0.0.1'}:${await ingress(() => port)}`
   const host = `pi.test:${await ingress(() => piPort)}`,
     pi = `https://${host}`
   stage = 'testServer'
@@ -108,12 +113,44 @@ try {
   )
   Object.assign(process.env, {
     PI_DOABLE_PROJECT: workspace,
+    ...(['production', 'rollback'].includes(process.env.PUBLISH_FLOW) && {
+      PI_DOABLE_PRODUCTION: 'local',
+    }),
     PI_DOABLE_PI_ORIGIN: pi,
     PI_DOABLE_ORIGIN: origin,
     PI_DOABLE_PORT: String(port),
-    PI_DOABLE_UPSTREAM: 'http://127.0.0.1:5174',
-    PI_DOABLE_RELAY_KEY: readFileSync(join(root, 'key'), 'utf8').trim(),
+    ...(drafts && {
+      PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
+      PI_DOABLE_IDLE_SECONDS: integrations ? '120' : '16',
+      PI_DOABLE_DRAFT_LIMIT: '2',
+      PI_DOABLE_CPUS: '1',
+    }),
+    ...(!catalog && {
+      PI_DOABLE_UPSTREAM: 'http://127.0.0.1:5174',
+      PI_DOABLE_RELAY_KEY: readFileSync(join(root, 'key'), 'utf8').trim(),
+    }),
   })
+  if (catalog) {
+    const repo = join(dir, 'sites.git')
+    execFileSync('git', ['init', '--bare', '-q', repo])
+    const git = (...args) =>
+      execFileSync('git', args, { cwd: repo, input: '', encoding: 'utf8' }).trim()
+    const base = git(
+      '-c',
+      'user.name=Demo',
+      '-c',
+      'user.email=test@example.org',
+      'commit-tree',
+      git('mktree'),
+      '-m',
+      'base',
+    )
+    git('update-ref', 'HEAD', base)
+    Object.assign(process.env, {
+      PI_DOABLE_REPO: repo,
+      PI_DOABLE_STARTER: resolve(root, 'starter'),
+    })
+  }
   server = await server.restart(ctx)
   piPort = server.port
   store = await thingsStore(server.host, ctx)
@@ -142,7 +179,13 @@ try {
     ctx,
   )
   const thing = await store.make(
-    { workspace, kind: 'doable.sites.preview', name: 'Shared starter', input: {}, by },
+    {
+      workspace,
+      kind: catalog ? 'doable.sites.catalog' : 'doable.sites.preview',
+      name: catalog ? 'Landing sites' : 'Shared starter',
+      input: {},
+      by,
+    },
     ctx,
   )
   const path = targetPath([store.pi, workspace, session], {
@@ -155,14 +198,30 @@ try {
     executablePath: process.env.CHROME_BIN,
     args: [
       '--no-proxy-server',
-      '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP *.shared.test 127.0.0.1, MAP *.drafts.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     ],
   })
   const previews = []
-  for (const [role, width] of [
-    ['viewer', 1280],
-    ['participant', 375],
-  ]) {
+  for (const [role, width] of drafts
+    ? [
+        ['participant', 375],
+        ['editor', 1280],
+        ['viewer', 1280],
+      ]
+    : design
+      ? [
+          ['editor', 1280],
+          ['participant', 375],
+        ]
+      : catalog
+        ? [
+            ['participant', 375],
+            ['viewer', 1280],
+          ]
+        : [
+            ['viewer', 1280],
+            ['participant', 375],
+          ]) {
     stage = `${role} invitation`
     const { link } = await store.createInvite({ workspace, role, by, caller: by }, ctx)
     const context = await browser.newContext({
@@ -202,6 +261,51 @@ try {
       }
     }, ctx)
     stage = `${role} prepare`
+    if (drafts || review) {
+      previews.push({ role, width, context, page, person: member.person })
+      continue
+    }
+    if (catalog) {
+      const fresh = await store.makeWorkspace(
+        { workspace, kind: 'pi.sessions.session', name: 'Campaigns', input: { shared: true }, by },
+        ctx,
+      )
+      if (!design) {
+        const { Catalog } = await import('../plugins/pi-doable/contract.ts')
+        await server.host.root(
+          async (c) => {
+            const ref = await c.get(Catalog.contract, { workspace: fresh, thing })
+            assert.equal(ref.create, undefined)
+            if (role === 'participant')
+              await ref.suggest(
+                {
+                  id: 'open-studio-summer',
+                  name: 'Field Notes',
+                  goal: 'A monthly journal of quiet places and wild trails.',
+                },
+                c,
+              )
+            else assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
+          },
+          ctx,
+          { principal: { kind: 'worker', session: sessionOf(fresh) } },
+        )
+      }
+      const url = targetPath([store.pi, workspace, fresh], {
+        kind: 'thing',
+        thing,
+        workspace: fresh,
+      })
+      const preview = await (
+        await (design ? import('./design.mjs') : import('./catalog.mjs'))
+      ).catalogFlow({ page, context, width, pi, path: url, origin, role })
+      await store.unsetRole(
+        { workspace, party: { kind: 'person', person: member.person }, caller: by },
+        ctx,
+      )
+      assert.equal((await preview.reload()).status(), 403)
+      continue
+    }
     await page.goto(pi + path)
     await page.getByRole('button', { name: 'Prepare preview' }).click()
     stage = `${role} launch`
@@ -219,20 +323,73 @@ try {
     assert(ws.url().startsWith(origin.replace('https', 'wss') + '/'))
     previews.push({ preview, ws, person: member.person })
   }
-  stage = 'edit'
-  changed = true
-  writeFileSync(hero, JSON.stringify({ heading: 'Changed in session', description: 'Live edit' }))
-  for (const { preview } of previews)
-    await preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
-  stage = 'revocation'
-  for (const { preview, person, ws } of previews) {
-    assert(!ws.isClosed())
-    const closed = ws.waitForEvent('close', { timeout: 5000 })
-    await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
-    await closed
-    assert.equal((await preview.reload()).status(), 403)
+  if (review) {
+    stage = 'revision review'
+    await (
+      await import('./review.mjs')
+    ).reviewFlow({
+      previews,
+      server,
+      store,
+      pi,
+      path,
+      session,
+      thing,
+      ctx,
+      workspace,
+      by,
+      sessionOf,
+      sessions: await import(
+        pathToFileURL(join(process.env.ROAM_ROOT, 'dist/plugins/sessions/contract.js'))
+      ),
+    })
   }
-  console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
+  if (drafts) {
+    stage = 'session drafts'
+    const flow = process.env.PUBLISH_FLOW === 'rollback'
+      ? './rollback.mjs'
+      : process.env.PUBLISH_FLOW === 'production'
+        ? './production.mjs'
+        : ['1', 'bindings'].includes(process.env.PUBLISH_FLOW)
+          ? './publish.mjs'
+          : integrations ? './integrations.mjs' : './drafts.mjs'
+    await (await import(flow)).draftFlow({
+      fixtureRoot: dir,
+      previews,
+      listen,
+      listeners,
+      server,
+      store,
+      by,
+      workspace,
+      thing,
+      pi,
+      ctx,
+      targetPath,
+      sessionOf,
+      restart: async () => {
+        server = await server.restart(ctx)
+        piPort = server.port
+        return server
+      },
+    })
+  }
+  if (!catalog) {
+    stage = 'edit'
+    changed = true
+    writeFileSync(hero, JSON.stringify({ heading: 'Changed in session', description: 'Live edit' }))
+    for (const { preview } of previews)
+      await preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
+    stage = 'revocation'
+    for (const { preview, person, ws } of previews) {
+      assert(!ws.isClosed())
+      const closed = ws.waitForEvent('close', { timeout: 5000 })
+      await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
+      await closed
+      assert.equal((await preview.reload()).status(), 403)
+    }
+    console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
+  }
 } catch (err) {
   console.error(stage, err.name, err.code ?? 'failed')
   process.exitCode = 1

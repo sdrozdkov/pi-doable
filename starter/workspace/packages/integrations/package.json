@@ -1,0 +1,9 @@
+{
+  "name": "@landing/integrations",
+  "private": true,
+  "version": "1.0.0",
+  "files": [
+    "integrations.tsx",
+    "integrations.en.json"
+  ]
+}

@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { mkdirSync } from 'node:fs'
+
+export async function catalogFlow({ page, context, width, pi, path, origin, role }) {
+  const shot = async (tab, label) => {
+    if (!process.env.EVIDENCE) return
+    mkdirSync(resolve('../evidence/2'), { recursive: true })
+    await tab.screenshot({ path: resolve(`../evidence/2/${label}-${width}.png`) })
+  }
+  page.setDefaultTimeout(12000)
+  await page.goto(pi + path)
+  const create = page.getByRole('button', { name: 'New site' })
+  if (role === 'participant') {
+    for (const [name, goal] of [
+      ['Field Notes', 'A monthly journal of quiet places and wild trails.'],
+      ['Open Studio', 'Spend a Saturday learning to print, bind and share your own books.'],
+    ]) {
+      if (name === 'Field Notes') {
+        await page.getByText(/Suggested in chat/).waitFor()
+        assert.equal(await page.getByLabel('Site name').inputValue(), name)
+        assert.equal(await page.getByLabel('Campaign brief').inputValue(), goal)
+        await page.getByLabel('Call to action').fill('   ')
+        await shot(page, 'brief')
+      } else {
+        await create.click()
+        await page.getByLabel('Site name').fill(name)
+        await page.getByLabel('Campaign brief').fill(goal)
+      }
+      await page.getByRole('button', { name: 'Create site' }).click()
+      await page.getByRole('heading', { name }).waitFor()
+    }
+    await page
+      .getByText(/unverified/)
+      .first()
+      .waitFor()
+    await shot(page, 'catalog')
+  } else {
+    await page.waitForFunction(
+      () => document.querySelector('input[type=search]')?.value === 'open-studio',
+    )
+    assert.equal(await create.count(), 0)
+    const count = await page.getByRole('button', { name: 'Prepare preview' }).count()
+    console.log('Focused site count', count)
+    assert.equal(count, 1)
+    await page.getByRole('heading', { name: 'Open Studio' }).waitFor()
+    await shot(page, 'catalog')
+  }
+  const name = width < 500 ? 'Field Notes' : 'Open Studio'
+  await page.getByRole('searchbox').fill(name)
+  const prepare = page.getByRole('button', { name: 'Prepare preview' })
+  await prepare.click()
+  const open = page.getByRole('link', { name: 'Open preview in new tab' })
+  await Promise.race([
+    open.waitFor({ timeout: 90000 }),
+    page
+      .getByText(/Preview unavailable/)
+      .waitFor({ timeout: 90000 })
+      .then(() => {
+        throw Error('Preview denied')
+      }),
+  ])
+  const parent = new URL(origin).host
+  origin = new URL(await open.getAttribute('href')).origin
+  assert(origin.endsWith('.' + parent))
+  const probe = await context.newPage()
+  assert.equal((await probe.goto(origin)).status(), 403)
+  await probe.close()
+  const [tab] = await Promise.all([context.waitForEvent('page'), open.click()])
+  await tab.getByRole('heading', { name }).waitFor()
+  await tab.waitForLoadState('networkidle')
+  assert.equal(tab.url(), origin + '/')
+  assert(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  const ssr = await tab.reload()
+  assert.match(ssr.headers()['x-robots-tag'], /noindex/)
+  assert((await ssr.text()).includes(`>${name}</h1>`))
+  await shot(tab, 'preview')
+  const action = tab.getByRole('link', { name: 'Find out more' })
+  console.log('Named action links', await action.count())
+  assert.equal(await action.count(), 1)
+  await action.click()
+  await tab.waitForURL(origin + '/details')
+  await tab.getByRole('link', { name: 'Back to home' }).waitFor()
+  const read = (path) => tab.evaluate(async (path) => (await fetch(path)).text(), path)
+  assert.match(await read('/robots.txt'), /Disallow: \//)
+  assert.match(await read('/sitemap.xml'), /<urlset/)
+  if (role === 'viewer') {
+    await page.getByRole('searchbox').fill('Field Notes')
+    await prepare.click()
+    await open.waitFor({ timeout: 90000 })
+    const [other] = await Promise.all([context.waitForEvent('page'), open.click()])
+    await other.getByRole('heading', { name: 'Field Notes' }).waitFor()
+    await tab.reload()
+    await tab.getByRole('link', { name: 'Back to home' }).click()
+    await tab.getByRole('heading', { name, exact: true }).waitFor()
+    await other.reload()
+    await other.getByRole('link', { name: 'Find out more' }).click()
+    await other.getByRole('link', { name: 'Back to home' }).click()
+    await other.getByRole('heading', { name: 'Field Notes' }).waitFor()
+  }
+  console.log('PASS', role, width, name)
+  return tab
+}

@@ -1,4 +1,7 @@
 {
+  "brand": "New project",
   "heading": "A new beginning",
-  "description": "This is the first draft of your landing site. Change the headline to see your edits here."
+  "description": "This is the first draft of your landing site. Change the headline to see your edits here.",
+  "cta": "Find out more",
+  "audience": "Everyone is welcome."
 }

@@ -1,0 +1,11 @@
+{
+  "name": "@landing/tooling",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": { "pins": "node pins.mjs" },
+  "dependencies": {
+    "@landing/assets": "workspace:1.0.0",
+    "@landing/design": "workspace:1.0.0",
+    "@landing/integrations": "workspace:1.0.0"
+  }
+}

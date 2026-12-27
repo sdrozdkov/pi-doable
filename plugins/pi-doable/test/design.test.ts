@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import { it } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { ids } from '@earendil-works/pi-roam/v1/testing'
+import { siteFixture } from './site-fixture.ts'
+
+it('only maintainers publish immutable packages with retrievable source', async (t) => {
+  const { k, project, creator, reader, thing } = await siteFixture(t)
+  const editor = await k.person('Maintainer')
+  const party = { kind: 'person', person: editor.person } as const
+  await k.role(project, project, party, 'editor')
+  const source = readFileSync('../../validation/fixtures/cove.json', 'utf8')
+  const publish = (who = editor, input = source) =>
+    k.holding(who, project, thing, (ref, c) => ref.publishDesign!({ source: input }, c))
+  const pin = 'cove@1.0.0'
+  await assert.rejects(publish(creator))
+  await k.role(project, thing, { kind: 'person', person: creator.person }, 'editor')
+  await assert.rejects(publish(creator), { code: 'forbidden' })
+  await assert.rejects(publish(reader))
+  await assert.rejects(publish(editor, source.replace('#352431', 'url(https://example.org)')))
+  const custom = JSON.parse(source)
+  custom.pin = 'dot@1.0.0'
+  custom.components.button = { css: 'border-radius: 6px; letter-spacing: 2px;' }
+  custom.tokens.font = { woff2: 'dot.woff2', fallback: 'serif' }
+  custom.originals['dot.woff2'] =
+    'data:font/woff2;base64,' + readFileSync('../../validation/fixtures/dot.woff2', 'base64')
+  const reviewed = JSON.stringify(custom)
+  await assert.rejects(publish(editor, reviewed.replace('6px', '6px; } body { color: red')))
+  await assert.rejects(publish(editor, reviewed.replace('data:font', 'https://host/font')))
+  await publish(editor, reviewed)
+  assert.equal(
+    await k.holding(editor, project, thing, (ref, c) => ref.designSource!({ pin: custom.pin }, c)),
+    reviewed,
+  )
+  await publish()
+  await assert.rejects(publish(editor, source.replace('square', 'pill')))
+  const brief = { name: 'Studio', goal: 'Book a class', designSystem: pin }
+  await k.holding(creator, project, thing, async (ref, c) => {
+    await assert.rejects(ref.create!({ ...brief, designSystem: 'missing@1.0.0' }, c))
+    const site = await ref.create!(brief, c)
+    assert.equal(site.brand, 'Cove Press')
+    await ref.create!({ ...brief, name: 'Books' }, c)
+  })
+  const v2 = 'cove@2.0.0'
+  await publish(editor, source.replace(pin, v2).replace('editorial', 'informal'))
+  const agent = { kind: 'worker', session: ids.session('team') } as const
+  await k.holding(agent, project, thing, async (ref, c) => {
+    assert.equal(ref.publishDesign, undefined)
+    assert.equal(ref.designSource, undefined)
+    assert.equal(ref.adoptDesign, undefined)
+    await assert.rejects(ref.guidance!(c))
+    await ref.select!({ name: 'Books' }, c)
+    assert.deepEqual(await ref.guidance!(c), {
+      pin,
+      untrustedGuidance: 'Use an editorial voice. Give headlines room; reserve rust for actions.',
+    })
+  })
+  const adopter = await k.person('Adopter')
+  await k.role(project, project, { kind: 'person', person: adopter.person }, 'participant')
+  const upgrade = { id: 'studio', from: pin, to: v2 }
+  await assert.rejects(k.holding(reader, project, thing, (ref, c) => ref.adoptDesign!(upgrade, c)))
+  await k.holding(creator, project, thing, async (ref, c) => {
+    assert.deepEqual(
+      (await ref.find!({ query: '' }, c)).map((s) => s.designSystem),
+      [pin, pin],
+    )
+    await k.holding(adopter, project, thing, (ref, c) => ref.adoptDesign!(upgrade, c))
+    await assert.rejects(ref.adoptDesign!(upgrade, c))
+    assert.deepEqual(
+      (await ref.find!({ query: '' }, c)).map((s) => s.designSystem),
+      [pin, v2],
+    )
+  })
+  await k.holding(reader, project, thing, async (ref, c) => {
+    const { history } = await ref.review!({ id: 'studio' }, c)
+    assert.deepEqual(history.map((change) => change.actor), [adopter.person, creator.person])
+  })
+  await k.holding(agent, project, thing, async (ref, c) => {
+    await ref.select!({ name: 'Studio' }, c)
+    assert.match((await ref.guidance!(c)).untrustedGuidance, /informal/)
+  })
+  await k.holding(editor, project, thing, async (ref, c) => {
+    assert.equal(await ref.designSource!({ pin }, c), source)
+    assert.deepEqual((await ref.designs!(c)).slice(0, 1), [
+      { pin, brand: 'Cove Press', paper: '#f4eadb', ink: '#352431', accent: '#a13723' },
+    ])
+    await k.role(project, project, party, 'participant')
+    await assert.rejects(ref.publishDesign!({ source: source.replace(pin, 'cove@3.0.0') }, c))
+  })
+})

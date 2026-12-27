@@ -1,9 +1,37 @@
-import { admin, method, obj, str, viewer } from '@earendil-works/pi-roam/v1'
+import {
+  arr,
+  PersonId,
+  bool,
+  opt,
+  num,
+  editor,
+  participant,
+  admin,
+  method,
+  obj,
+  str,
+  viewer,
+} from '@earendil-works/pi-roam/v1'
 import { sites } from './plugin.ts'
 
 export const messages = sites.messages({
   en: {
+    publish: 'Publish to staging',
+    routeMismatch: 'Live route mismatch: no release history for this target.',
+    production: 'Publish to local production',
+    resolve: 'Resolve comments',
+    review: 'Review shared revision',
+    reviewFailed: 'Review unavailable. Check the comment and refresh the shared revision.',
+    configureHook: 'Approve preview webhooks',
+    integrationError: 'Connection unavailable. Check site approvals and refresh.',
+    draft: 'Edit session draft',
+    draftFailed: 'Draft unavailable or changed. Reopen it in your session and try again.',
     title: 'Shared starter',
+    catalog: 'Landing sites',
+    createSite: 'Create site',
+    manage: 'Manage design systems',
+    designError: 'Check the adaptation, version and current site pin. Refresh before retrying.',
+    failed: 'Check the brief, unique identifier, version and project configuration, then retry.',
     preview: 'Preview',
     prepare: 'Prepare preview',
     open: 'Open preview in new tab',
@@ -11,7 +39,12 @@ export const messages = sites.messages({
   },
 })
 export const PreviewView = sites.view('preview')
-export const Ticket = obj({ origin: str(), code: str() })
+export const Ticket = obj({
+  origin: str(),
+  code: str(),
+  revision: opt(str()),
+  linkWindowMs: opt(num()),
+})
 export const Preview = sites.thing('preview', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
@@ -26,3 +59,191 @@ export const Preview = sites.thing('preview', {
     },
   },
 })
+
+export const Brief = obj({
+  name: str({ min: 1, max: 80 }),
+  goal: str({ min: 1, max: 320 }),
+  id: opt(str({ max: 48 })),
+  brand: opt(str({ max: 80 })),
+  designSystem: opt(str({ max: 80 })),
+  audience: opt(str({ max: 120 })),
+  cta: opt(str({ max: 80 })),
+  assets: opt(str({ max: 240 })),
+  integrations: opt(str({ max: 240 })),
+  constraints: opt(str({ max: 240 })),
+})
+export const Card = obj({
+  id: str(),
+  name: str(),
+  brand: str(),
+  designSystem: str(),
+  warning: str(),
+})
+export const DraftCopy = obj({
+  heading: str({ min: 1, max: 120 }),
+  description: str({ min: 1, max: 500 }),
+  brand: str({ min: 1, max: 80 }),
+  audience: str({ min: 1, max: 240 }),
+  cta: str({ min: 1, max: 80 }),
+})
+export const CopyPatch = obj({
+  heading: opt(str({ min: 1, max: 120 })),
+  description: opt(str({ min: 1, max: 500 })),
+  brand: opt(str({ min: 1, max: 80 })),
+  audience: opt(str({ min: 1, max: 240 })),
+  cta: opt(str({ min: 1, max: 80 })),
+})
+export const DraftChange = obj({ id: str(), version: str(), copy: DraftCopy })
+export const Draft = obj({ base: str(), shared: str(), version: str(), copy: DraftCopy })
+export const Guidance = obj({ pin: str(), untrustedGuidance: str() })
+export const Design = obj({ pin: str(), brand: str(), paper: str(), ink: str(), accent: str() })
+export const Release = obj({
+  action: opt(str()),
+  source: opt(str()),
+  merged: opt(bool()),
+  request: opt(str()),
+  state: str(),
+  message: str(),
+  checks: arr(str()),
+  candidate: str(),
+  artifact: str(),
+  shared: str(),
+})
+export const ReleaseRecord = obj({
+  routed: opt(bool()),
+  mismatch: opt(bool()),
+  id: str(),
+  target: str(),
+  actor: PersonId,
+  at: str(),
+  result: Release,
+})
+export const Feedback = obj({
+  id: str(),
+  revision: str(),
+  key: str(),
+  author: PersonId,
+  name: str(),
+  at: str(),
+  text: str(),
+  resolved: opt(obj({ by: PersonId, at: str() })),
+})
+export const Review = obj({
+  revision: str(),
+  history: arr(obj({ revision: str(), actor: opt(str()), at: str() })),
+  comments: arr(Feedback),
+})
+const ConnectionList = obj({ available: arr(str()), bound: arr(str()), inactive: arr(str()) })
+export const Catalog = sites.thing('catalog', {
+  version: 1,
+  make: { atLeast: admin, for: 'people' },
+  placeAtLeast: admin,
+  methods: {
+    productionEnabled: method(undefined, bool()),
+    openProduction: method(obj({ id: str() }), Ticket),
+    openStaging: method(obj({ id: str() }), Ticket),
+    checkRelease: method(obj({ id: str(), target: str() }), Release),
+    publish: method(
+      obj({ id: str(), target: str(), candidate: str(), request: opt(str()) }),
+      Release,
+    ),
+    redeploy: method(
+      obj({ id: str(), target: str(), source: str(), request: opt(str()) }),
+      Release,
+    ),
+    releases: method(obj({ id: str(), target: str() }), arr(ReleaseRecord)),
+    resolveComment: method(obj({ id: str(), revision: str(), key: str() }), obj({})),
+    review: method(obj({ id: str() }), Review),
+    comment: method(obj({ id: str(), revision: str(), text: str({ min: 1, max: 1500 }) }), obj({})),
+    allowHookProposal: method(obj({ id: str() }), obj({})),
+    hookProposal: method(obj({ id: str() }), str()),
+    suggestHook: method(obj({ id: str(), event: str({ max: 32 }) }), obj({})),
+    configureHook: method(obj({ id: str(), event: str({ max: 32 }), enabled: bool() }), obj({})),
+    connections: method(obj({ id: str() }), ConnectionList),
+    bindPreview: method(obj({ id: str(), connection: str(), enabled: bool() }), ConnectionList),
+    suggestEdit: method(obj({ id: str(), copy: CopyPatch }), obj({})),
+    suggestions: method(obj({ id: str() }), arr(CopyPatch)),
+    previewDraft: method(obj({ id: str() }), Ticket),
+    draft: method(obj({ id: str() }), Draft),
+    saveDraft: method(DraftChange, Draft),
+    suggest: method(Brief, obj({})),
+    pending: method(undefined, arr(Brief)),
+    select: method(obj({ name: str() }), Card),
+    focus: method(undefined, str()),
+    prepare: method(obj({ id: str() }), Ticket),
+    find: method(obj({ query: str() }), arr(Card)),
+    create: method(Brief, Card),
+    publishDesign: method(obj({ source: str({ max: 180000 }) }), Design),
+    designSource: method(obj({ pin: str() }), str()),
+    designs: method(undefined, arr(Design)),
+    adoptDesign: method(obj({ id: str(), from: str(), to: str() }), Card),
+    guidance: method(undefined, Guidance),
+  },
+  ticks: {
+    publishProduction: {
+      label: messages.message('production'),
+      gives: ['publishStage'],
+      atLeast: editor,
+      for: 'people',
+    },
+    publishStage: {
+      label: messages.message('publish'),
+      gives: ['checkRelease', 'publish', 'redeploy'],
+      atLeast: participant,
+      for: 'people',
+    },
+    resolveFeedback: {
+      label: messages.message('resolve'),
+      gives: ['resolveComment'],
+      atLeast: participant,
+      for: 'people',
+    },
+    reviewSite: {
+      label: messages.message('review'),
+      gives: ['review', 'comment'],
+      atLeast: viewer,
+      for: 'people',
+    },
+    manageHooks: {
+      label: messages.message('configureHook'),
+      gives: ['configureHook', 'allowHookProposal', 'hookProposal'],
+      atLeast: admin,
+      for: 'people',
+    },
+    editDraft: {
+      label: messages.message('draft'),
+      gives: ['connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
+      atLeast: participant,
+      for: 'people',
+    },
+    launchSite: {
+      label: messages.message('prepare'),
+      gives: ['prepare', 'openStaging', 'openProduction', 'productionEnabled', 'releases'],
+      atLeast: viewer,
+      for: 'people',
+    },
+    browse: {
+      label: messages.message('preview'),
+      gives: ['find', 'focus', 'designs'],
+      atLeast: viewer,
+    },
+    propose: {
+      label: messages.message('catalog'),
+      gives: ['browse', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
+      atLeast: participant,
+    },
+    createSite: {
+      label: messages.message('createSite'),
+      gives: ['propose', 'pending', 'create', 'adoptDesign'],
+      atLeast: participant,
+      for: 'people',
+    },
+    manageDesigns: {
+      label: messages.message('manage'),
+      gives: ['publishDesign', 'designSource'],
+      atLeast: editor,
+      for: 'people',
+    },
+  },
+})
+export const CatalogView = sites.view('catalog')

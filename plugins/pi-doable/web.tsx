@@ -1,3 +1,9 @@
+import { DeploymentLink } from './publish-ui.tsx'
+import { ReviewPanel } from './review-panel.tsx'
+import { DraftEditor } from './draft-editor.tsx'
+import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
+import { Catalog, CatalogView, type Card, type Design, type Brief } from './contract.ts'
+import styles from './catalog.module.css'
 import { useEffect, useState } from 'react'
 import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
 import {
@@ -11,6 +17,19 @@ import {
 import { messages, Preview, PreviewView, type Ticket } from './contract.ts'
 
 export default defineFacet((_, self) => {
+  thingPage(self, Catalog, {
+    title: messages.message('catalog'),
+    icon: AddIcon,
+    views: [
+      {
+        id: CatalogView,
+        title: messages.message('catalog'),
+        area: 'main',
+        component: Library,
+        read: [],
+      },
+    ],
+  })
   thingPage(self, Preview, {
     title: messages.message('title'),
     icon: AddIcon,
@@ -65,5 +84,211 @@ function Screen({ held }: ThingViewProps<typeof Preview, []>) {
       </button>
       <ErrorLine text={action.error} />
     </>
+  )
+}
+
+function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
+  const action = useAction(held)
+  const browse = held.can.browse
+  const create = held.can.createSite
+  // A search or the creation form can unmount a card while its preview stays open.
+  const [pins, setPins] = useState(new Map<string, string>())
+  const [launch, setLaunch] = useState<{ id: string; ticket: Static<typeof Ticket> }>()
+  useEffect(() => {
+    if (launch) {
+      const t = setTimeout(() => setLaunch(undefined), 25000)
+      return () => clearTimeout(t)
+    }
+  }, [launch])
+  const [designs, setDesigns] = useState<Static<typeof Design>[]>([])
+  const [production, setProduction] = useState(false)
+  const [cards, setCards] = useState<Static<typeof Card>[]>([])
+  const [{ query, exact }, setFilter] = useState({ query: '', exact: false })
+  const search = (query: string, exact = false) => setFilter({ query, exact })
+  const [proposal, propose] = useState<Static<typeof Brief>>()
+  const [editing, edit] = useState(false)
+  async function load(initial = false) {
+    if (!browse) return
+    const result = await action.run((ctx) => browse.find({ query: '' }, ctx))
+    if (result.kind === 'done') {
+      setCards(result.value)
+      if (held.can.launchSite) {
+        const enabled = await action.run((ctx) => held.can.launchSite!.productionEnabled(ctx))
+        setProduction(enabled.kind === 'done' && enabled.value)
+      }
+      const available = await action.run((ctx) => browse.designs(ctx))
+      if (available.kind === 'done') setDesigns(available.value)
+      if (initial && create) {
+        const pending = await action.run((ctx) => create.pending(ctx))
+        if (pending.kind === 'done' && pending.value[0]) {
+          propose(pending.value[0])
+          edit(true)
+        }
+      }
+      if (initial) {
+        const chosen = await action.run((ctx) => browse.focus(ctx))
+        if (chosen.kind === 'done' && result.value.some((s) => s.id === chosen.value))
+          search(chosen.value, true)
+      }
+    }
+  }
+  useEffect(() => {
+    void load(true)
+  }, [!!browse])
+  if (!browse) return null
+  const filtered = cards.filter((s) =>
+    exact
+      ? s.id === query
+      : [s.name, s.id, s.brand].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
+  )
+  return (
+    <section className={styles.library}>
+      <div className={styles.row}>
+        <h1>Landing sites</h1>
+        {create && (
+          <button
+            className={styles.primary}
+            onClick={() => {
+              propose(undefined)
+              edit(!editing)
+            }}
+          >
+            {editing ? 'Cancel' : 'New site'}
+          </button>
+        )}
+      </div>
+      {editing && create ? (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
+            const result = await action.run((ctx) =>
+              create.create({ ...data, name: data.name!, goal: data.goal! }, ctx),
+            )
+            if (result.kind === 'done') {
+              setCards([result.value, ...cards])
+              edit(false)
+              search('')
+            }
+          }}
+        >
+          {proposal && <p>Suggested in chat. Review the brief before creating this shared site.</p>}
+          <label>
+            Site name
+            <input defaultValue={proposal?.name} name="name" maxLength={80} required />
+          </label>
+          <label>
+            Campaign brief
+            <textarea
+              defaultValue={proposal?.goal}
+              name="goal"
+              placeholder="What should visitors know or do?"
+              maxLength={320}
+              required
+            />
+          </label>
+          <p>
+            Defaults: English, your site name as brand, starter@1.0.0, general audience and a
+            details page.
+          </p>
+          <DesignPicker designs={designs} proposal={proposal} />
+          <details open={!!proposal}>
+            <summary>Customize the brief</summary>
+            {Object.entries({
+              id: 'Identifier',
+              audience: 'Audience message',
+              cta: 'Call to action',
+              assets: 'Asset notes',
+              integrations: 'Integration notes',
+              constraints: 'Constraints',
+            }).map(([key, label]) => (
+              <label key={key}>
+                {label}
+                <input defaultValue={proposal?.[key as keyof typeof proposal]} name={key} />
+              </label>
+            ))}
+          </details>
+          <p>Notes are saved for later edits. Do not include credentials.</p>
+          <button className={styles.primary} disabled={action.pending}>
+            Create site
+          </button>
+        </form>
+      ) : (
+        <>
+          <DesignManager
+            held={held}
+            designs={designs}
+            added={(design) => setDesigns((old) => [...old, design])}
+          />
+          <div className={styles.row}>
+            <input
+              type="search"
+              aria-label="Search sites"
+              placeholder="Search sites"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+            <button onClick={() => load(true)}>Refresh</button>
+          </div>
+          {filtered.length === 0 && <p>{action.pending ? 'Loading…' : 'No matching sites.'}</p>}
+          {filtered.map((site) => (
+            <article key={site.id}>
+              <small>Shared revision · {site.id}</small>
+              <h2>{site.name}</h2>
+              <div>
+                {site.brand} / {site.designSystem}
+              </div>
+              <Adoption
+                key={site.designSystem}
+                site={site}
+                held={held}
+                designs={designs}
+                updated={(card) => {
+                  setLaunch(undefined)
+                  setCards((old) => old.map((s) => (s.id === card.id ? card : s)))
+                }}
+              />
+              <p>{site.warning}</p>
+              {launch?.id === site.id ? (
+                <a
+                  href={`${launch.ticket.origin}/_preview/launch#${launch.ticket.code}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setTimeout(() => setLaunch(undefined), 0)}
+                >
+                  Open preview in new tab
+                </a>
+              ) : (
+                <button
+                  disabled={action.pending}
+                  onClick={async () => {
+                    const result = await action.run((ctx) =>
+                      held.can.launchSite!.prepare({ id: site.id }, ctx),
+                    )
+                    if (result.kind === 'done') setLaunch({ id: site.id, ticket: result.value })
+                  }}
+                >
+                  {action.pending ? 'Preparing…' : 'Prepare preview'}
+                </button>
+              )}
+              <DeploymentLink held={held} id={site.id} target="staging" />
+              {production && <DeploymentLink held={held} id={site.id} target="production" />}
+              <ReviewPanel
+                key={'review:' + workspace}
+                held={held}
+                id={site.id}
+                pinned={pins.get(`${workspace}:${site.id}`)}
+                pin={(revision) =>
+                  setPins((old) => new Map(old).set(`${workspace}:${site.id}`, revision))
+                }
+                prepared={launch?.id === site.id ? launch.ticket : undefined}
+              />
+              <DraftEditor production={production} key={workspace} held={held} id={site.id} />
+            </article>
+          ))}
+        </>
+      )}
+      <ErrorLine text={action.error} />
+    </section>
   )
 }

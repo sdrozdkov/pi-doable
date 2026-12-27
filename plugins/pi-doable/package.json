@@ -9,6 +9,9 @@
     "test": "node --import @earendil-works/pi-roam/v1/testing/register --test test/*.test.ts",
     "check": "tsc --noEmit"
   },
+  "dependencies": {
+    "htmlparser2": "6.1.0"
+  },
   "peerDependencies": {
     "@earendil-works/pi-roam": "1.12.0"
   },
