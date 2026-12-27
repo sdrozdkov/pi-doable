@@ -32,7 +32,7 @@ function previewLogs(root) {
 
 export async function draftFlow({
   fixtureRoot,
-  previews: [{ page, context, person }],
+  previews: [{ page, context, person }, { page: admin, person: editor }],
   server,
   store,
   by,
@@ -208,6 +208,36 @@ export async function draftFlow({
     assert(!observed.includes(marker))
   await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
   assert.deepEqual(await post({ version: 1, operation: 'list' }), [403, ''])
+  // Use a separate disposable person so the Participant flow never has Admin powers.
+  await store.setRole(
+    {
+      workspace,
+      party: { kind: 'person', person: editor },
+      role: 'admin',
+      source: by,
+      by,
+      caller: by,
+    },
+    ctx,
+  )
+  await admin.goto(path)
+  await button('Edit session draft', admin).click()
+  await admin.getByText('Preview integrations', { exact: true }).click()
+  await admin.getByText('Admin · Custom test webhook', { exact: true }).click()
+  const slug = admin.getByLabel('Public event slug')
+  const submit = button('Approve for site', admin)
+  await admin.getByRole('link', { name: 'Open draft in new tab' }).waitFor({ timeout: 90000 })
+  await button('Bind Client analytics', admin).waitFor()
+  for (const event of ['', '1test', 'Trial', 'https://invalid.test']) {
+    await slug.fill(event)
+    assert(await submit.isDisabled())
+  }
+  for (const event of ['a', 'a-' + '0'.repeat(30)]) {
+    await slug.fill(event)
+    assert(await submit.isEnabled())
+  }
+  await slug.press('a')
+  assert.equal((await slug.inputValue()).length, 32)
   console.log(
     'PASS: all three integrations, strict scope and input, no redirects, removal and revocation',
   )

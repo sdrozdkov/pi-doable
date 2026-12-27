@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
-import { it, type TestContext } from 'node:test'
+import { it, mock, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { chmodSync, globSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { globSync, readFileSync, mkdtempSync, rmSync, promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
 import { ids, kindServer, Place } from '@earendil-works/pi-roam/v1/testing'
 import { Catalog } from '../contract.ts'
-import { eventName } from '../hook-event.ts'
 import server from '../server.ts'
 
 async function setup(t: TestContext) {
@@ -104,11 +104,9 @@ it('only current project admins can approve and revoke site-specific test hooks'
   await assert.rejects(approve('trial'))
   await k.role(project, project, party, 'admin')
   for (const event of ['', '1test', 'Trial', 'https://invalid.test', 'a'.repeat(33)]) {
-    assert.equal(eventName.test(event), false)
     await assert.rejects(approve(event))
   }
   for (const event of ['a', 'a-' + '0'.repeat(30)]) {
-    assert.equal(eventName.test(event), true)
     await approve(event)
   }
   await approve('trial')
@@ -135,17 +133,26 @@ it('only current project admins can approve and revoke site-specific test hooks'
   })
 })
 
-// Leave the existing audit log writable, but simulate a store that cannot create files.
+/** Disposable filesystem seam: deny atomic replacement anywhere under the documented
+ * integration store, leaving audit appends and the draft filesystem operational.
+ * Native test files run in isolated processes; scope the fault to one sequential action.
+ */
 async function rejectReplacement(repo: string, change: () => Promise<unknown>) {
-  const [log] = globSync('*/audit.jsonl', { cwd: repo + '.integrations' })
-  const file = join(repo + '.integrations', log!)
-  chmodSync(dirname(file), 0o500)
+  const root = resolve(repo + '.integrations') + sep
+  const rename = fs.rename
+  const fault = mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (typeof to === 'string' && resolve(to).startsWith(root)) {
+      throw Object.assign(new Error('Synthetic storage denial'), { code: 'EACCES' })
+    }
+    return rename(from, to)
+  })
+  syncBuiltinESMExports()
   try {
     await assert.rejects(change())
   } finally {
-    chmodSync(dirname(file), 0o700)
+    fault.mock.restore()
+    syncBuiltinESMExports()
   }
-  return file
 }
 
 it('an interrupted binding is not reported as authorized and can be retried', async (t) => {
@@ -166,10 +173,13 @@ it('the site audit distinguishes a failed policy replacement from a committed ap
   const approve = (event: string) =>
     k.holding(alice, a, thing, (ref, c) => ref.configureHook!({ id, event, enabled: true }, c))
   await approve('first')
-  const log = await rejectReplacement(repo, () => approve('second'))
+  await rejectReplacement(repo, () => approve('second'))
   const { available } = await read()
   assert(available.includes('hook-first') && !available.includes('hook-second'))
-  const records = readFileSync(log, 'utf8')
+  const root = repo + '.integrations'
+  const records = globSync('**/audit.jsonl', { cwd: root })
+    .map((log) => readFileSync(join(root, log), 'utf8'))
+    .join('\n')
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
