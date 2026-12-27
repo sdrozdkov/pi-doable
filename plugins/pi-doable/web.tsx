@@ -1,4 +1,4 @@
-import { StagingLink } from './publish-ui.tsx'
+import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
 import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
@@ -101,6 +101,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     }
   }, [launch])
   const [designs, setDesigns] = useState<Static<typeof Design>[]>([])
+  const [production, setProduction] = useState(false)
   const [cards, setCards] = useState<Static<typeof Card>[]>([])
   const [{ query, exact }, setFilter] = useState({ query: '', exact: false })
   const search = (query: string, exact = false) => setFilter({ query, exact })
@@ -111,6 +112,10 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     const result = await action.run((ctx) => browse.find({ query: '' }, ctx))
     if (result.kind === 'done') {
       setCards(result.value)
+      if (held.can.launchSite) {
+        const enabled = await action.run((ctx) => held.can.launchSite!.productionEnabled(ctx))
+        setProduction(enabled.kind === 'done' && enabled.value)
+      }
       const available = await action.run((ctx) => browse.designs(ctx))
       if (available.kind === 'done') setDesigns(available.value)
       if (initial && create) {
@@ -266,7 +271,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   {action.pending ? 'Preparing…' : 'Prepare preview'}
                 </button>
               )}
-              <StagingLink held={held} id={site.id} />
+              <DeploymentLink held={held} id={site.id} target="staging" />
+              {production && <DeploymentLink held={held} id={site.id} target="production" />}
               <ReviewPanel
                 key={'review:' + workspace}
                 held={held}
@@ -277,7 +283,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                 }
                 prepared={launch?.id === site.id ? launch.ticket : undefined}
               />
-              <DraftEditor key={workspace} held={held} id={site.id} />
+              <DraftEditor production={production} key={workspace} held={held} id={site.id} />
             </article>
           ))}
         </>

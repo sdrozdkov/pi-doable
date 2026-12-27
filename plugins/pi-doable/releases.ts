@@ -1,0 +1,62 @@
+import { arr, type Static } from '@earendil-works/pi-roam/v1'
+import { Catalog, ReleaseRecord } from './contract.ts'
+import { sites } from './plugin.ts'
+import { current, type Target } from './staging.ts'
+
+export const ReleaseLog = sites.thingValue(Catalog, 'releases', {
+  version: 1,
+  schema: arr(ReleaseRecord),
+  empty: [],
+})
+type Log = ReturnType<typeof ReleaseLog.at>
+export type Journal = { log: Log; ctx: Parameters<Log['update']>[1] }
+type Destination = { repo: string; id: string; target: Target }
+
+// One Pi server owns the repository. Serialize both promotions and recovery
+// against the same route switch, without blocking unrelated sites or builds.
+const tails = new Map<string, Promise<unknown>>()
+export async function coordinated<T>({ repo, id, target }: Destination, work: () => Promise<T>) {
+  const key = JSON.stringify([repo, id, target])
+  const next = (tails.get(key) ?? Promise.resolve()).catch(() => {}).then(work)
+  tails.set(key, next)
+  try {
+    return await next
+  } finally {
+    if (tails.get(key) === next) tails.delete(key)
+  }
+}
+
+export async function record({ log, ctx }: Journal, row: Static<typeof ReleaseRecord>) {
+  await log.update(
+    (rows) => [row, ...rows.filter((old) => old.result.request !== row.result.request)],
+    ctx,
+  )
+}
+
+// Only under coordinated(). A durable intent precedes Git CAS. A descriptor
+// rename commits the switch even if Pi stopped before recording its receipt.
+export async function recover(journal: Journal, { repo, id, target }: Destination) {
+  const { log } = journal
+  const rows = log.value.value.filter((row) => row.id === id && row.target === target)
+  for (const row of rows) {
+    if (row.result.state !== 'promoting') continue
+    const live = await current(repo, id, target)
+    const { request, candidate, artifact, checks } = row.result
+    const switched =
+      live && live.request === request && live.revision === candidate && live.artifact === artifact
+    const result = switched
+      ? {
+          ...row.result,
+          state: 'live',
+          message: `Published to ${target}.`,
+          checks: [...checks, 'Health'],
+        }
+      : {
+          ...row.result,
+          state: 'blocked',
+          message: 'Publish interrupted. Review shared and run checks again.',
+        }
+    await record(journal, { ...row, result })
+  }
+  return log.value.value.filter((row) => row.id === id && row.target === target)
+}

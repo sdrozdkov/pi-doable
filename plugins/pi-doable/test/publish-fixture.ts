@@ -102,7 +102,27 @@ export async function fixture(t: TestContext) {
   const scope = { repo, workspace: a, person: alice.person, id, target: 'staging' as const }
   const bind = (connection: string, enabled = true) =>
     k.holding(alice, a, thing, (ref, c) => ref.bindPreview!({ id, connection, enabled }, c))
-  return { bind, confirm, save, check, revoke, git, shared, repo, src, competing, advance, scope }
+  return {
+    k,
+    alice,
+    bob,
+    a,
+    b,
+    project,
+    thing,
+    bind,
+    confirm,
+    save,
+    check,
+    revoke,
+    git,
+    shared,
+    repo,
+    src,
+    competing,
+    advance,
+    scope,
+  }
 }
 
 // Stand in only for Docker CLI and the loopback relay, never a real deployment.

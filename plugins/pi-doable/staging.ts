@@ -65,7 +65,9 @@ CMD ["node", "serve.mjs"]
   }
 }
 
+export type Target = 'staging' | 'production'
 type Deployment = {
+  request?: string
   project: string
   revision: string
   artifact: string
@@ -167,13 +169,19 @@ function destinations(html: string) {
   }).end(html)
   return { anchors, hrefs }
 }
-export function stagingHost(draftOrigin: string, id: string) {
+export function stagingHost(draftOrigin: string, id: string, target: Target = 'staging') {
   const host = new URL(draftOrigin)
-  host.hostname = 's-' + id + '.' + host.hostname
+  host.hostname = (target === 'production' ? 'p-' : 's-') + id + '.' + host.hostname
   return host
 }
-export async function links(repo: string, artifact: string, revision: string, id: string) {
-  const { origin } = stagingHost(process.env.PI_DOABLE_DRAFT_ORIGIN!, id)
+export async function links(
+  repo: string,
+  artifact: string,
+  revision: string,
+  id: string,
+  target: Target = 'staging',
+) {
+  const { origin } = stagingHost(process.env.PI_DOABLE_DRAFT_ORIGIN!, id, target)
   const { live, html } = await launch(repo, artifact, revision)
   try {
     const pages = new Map([['/', destinations(html)]])
@@ -197,10 +205,17 @@ export async function links(repo: string, artifact: string, revision: string, id
     await stop(repo, live.project)
   }
 }
-export async function current(repo: string, id: string): Promise<Deployment | undefined> {
+function descriptor(repo: string, id: string, target: Target) {
+  return join(repo + '.staging', id + (target === 'production' ? '.production.json' : '.json'))
+}
+export async function current(
+  repo: string,
+  id: string,
+  target: Target = 'staging',
+): Promise<Deployment | undefined> {
   if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw Error('Invalid site')
   try {
-    return JSON.parse(await readFile(join(repo + '.staging', id + '.json'), 'utf8'))
+    return JSON.parse(await readFile(descriptor(repo, id, target), 'utf8'))
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
   }
@@ -211,17 +226,29 @@ export async function deploy(
   artifact: string,
   revision: string,
   authorize: () => Promise<string>,
+  target: Target,
+  request: string,
 ) {
-  const old = await current(repo, id)
+  const old = await current(repo, id, target)
   const { live } = await launch(repo, artifact, revision)
   try {
     const tmp = join(repo + '.staging', live.project + '.tmp')
-    await writeFile(tmp, JSON.stringify(live), { mode: 0o600 })
-    await authorize()
-    await rename(tmp, join(repo + '.staging', id + '.json'))
+    await writeFile(tmp, JSON.stringify({ ...live, request }), { mode: 0o600 })
+    if ((await authorize()) !== repo) throw Error('Access changed')
+    await rename(tmp, descriptor(repo, id, target))
   } catch (error) {
     await stop(repo, live.project).catch(() => {})
     throw error
   }
   if (old) await stop(repo, old.project).catch(() => {})
+}
+
+// A Pi restart preserves Compose projects, but a missing or replaced runner
+// must not present a stale receipt as proof of a working deployment.
+export async function healthy(repo: string, live: Deployment) {
+  const id = await compose(repo, live.project, 'ps', '-q', 'site')
+  if (!id || (await docker(repo, 'inspect', '--format', '{{.Image}}', id)) !== live.artifact)
+    return false
+  const address = await compose(repo, live.project, 'port', 'relay', '5174')
+  return address === live.address && (await probe(live, '/')).includes('<html')
 }

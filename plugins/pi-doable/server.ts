@@ -1,4 +1,5 @@
-import { current, stagingHost } from './staging.ts'
+import { current, stagingHost, healthy } from './staging.ts'
+import { ReleaseLog, coordinated, recover } from './releases.ts'
 import { release } from './publish.ts'
 import { randomBytes } from 'node:crypto'
 import { FeedbackLog, reviewRevision, reviewFailed } from './reviews.ts'
@@ -52,7 +53,7 @@ const Gateway = sites.local('gateway', {
         thing: ThingId,
         site: opt(str()),
         draft: opt(bool()),
-        staging: opt(bool()),
+        target: opt(str()),
       }),
       Ticket,
     ),
@@ -115,7 +116,7 @@ export default defineFacet((host) => {
       },
     )
     return {
-      issue: async ({ person, workspace, thing, site, draft, staging }) => {
+      issue: async ({ person, workspace, thing, site, draft, target }) => {
         const runtime = listener.value
         if (!runtime) throw denied()
         const { project, origin, service } = runtime
@@ -152,15 +153,20 @@ export default defineFacet((host) => {
         }
         if (!(await canRead())) throw denied()
         try {
-          if (staging) {
+          if (target) {
+            if (
+              target !== 'staging' &&
+              !(target === 'production' && process.env.PI_DOABLE_PRODUCTION === 'local')
+            )
+              throw denied()
             if (!site || !runtime.draftOrigin) throw denied()
             const repo = process.env.PI_DOABLE_REPO!
-            const live = await current(repo, site)
-            if (!live) throw denied()
-            const host = stagingHost(runtime.draftOrigin, site)
+            const live = await current(repo, site, target)
+            if (!live || !(await healthy(repo, live))) throw denied()
+            const host = stagingHost(runtime.draftOrigin, site, target)
             if (host.hostname === new URL(origin).hostname) throw denied()
             const active = async () =>
-              (await canRead()) && (await current(repo, site))?.project === live.project
+              (await canRead()) && (await current(repo, site, target))?.project === live.project
             const route = {
               target: new URL('http://' + live.address),
               authorization: `Bearer ${live.key}`,
@@ -213,12 +219,13 @@ export default defineFacet((host) => {
   const proposals = new Map<string, Static<typeof Brief>>()
   const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
   thingServer(host, Catalog, {
-    values: [FeedbackLog],
+    values: [FeedbackLog, ReleaseLog],
     implement: ({ self, caller, workspace, thing }) => {
       const things = self.get(Things, {})
       const gateway = self.get(Gateway, {})
       const people = self.get(People, {})
       const log = FeedbackLog.at(self, thing)
+      const receipts = ReleaseLog.at(self, thing)
       async function access(tick: string, principal = caller) {
         const callerKey = callerKeyOf(principal)
         const local = await things.answerOf({ workspace, thing, callerKey }, BACKGROUND_CONTEXT)
@@ -268,9 +275,12 @@ export default defineFacet((host) => {
           BACKGROUND_CONTEXT,
         )
         const minimum =
-          principal.kind !== 'person' || tick === 'browse' || tick === 'reviewSite'
+          principal.kind !== 'person' ||
+          tick === 'browse' ||
+          tick === 'reviewSite' ||
+          tick === 'launchSite'
             ? 'viewer'
-            : tick === 'manageDesigns'
+            : tick === 'manageDesigns' || tick === 'publishProduction'
               ? 'editor'
               : tick === 'manageHooks'
                 ? 'admin'
@@ -310,24 +320,49 @@ export default defineFacet((host) => {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
       }
-      async function staging({
-        id,
-        target,
-        candidate,
-      }: {
-        id: string
-        target: string
-        candidate?: string
-      }) {
+      async function publisher(
+        id: string,
+        target: string,
+        ctx: Parameters<typeof receipts.update>[1],
+      ) {
         if (
           caller.kind !== 'person' ||
           workspace === process.env.PI_DOABLE_PROJECT ||
-          target !== 'staging'
+          (target !== 'staging' && target !== 'production')
         )
           throw denied()
-        const authorize = () => access('publishStage')
-        const repo = await authorize()
-        return release({ repo, workspace, person: caller.person, id, target, authorize }, candidate)
+        const authorize = async () => {
+          if (target === 'production') {
+            if (process.env.PI_DOABLE_PRODUCTION !== 'local') throw denied()
+            await access('publishProduction')
+          }
+          return access('publishStage')
+        }
+        return {
+          repo: await authorize(),
+          workspace,
+          person: caller.person,
+          id,
+          target: target as 'production' | 'staging',
+          authorize,
+          journal: { log: receipts, ctx },
+        }
+      }
+      async function publish(
+        {
+          id,
+          target,
+          candidate,
+          request,
+        }: {
+          id: string
+          target: string
+          candidate?: string
+          request?: string
+        },
+        ctx: Parameters<typeof receipts.update>[1],
+      ) {
+        return release(await publisher(id, target, ctx), candidate, request)
       }
       async function bindings(id: string, change?: { connection: string; enabled: boolean }) {
         const repo = await access('editDraft')
@@ -343,15 +378,35 @@ export default defineFacet((host) => {
         }
       }
       return {
-        openStaging: async ({ id }, ctx) => {
+        releases: async ({ id, target }, ctx) => {
+          if (caller.kind !== 'person' || (target !== 'production' && target !== 'staging'))
+            throw denied()
+          const repo = await access('launchSite')
+          return coordinated({ repo, id, target }, () =>
+            recover({ log: receipts, ctx }, { repo, id, target }),
+          )
+        },
+        productionEnabled: async () => {
+          if (caller.kind !== 'person') throw denied()
+          await access('launchSite')
+          return process.env.PI_DOABLE_PRODUCTION === 'local'
+        },
+        openProduction: async ({ id }, ctx) => {
           if (caller.kind !== 'person') throw denied()
           return gateway.issue(
-            { person: caller.person, workspace, thing, site: id, staging: true },
+            { person: caller.person, workspace, thing, site: id, target: 'production' },
             ctx,
           )
         },
-        checkRelease: ({ id, target }) => staging({ id, target }),
-        publish: staging,
+        openStaging: async ({ id }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          return gateway.issue(
+            { person: caller.person, workspace, thing, site: id, target: 'staging' },
+            ctx,
+          )
+        },
+        checkRelease: ({ id, target }, ctx) => publish({ id, target }, ctx),
+        publish,
         resolveComment: async ({ id, revision, key }, ctx) => {
           if (caller.kind !== 'person') throw denied()
           await reviewRevision(await access('resolveFeedback'), id)
