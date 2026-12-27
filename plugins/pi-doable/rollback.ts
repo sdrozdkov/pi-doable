@@ -4,10 +4,11 @@ import type { Release } from './contract.ts'
 import type { Scope } from './publish.ts'
 import { coordinated, matches, published, record, recover, type Journal } from './releases.ts'
 import { current, deploy, retained } from './staging.ts'
+import { Confirmations } from './confirmations.ts'
 import { checkBindings } from './release-bindings.ts'
 
 type Result = Static<typeof Release>
-const pending = new Map<string, { scope: string; previous?: string; expires: number }>()
+const pending = new Confirmations<{ scope: string; previous?: string }>()
 
 // The browser selects a receipt, never a Docker reference or a Git revision.
 export function redeploy(scope: Scope & { journal: Journal }, source: string, request?: string) {
@@ -31,7 +32,7 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
           row.actor === actor && row.result.source === source && row.result.request === request,
       )
       if (receipt) return receipt.result
-      if (!job || job.scope !== key || job.expires < Date.now()) return denied
+      if (!job || job.scope !== key || job.expired()) return denied
     }
     const prior = rows.find((row) => row.result.request === source)?.result
     const retry = prior?.state === 'blocked' && prior.merged
@@ -69,8 +70,7 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
     if (request === undefined) {
       if (!(await retained(repo, artifact)))
         return { ...result, state: 'blocked', message: missing }
-      if (pending.size >= 128) pending.delete(pending.keys().next().value!)
-      pending.set(result.request!, { scope: key, previous, expires: Date.now() + 600000 })
+      pending.set(result.request!, { scope: key, previous })
       return result
     }
     pending.delete(request)

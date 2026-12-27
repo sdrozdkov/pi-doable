@@ -182,3 +182,17 @@ it('reports a mismatched live digest and allows restoring the same request', asy
   assert.equal(restored.state, 'live', restored.message)
   assert.equal((await rows())[0].routed, true)
 })
+
+it('expires publish and rollback confirmations at ten minutes without switching routes', async (t) => {
+  const { first, publish, restore, check, confirm, rows } = await setup(t)
+  const second = await publish()
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const ready = await restore(first.request!)
+  assert.equal(ready.state, 'ready')
+  const candidate = await check()
+  assert.equal(candidate.state, 'ready', candidate.message)
+  t.mock.timers.tick(600_000)
+  assert.match((await confirm(candidate.candidate)).message, /expired/i)
+  assert.match((await restore(first.request!, ready.request)).message, /expired/i)
+  assert.equal((await rows()).find((row) => row.routed)?.result.request, second.request)
+})
