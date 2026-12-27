@@ -1,25 +1,23 @@
 import { test, expect } from 'vitest'
-import { chromium } from 'playwright'
-import { createServer } from 'node:tls'
-import { connect } from 'node:net'
+import { WebSocket } from 'ws'
 import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdtempSync, cpSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { startPreview } from '../plugins/pi-doable/gateway.ts'
 
-// The Pi page is simulated; this covers the actual secure-cookie handoff,
-// Docker networking, SSR, Vite upgrade and reload, not Pi sign-in itself.
 test.skipIf(process.env.COMPOSE_SMOKE !== '1')(
-  'desktop and phone preview the running starter and see edits',
+  'invited Viewer and Participant launch, hot reload and lose access in real Pi sessions',
   async ({ onTestFinished }) => {
     const dir = mkdtempSync(join(process.cwd(), '.doable-'))
-    const relayKey = randomBytes(32).toString('hex')
-    const run = (cmd: string, ...args: string[]) =>
-      execFileSync(cmd, args, { cwd: dir, env: { ...process.env, PI_DOABLE_RELAY_KEY: relayKey } })
+    const cwd = join(dir, 'starter')
+    const key = randomBytes(32).toString('hex')
     const compose = (...args: string[]) =>
-      run('docker', 'compose', '-p', `doable-test-${process.pid}`, '--profile', 'gateway', ...args)
+      execFileSync(
+        'docker',
+        ['compose', '-p', `doable-test-${process.pid}`, '--profile', 'gateway', ...args],
+        { cwd, env: { ...process.env, PI_DOABLE_RELAY_KEY: key } },
+      )
     onTestFinished(() => {
       try {
         compose('down', '-t', '1')
@@ -27,96 +25,41 @@ test.skipIf(process.env.COMPOSE_SMOKE !== '1')(
         rmSync(dir, { recursive: true, force: true })
       }
     })
-    cpSync(new URL('../starter/', import.meta.url), dir, {
+    cpSync(new URL('../starter/', import.meta.url), cwd, {
       recursive: true,
-      filter: (p) => !/(node_modules|dist|\.tanstack)$/.test(p),
+      filter: (p) => !/(node_modules|dist|\.tanstack|\.env.*)$/.test(p),
     })
+    writeFileSync(join(dir, 'key'), key, { mode: 0o600 })
     compose('up', '-d', '--build', 'relay')
-
+    // Check the actual application process boundary, not just Compose YAML.
+    compose(
+      'exec',
+      '-T',
+      'site',
+      'node',
+      '-e',
+      `
+      const fs = require('node:fs')
+      const assert = require('node:assert/strict')
+      assert.notEqual(process.getuid(), 0)
+      assert(!('PI_DOABLE_RELAY_KEY' in process.env))
+      for (const path of ['/var/run/docker.sock','/app/.git','/relay.mjs']) assert(!fs.existsSync(path))
+      assert.throws(()=>fs.accessSync('/app/src/hero.en.json',fs.constants.W_OK))
+    `,
+    )
     const upstream = 'http://127.0.0.1:5174'
     const status = (headers: Record<string, string>) =>
       fetch(upstream, { headers })
         .then((r) => r.status)
         .catch(() => 0)
     await expect.poll(() => status({}), { timeout: 15000 }).toBe(401)
+    const unauthenticated = new WebSocket('ws://127.0.0.1:5174/', 'vite-hmr')
+    expect(String((await once(unauthenticated, 'error'))[0])).toContain('401')
     await expect
-      .poll(() => status({ authorization: `Bearer ${relayKey}` }), { timeout: 15000 })
+      .poll(() => status({ authorization: `Bearer ${key}` }), { timeout: 15000 })
       .toBe(200)
-    run(
-      'openssl',
-      'req',
-      '-newkey',
-      'rsa:2048',
-      '-nodes',
-      '-x509',
-      '-days',
-      '1',
-      '-subj',
-      '/CN=127.0.0.1',
-      '-keyout',
-      'key.pem',
-      '-out',
-      'cert.pem',
-    )
-    let port: number
-    const ingress = createServer(
-      { key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) },
-      (socket) => {
-        const proxy = connect(port, '127.0.0.1')
-        proxy.on('error', () => socket.destroy())
-        socket.on('error', () => proxy.destroy())
-        socket.pipe(proxy).pipe(socket)
-      },
-    )
-    ingress.listen(0, '127.0.0.1')
-    await once(ingress, 'listening')
-    const address = ingress.address()
-    if (!address || typeof address === 'string') throw Error('no address')
-    const origin = `https://127.0.0.1:${address.port}`
-    const piOrigin = 'https://pi.example.test'
-    const gateway = startPreview({ origin, piOrigin, upstream, port: 0, relayKey })
-    port = await gateway.ready
-    onTestFinished(() => {
-      gateway.close()
-      ingress.close()
-    })
-    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN })
-    onTestFinished(() => browser.close())
-    let allowed = true
-    const errors: string[] = []
-    const pages: import('playwright').Page[] = []
-    for (const width of [1280, 375]) {
-      const context = await browser.newContext({
-        ignoreHTTPSErrors: true,
-        viewport: { width, height: 812 },
-      })
-      const tab = await context.newPage()
-      expect((await tab.goto(origin))?.status()).toBe(403)
-      const code = gateway.issue(() => allowed)
-      await tab.route(piOrigin + '/', (route) =>
-        route.fulfill({
-          contentType: 'text/html',
-          body: `<form target="_blank" rel="noopener" method="post" action="${origin}/_preview/open"><input hidden name="code" value="${code}"><button>Open preview</button></form>`,
-        }),
-      )
-      await tab.goto(piOrigin)
-      const opened = context.waitForEvent('page')
-      await tab.getByRole('button').click()
-      const preview = await opened
-      preview.on('pageerror', (err) => errors.push(err.message))
-      const hmr = preview.waitForEvent('websocket', { timeout: 10000 })
-      await preview.getByRole('heading', { name: 'A new beginning' }).waitFor({ timeout: 15000 })
-      expect((await hmr).url()).toContain(`wss://127.0.0.1:${address.port}/`)
-      await preview.waitForLoadState('networkidle')
-      pages.push(preview)
-    }
-    const hero = join(dir, 'src/hero.en.json')
-    writeFileSync(hero, JSON.stringify({ heading: 'Updated preview', description: 'Hot reload' }))
-    for (const page of pages)
-      await page.getByRole('heading', { name: 'Updated preview' }).waitFor({ timeout: 10000 })
-    expect(errors).toEqual([])
-    allowed = false
-    for (const page of pages) expect((await page.reload())?.status()).toBe(403)
+    // Spawn outside Vitest so Pi's native plugin loader runs untransformed.
+    execFileSync('sh', ['live.sh', dir], { stdio: 'inherit', timeout: 90000 })
   },
-  120000,
+  150000,
 )

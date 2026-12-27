@@ -38,19 +38,18 @@ function Screen({ held }: ThingViewProps<typeof Preview, []>) {
     return () => clearTimeout(timeout)
   }, [ticket])
   if (!permission) return null
-  // Keep the new tab a direct user gesture, including on mobile Safari.
+  // Pi's form-action 'self' forbids cross-origin POST. The preview origin
+  // exchanges the one-use fragment; keep navigation a direct user gesture.
   if (ticket)
     return (
-      <form
-        method="post"
-        action={`${ticket.origin}/_preview/open`}
+      <a
+        href={`${ticket.origin}/_preview/launch#${ticket.code}`}
         target="_blank"
-        rel="noopener"
-        onSubmit={() => setTimeout(() => setTicket(undefined), 0)}
+        rel="noopener noreferrer"
+        onClick={() => setTimeout(() => setTicket(undefined), 0)}
       >
-        <input type="hidden" name="code" value={ticket.code} />
-        <button type="submit">{t('open')}</button>
-      </form>
+        {t('open')}
+      </a>
     )
   return (
     <>

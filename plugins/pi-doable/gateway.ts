@@ -4,6 +4,7 @@ import { createServer, request, type IncomingMessage } from 'node:http'
 type Grant = { expires: number; canRead: () => boolean | Promise<boolean> }
 type Config = { origin: string; piOrigin: string; port: number; upstream: string; relayKey: string }
 const cookie = '__Host-pi-doable'
+const sessionSeconds = 15 * 60
 const token = () => randomBytes(32).toString('hex')
 
 // One trusted, loopback-only listener per configured preview. The HTTPS ingress
@@ -65,7 +66,7 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
   async function exchange(req: IncomingMessage) {
     if (
       req.method !== 'POST' ||
-      req.headers.origin !== piOrigin ||
+      req.headers.origin !== origin ||
       !req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')
     )
       return
@@ -79,7 +80,7 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
     launches.delete(code)
     if (!grant || !(await permitted(grant))) return
     const id = token()
-    sessions.set(id, { canRead: grant.canRead, expires: Date.now() + 900_000 })
+    sessions.set(id, { canRead: grant.canRead, expires: Date.now() + sessionSeconds * 1000 })
     return id
   }
   const server = createServer(async (req, res) => {
@@ -88,13 +89,34 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
     res.setHeader('X-Robots-Tag', 'noindex, nofollow')
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; worker-src 'none'")
     const deny = () => res.writeHead(403).end()
+    // Pi only allows same-origin form actions. A top-level link carries a
+    // short-lived grant in the fragment, never in an HTTP request target.
+    if (req.url === '/_preview/launch' && req.method === 'GET') {
+      const nonce = token()
+      res.setHeader('Content-Type', 'text/html; charset=utf-8')
+      res.setHeader('Referrer-Policy', 'same-origin')
+      res.setHeader(
+        'Content-Security-Policy',
+        `default-src 'none'; script-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+      )
+      return res.end(`<!doctype html><title>Open preview</title>
+        <form method="post" action="/_preview/open"><input type="hidden" name="code"></form>
+        <script nonce="${nonce}">
+          const code = location.hash.slice(1)
+          history.replaceState(null, '', location.pathname)
+          if (/^[a-f0-9]{64}$/.test(code)) {
+            document.forms[0].elements.code.value = code
+            document.forms[0].submit()
+          } else document.body.textContent = 'Prepare a new preview in Pi Roam.'
+        </script>`)
+    }
     if (req.url === '/_preview/open') {
       const id = await exchange(req).catch(() => undefined)
       if (!id) return deny()
       return res
         .writeHead(303, {
           Location: '/',
-          'Set-Cookie': `${cookie}=${id}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=900`,
+          'Set-Cookie': `${cookie}=${id}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${sessionSeconds}`,
         })
         .end()
     }

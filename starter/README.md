@@ -12,7 +12,7 @@ docker compose down
 
 `site` listens on `http://site:5173/` on the Compose project's internal
 `preview` network. It publishes no host port. Never expose or forward Vite
-itself. Only the trusted relay for the same draft should join this network.
+itself. Only the trusted relay for this shared starter should join this network.
 
 The containers run as UID 1000 with no capabilities, a read-only root and
 resource limits. Only `src/` is bind-mounted into `site`, read-only. Keep it
@@ -28,7 +28,8 @@ processes. Do not onboard restricted users on this basis.
 The optional `gateway` profile runs `relay` on the internal network and an
 ingress bridge. Only its loopback port `127.0.0.1:5174` is published. The
 relay mounts only `relay.mjs`, read-only. The site never joins the ingress
-bridge. This allows a host gateway to connect on Docker Desktop, where
+bridge. The relay gives ingress higher network priority because Compose 2.19
+intermittently dropped its port binding when the internal network was selected first. This allows a host gateway to connect on Docker Desktop, where
 publishing a port on the internal-only network did not work.
 
 Provision the **same** random key to the trusted host gateway and relay.
@@ -57,7 +58,7 @@ The host gateway sends `Authorization: Bearer <key>` on GET, HEAD, and
 checks that credential, then builds new requests to the fixed `site:5173`
 upstream without authorization or cookies. This authenticates **the gateway,
 not collaborators**. The host gateway must serve a separate preview origin,
-authorize both HTTP and upgrades per user and draft, and close revoked
+authorize both HTTP and upgrades per user and project for this shared starter, and close revoked
 connections. Test only through that gateway. Edit `heading` in
 `src/hero.en.json` and verify that “A new beginning” updates on desktop and
 phone without manual refresh. Restore the original text afterwards.

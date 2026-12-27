@@ -29,7 +29,12 @@ services:
     image: node:24-trixie-slim
     profiles: [gateway]
     depends_on: [site]
-    networks: [preview, ingress]
+    # Compose 2.19 may omit the loopback binding with an internal primary network.
+    networks:
+      ingress:
+        priority: 100
+      preview:
+        priority: 0
     ports: ['127.0.0.1:5174:5174']
     environment: [PI_DOABLE_RELAY_KEY]
     command: [node, /relay.mjs]

@@ -52,7 +52,7 @@ it('only issues a shared starter launch to a person in the enabled project', asy
       method: 'POST',
       redirect: 'manual',
       body: new URLSearchParams({ code }),
-      headers: { origin: 'https://pi.example.net' },
+      headers: { origin: ticket.origin },
     })
   assert.equal((await exchange(ticket.code)).status, 303)
   await k.role(project, project, party, 'participant')

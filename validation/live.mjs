@@ -1,0 +1,246 @@
+// Run via live.sh with a disposable Compose directory containing key and starter/.
+import { chromium } from 'playwright'
+import { execFileSync } from 'node:child_process'
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createServer } from 'node:tls'
+import { createServer as tcp, connect } from 'node:net'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+import { pathToFileURL } from 'node:url'
+const api = (file) =>
+  import(pathToFileURL(join(process.env.ROAM_ROOT, 'dist/src/api/v1', file + '.js')))
+const { testServer, thingsStore, owner, targetPath } = await api('testing')
+const {
+  BACKGROUND_CONTEXT: ctx,
+  defineFacet,
+  Workspace,
+  callerKeyOf,
+  sessionOf,
+} = await api('index')
+const { Http, Things } = await api('server')
+for (const name of Object.keys(process.env))
+  if (name.startsWith('PI_DOABLE_')) delete process.env[name]
+const root = process.argv[2],
+  dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const hero = join(root, 'starter/src/hero.en.json'),
+  before = readFileSync(hero)
+let server,
+  browser,
+  changed = false,
+  stage = 'setup',
+  piPort
+const sockets = new Set(),
+  listeners = []
+async function listen(s) {
+  s.listen(0, '127.0.0.1')
+  await once(s, 'listening')
+  return s.address().port
+}
+function ingress(port) {
+  const s = createServer(
+    { key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) },
+    (socket) => {
+      const proxy = connect(port(), '127.0.0.1')
+      sockets.add(socket)
+      sockets.add(proxy)
+      proxy.on('error', () => socket.destroy())
+      socket.on('error', () => proxy.destroy())
+      socket.pipe(proxy).pipe(socket)
+    },
+  )
+  listeners.push(s)
+  return listen(s)
+}
+try {
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-x509',
+      '-days',
+      '1',
+      '-subj',
+      '/CN=localhost',
+      '-keyout',
+      'key.pem',
+      '-out',
+      'cert.pem',
+    ],
+    { cwd: dir, stdio: 'ignore' },
+  )
+  const temp = tcp(),
+    port = await listen(temp)
+  temp.close()
+  const origin = `https://127.0.0.1:${await ingress(() => port)}`
+  const host = `pi.test:${await ingress(() => piPort)}`,
+    pi = `https://${host}`
+  stage = 'testServer'
+  server = await testServer(
+    {
+      plugins: [resolve('../plugins/pi-doable')],
+      facets: [
+        {
+          name: 'test.admission',
+          facet: defineFacet((_, self) => self.contribute(Http, { hosts: [host] })),
+        },
+      ],
+    },
+    ctx,
+  )
+  piPort = server.port
+  let store = await thingsStore(server.host, ctx),
+    by = { kind: 'person', person: (await owner(server, ctx)).person }
+  stage = 'project'
+  const workspace = await store.makeWorkspace(
+    {
+      workspace: store.pi,
+      kind: 'pi.coding.project',
+      name: 'Team',
+      input: { folder: server.home },
+      by,
+    },
+    ctx,
+  )
+  Object.assign(process.env, {
+    PI_DOABLE_PROJECT: workspace,
+    PI_DOABLE_PI_ORIGIN: pi,
+    PI_DOABLE_ORIGIN: origin,
+    PI_DOABLE_PORT: String(port),
+    PI_DOABLE_UPSTREAM: 'http://127.0.0.1:5174',
+    PI_DOABLE_RELAY_KEY: readFileSync(join(root, 'key'), 'utf8').trim(),
+  })
+  server = await server.restart(ctx)
+  piPort = server.port
+  store = await thingsStore(server.host, ctx)
+  const restricted = []
+  stage = 'Owner disables inherited device and tools'
+  await server.host.root(
+    async (c) => {
+      const here = await c.get(Workspace, { workspace })
+      for (const kind of ['pi.environments.this-device', 'pi.tools.coding']) {
+        let seed
+        for (let i = 0; i < 100 && !seed; i++) {
+          seed = (await store.placesIn(store.pi, ctx)).find((p) => p.kind === kind)
+          if (!seed) await new Promise((r) => setTimeout(r, 25))
+        }
+        assert(seed)
+        restricted.push(seed.thing)
+        await here.hideThing({ thing: seed.thing, shown: false }, c)
+      }
+    },
+    ctx,
+    { principal: await owner(server, ctx) },
+  )
+  stage = 'session'
+  const session = await store.makeWorkspace(
+    { workspace, kind: 'pi.sessions.session', name: 'Review', input: { shared: true }, by },
+    ctx,
+  )
+  const thing = await store.make(
+    { workspace, kind: 'doable.sites.preview', name: 'Shared starter', input: {}, by },
+    ctx,
+  )
+  const path = targetPath([store.pi, workspace, session], {
+    kind: 'thing',
+    thing,
+    workspace: session,
+  })
+  stage = 'browser'
+  browser = await chromium.launch({
+    executablePath: process.env.CHROME_BIN,
+    args: [
+      '--no-proxy-server',
+      '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+    ],
+  })
+  const previews = []
+  for (const [role, width] of [
+    ['viewer', 1280],
+    ['participant', 375],
+  ]) {
+    stage = `${role} invitation`
+    const { link } = await store.createInvite({ workspace, role, by, caller: by }, ctx)
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      viewport: { width, height: 812 },
+      isMobile: width < 500,
+      hasTouch: width < 500,
+    })
+    context.setDefaultTimeout(7000)
+    const page = await context.newPage()
+    await page.goto(pi + '/_pi-roam/invite/#' + link)
+    await page.locator('#name').fill(role)
+    await page.locator('#join button').click()
+    await page.waitForURL((url) => !url.pathname.includes('invite'))
+    const member = (await store.persons(ctx)).find((p) => p.name === role)
+    assert(member)
+    assert(
+      (await store.rolesOf({ kind: 'person', person: member.person }, ctx)).some(
+        (r) => r.at === workspace && r.role === role,
+      ),
+    )
+    stage = `${role} restricted session`
+    await server.host.root(async (c) => {
+      const things = await c.get(Things, {})
+      for (const principal of [
+        { kind: 'person', person: member.person },
+        { kind: 'agent', session: sessionOf(session) },
+      ]) {
+        const callerKey = callerKeyOf(principal)
+        for (const capability of restricted) {
+          const access = await things.answerOf(
+            { workspace: session, thing: capability, callerKey },
+            ctx,
+          )
+          assert(!access?.ticks.some((tick) => ['work', 'use', 'read'].includes(tick)))
+        }
+      }
+    }, ctx)
+    stage = `${role} prepare`
+    await page.goto(pi + path)
+    await page.getByRole('button', { name: 'Prepare preview' }).click()
+    stage = `${role} launch`
+    const open = page.getByRole('link', { name: 'Open preview in new tab' })
+    await open.waitFor()
+    console.log(role, 'invited and prepared')
+    assert.equal((await context.request.get(origin)).status(), 403)
+    const [preview] = await Promise.all([context.waitForEvent('page'), open.click()])
+    stage = `${role} starter`
+    const ws = await preview.waitForEvent('websocket')
+    await preview.getByRole('heading', { name: JSON.parse(before).heading }).waitFor()
+    await preview.waitForLoadState('networkidle')
+    assert(await preview.evaluate(() => window.opener === null))
+    assert.equal(preview.url(), origin + '/')
+    assert(ws.url().startsWith(origin.replace('https', 'wss') + '/'))
+    previews.push({ preview, ws, person: member.person })
+  }
+  stage = 'edit'
+  changed = true
+  writeFileSync(hero, JSON.stringify({ heading: 'Changed in session', description: 'Live edit' }))
+  for (const { preview } of previews)
+    await preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
+  stage = 'revocation'
+  for (const { preview, person, ws } of previews) {
+    assert(!ws.isClosed())
+    const closed = ws.waitForEvent('close', { timeout: 5000 })
+    await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
+    await closed
+    assert.equal((await preview.reload()).status(), 403)
+  }
+  console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
+} catch (err) {
+  console.error(stage, err.name, err.code ?? 'failed')
+  process.exitCode = 1
+} finally {
+  if (changed) writeFileSync(hero, before)
+  await browser?.close()
+  for (const s of sockets) s.destroy()
+  for (const s of listeners) s.close()
+  await server?.close(ctx)
+  rmSync(dir, { recursive: true, force: true })
+}
