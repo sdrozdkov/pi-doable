@@ -1,11 +1,11 @@
 # Landing sites
 
-Pi Roam 1.12.0 validation plugin for one **shared starter** in one project. Not for session drafts, publishing or restricted onboarding. Nothing is installed by checking out this directory.
+Pi Roam 1.12.0 validation plugin for one **shared starter** in one project. For trusted teams only; not for session drafts or publishing. Nothing is installed by checking out this directory.
 
 ## Owner setup on a disposable Pi
 
 1. Use an Owner-controlled copy of this folder outside any editable project. With Node ≥26.15.1 and Pi Roam 1.12.0 available, run `npm install --ignore-scripts`, `npm run check`, `npm test` and `pi-roam plugin check .` there. The server test uses Pi's native `kindServer` harness and loopback port 49287. It does not install a plugin.
-2. Configure the **Pi server process**, not a project file, with the following. Restart Pi to change them. Keep the server environment inaccessible to workers, terminal users and containers; do not admit restricted users until isolation is verified.
+2. Configure the **Pi server process**, not a project file, with the following. Restart Pi to change them. Use a dedicated development host without production credentials. Treat anyone with host shell access as trusted; the plugin cannot confine Pi workers. Never pass the relay key to site containers.
 
    | Name | Value |
    |---|---|
