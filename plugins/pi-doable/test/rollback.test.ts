@@ -196,3 +196,27 @@ it('expires publish and rollback confirmations at ten minutes without switching 
   assert.match((await restore(first.request!, ready.request)).message, /expired/i)
   assert.equal((await rows()).find((row) => row.routed)?.result.request, second.request)
 })
+
+it('flags a routed request absent from restored release history', async (t) => {
+  const { repo, rows } = await setup(t)
+  const path = repo + '.staging/studio.json'
+  const live = JSON.parse(readFileSync(path, 'utf8'))
+  live.request = crypto.randomUUID()
+  writeFileSync(path, JSON.stringify(live))
+  const [receipt] = await rows()
+  assert.ok(!receipt.routed)
+  assert.equal(receipt.mismatch, true)
+})
+
+it('reports a live route even when Pi has no receipts for this target', async (t) => {
+  const { repo, k, alice, a, thing, rows } = await setup(t)
+  const live = readFileSync(repo + '.staging/studio.json')
+  writeFileSync(repo + '.staging/studio.production.json', live)
+  await assert.rejects(
+    k.holding(alice, a, thing, (ref, c) =>
+      ref.releases!({ id: 'studio', target: 'production' }, c),
+    ),
+    /Live route mismatch/,
+  )
+  assert.ok((await rows())[0].routed)
+})

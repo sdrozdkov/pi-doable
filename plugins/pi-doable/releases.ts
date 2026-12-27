@@ -1,5 +1,5 @@
-import { arr, type Static } from '@earendil-works/pi-roam/v1'
-import { Catalog, ReleaseRecord } from './contract.ts'
+import { arr, invalid, type Static } from '@earendil-works/pi-roam/v1'
+import { Catalog, messages, ReleaseRecord } from './contract.ts'
 import { sites } from './plugin.ts'
 import { current, type Target } from './staging.ts'
 
@@ -60,8 +60,14 @@ export function history(journal: Journal, destination: Destination) {
     const rows = await recover(journal, destination)
     const { repo, id, target } = destination
     const live = await current(repo, id, target).catch(() => undefined)
+    if (!live) return rows
+    if (!rows.length)
+      throw invalid('args', 'Live route mismatch', { message: messages.message('routeMismatch') })
+    // When a restored journal predates the switch there is no receipt to
+    // annotate. Carry the target warning on the newest row, never invent one.
+    const receipt = rows.find((row) => live.request && live.request === row.result.request)
     return rows.map((row) => {
-      if (!live?.request || live.request !== row.result.request) return row
+      if (row !== (receipt ?? rows[0])) return row
       return matches(live, row.result) ? { ...row, routed: true } : { ...row, mismatch: true }
     })
   })

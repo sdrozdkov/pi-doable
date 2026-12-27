@@ -17,6 +17,7 @@ import { sites } from './plugin.ts'
 export const messages = sites.messages({
   en: {
     publish: 'Publish to staging',
+    routeMismatch: 'Live route mismatch: no release history for this target.',
     production: 'Publish to local production',
     resolve: 'Resolve comments',
     review: 'Review shared revision',
