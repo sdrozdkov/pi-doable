@@ -5,11 +5,31 @@ import type { Catalog, Release, ReleaseRecord, Ticket } from './contract.ts'
 import styles from './catalog.module.css'
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
+const reveal = (node: HTMLElement | null) => node?.scrollIntoView({ block: 'nearest' })
+
 export function DeploymentLink({ held, id, target }: Props & { target: 'production' | 'staging' }) {
   const [rows, setRows] = useState<Static<typeof ReleaseRecord>[]>()
+  const [review, setReview] = useState<Static<typeof Release>>()
+  const canPublish = held.can.publishStage && (target === 'staging' || held.can.publishProduction)
   const name = target === 'production' ? 'Production' : 'Staging'
   const [ticket, setTicket] = useState<Static<typeof Ticket>>()
   const action = useAction(held)
+  async function refresh() {
+    setReview(undefined)
+    const result = await action.run((c) => held.can.launchSite!.releases({ id, target }, c))
+    if (result.kind === 'done') setRows(result.value)
+  }
+  async function restore(source: string, request?: string) {
+    const result = await action.run((c) =>
+      held.can.publishStage!.redeploy({ id, target, source, request }, c),
+    )
+    if (result.kind !== 'done') return
+    if (request) {
+      setTicket(undefined)
+      await refresh()
+    }
+    setReview(result.value)
+  }
   useEffect(() => {
     if (!ticket) return
     const timeout = setTimeout(() => setTicket(undefined), 25000)
@@ -43,13 +63,7 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
             Prepare {target}
           </button>
         )}
-        <button
-          disabled={action.pending}
-          onClick={async () => {
-            const result = await action.run((c) => held.can.launchSite!.releases({ id, target }, c))
-            if (result.kind === 'done') setRows(result.value)
-          }}
-        >
+        <button disabled={action.pending} onClick={refresh}>
           {name} releases
         </button>
       </div>
@@ -57,12 +71,37 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
         <>
           <div className={styles.row}>
             <strong>{name} · local Compose</strong>
-            <button onClick={() => setRows(undefined)}>Hide</button>
+            <button
+              disabled={action.pending}
+              onClick={() => {
+                setRows(undefined)
+                setReview(undefined)
+              }}
+            >
+              Hide
+            </button>
           </div>
           {!rows.length && <p>No releases recorded.</p>}
-          {rows.map(({ actor, at, result }) => (
+          {review && review.state !== 'ready' && (
+            <p role="status" ref={reveal}>
+              {review.message}
+            </p>
+          )}
+          {rows.map(({ actor, at, result, routed, mismatch }) => (
             <div key={result.request} className={styles.note}>
-              <strong>{result.message}</strong>
+              <div className={styles.row}>
+                <strong>
+                  {result.action === 'rollback'
+                    ? 'Rollback'
+                    : result.action === 'retry'
+                      ? 'Retry'
+                      : 'Publish'}{' '}
+                  · {result.state === 'live' ? 'Successful release' : 'Failed attempt'}
+                </strong>
+                {routed && <small>Current route</small>}
+                {mismatch && <strong>Live revision or image mismatches this receipt.</strong>}
+              </div>
+              <p>{result.message}</p>
               <p>
                 {new Date(at).toLocaleString()} · Actor <span>{actor}</span>
               </p>
@@ -76,6 +115,46 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
               </div>
               <p>{result.checks.map((name) => '✓ ' + name).join('  ')}</p>
               <small>Request · {result.request}</small>
+              {result.source && (
+                <div>
+                  <small>From · {result.source}</small>
+                </div>
+              )}
+              {canPublish &&
+                !routed &&
+                (result.state === 'live' || (result.state === 'blocked' && result.merged)) &&
+                result.request &&
+                (review?.state === 'ready' && review.source === result.request ? (
+                  <div className={styles.draft} ref={reveal}>
+                    <strong>{review.message}</strong>
+                    <p>
+                      Health-check this exact image before switching. Shared code and drafts stay
+                      unchanged.
+                    </p>
+                    <div className={styles.row}>
+                      <button
+                        className={styles.primary}
+                        disabled={action.pending}
+                        onClick={() => restore(result.request!, review.request)}
+                      >
+                        {action.pending
+                          ? 'Deploying…'
+                          : review.action === 'retry'
+                            ? 'Confirm retry'
+                            : 'Confirm rollback'}
+                      </button>
+                      <button disabled={action.pending} onClick={() => setReview(undefined)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className={styles.row}>
+                    <button disabled={action.pending} onClick={() => restore(result.request!)}>
+                      {result.state === 'live' ? 'Roll back' : 'Retry image'}
+                    </button>
+                  </div>
+                ))}
             </div>
           ))}
         </>

@@ -37,9 +37,34 @@ export function published(result: Static<typeof ReleaseRecord>['result'], target
   return {
     ...result,
     state: 'live',
-    message: `Published to ${target}.`,
+    message: result.action === 'rollback' ? `Restored to ${target}.` : `Published to ${target}.`,
     checks: [...result.checks, 'Health'],
   }
+}
+
+export function matches(
+  live: Awaited<ReturnType<typeof current>>,
+  { request, candidate, artifact }: Static<typeof ReleaseRecord>['result'],
+) {
+  return (
+    !!request &&
+    live?.request === request &&
+    live.revision === candidate &&
+    live.artifact === artifact
+  )
+}
+
+// Route identity is a read-time annotation, never persisted as a health claim.
+export function history(journal: Journal, destination: Destination) {
+  return coordinated(destination, async () => {
+    const rows = await recover(journal, destination)
+    const { repo, id, target } = destination
+    const live = await current(repo, id, target).catch(() => undefined)
+    return rows.map((row) => {
+      if (!live?.request || live.request !== row.result.request) return row
+      return matches(live, row.result) ? { ...row, routed: true } : { ...row, mismatch: true }
+    })
+  })
 }
 
 // Only under coordinated(). A durable intent precedes Git CAS. A descriptor
@@ -50,15 +75,15 @@ export async function recover(journal: Journal, { repo, id, target }: Destinatio
   for (const row of rows) {
     if (row.result.state !== 'promoting') continue
     const live = await current(repo, id, target)
-    const { request, candidate, artifact } = row.result
-    const switched =
-      live && live.request === request && live.revision === candidate && live.artifact === artifact
-    const result = switched
+    const result = matches(live, row.result)
       ? published(row.result, target)
       : {
           ...row.result,
           state: 'blocked',
-          message: 'Publish interrupted. Review shared and run checks again.',
+          message:
+            row.result.action || row.result.merged
+              ? 'Deployment interrupted. Check the current route and review the original image again.'
+              : 'Publish interrupted. Review shared and run checks again.',
         }
     await record(journal, { ...row, result })
   }

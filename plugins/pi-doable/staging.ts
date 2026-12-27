@@ -65,6 +65,14 @@ CMD ["node", "serve.mjs"]
   }
 }
 
+export async function retained(repo: string, artifact: string) {
+  return (
+    /^sha256:[a-f0-9]{64}$/.test(artifact) &&
+    (await docker(repo, 'image', 'inspect', '--format', '{{.Id}}', artifact).catch(() => '')) ===
+      artifact
+  )
+}
+
 export type Target = 'staging' | 'production'
 type Deployment = {
   request?: string

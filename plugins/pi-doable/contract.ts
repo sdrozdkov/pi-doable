@@ -97,6 +97,9 @@ export const Draft = obj({ base: str(), shared: str(), version: str(), copy: Dra
 export const Guidance = obj({ pin: str(), untrustedGuidance: str() })
 export const Design = obj({ pin: str(), brand: str(), paper: str(), ink: str(), accent: str() })
 export const Release = obj({
+  action: opt(str()),
+  source: opt(str()),
+  merged: opt(bool()),
   request: opt(str()),
   state: str(),
   message: str(),
@@ -106,6 +109,8 @@ export const Release = obj({
   shared: str(),
 })
 export const ReleaseRecord = obj({
+  routed: opt(bool()),
+  mismatch: opt(bool()),
   id: str(),
   target: str(),
   actor: PersonId,
@@ -135,6 +140,10 @@ export const Catalog = sites.thing('catalog', {
     checkRelease: method(obj({ id: str(), target: str() }), Release),
     publish: method(
       obj({ id: str(), target: str(), candidate: str(), request: opt(str()) }),
+      Release,
+    ),
+    redeploy: method(
+      obj({ id: str(), target: str(), source: str(), request: opt(str()) }),
       Release,
     ),
     releases: method(obj({ id: str(), target: str() }), arr(ReleaseRecord)),
@@ -174,7 +183,7 @@ export const Catalog = sites.thing('catalog', {
     },
     publishStage: {
       label: messages.message('publish'),
-      gives: ['checkRelease', 'publish'],
+      gives: ['checkRelease', 'publish', 'redeploy'],
       atLeast: participant,
       for: 'people',
     },

@@ -8,11 +8,12 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { PersonId, WorkspaceId, Static } from '@earendil-works/pi-roam/v1'
 import type { Release } from './contract.ts'
+import { Confirmations } from './confirmations.ts'
 import { checkBindings } from './release-bindings.ts'
 import { git } from './catalog.ts'
 import { draftLocation, withDraftLock } from './drafts.ts'
 
-type Scope = {
+export type Scope = {
   repo: string
   workspace: WorkspaceId
   person: PersonId
@@ -105,16 +106,12 @@ async function merge(
   const merged = await git(repo, ['merge-tree', '--write-tree', shared, draft])
   return commit(merged, '-p', shared, '-p', draft, '-m', label)
 }
-const pending = new Map<
-  string,
-  {
-    previous?: string
-    result: Result & { request: string }
-    tree: string
-    bindingCheckIndex: number
-    expires: number
-  }
->()
+const pending = new Confirmations<{
+  previous?: string
+  result: Result & { request: string }
+  tree: string
+  bindingCheckIndex: number
+}>()
 export async function release(scope: Scope, candidate?: string, request?: string) {
   const result: Result = {
     state: 'blocked',
@@ -140,6 +137,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
           const rows = await recover(journal, scope)
           const receipt = rows.find(
             (row) =>
+              !row.result.action &&
               row.actor === actor &&
               row.result.candidate === candidate &&
               (request === undefined || request === row.result.request),
@@ -150,7 +148,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
         if (
           !job ||
           job.result.candidate !== candidate ||
-          job.expires < Date.now() ||
+          job.expired() ||
           (request !== undefined && request !== job.result.request)
         )
           return result
@@ -170,7 +168,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
             if (
               job.tree !== tree ||
               job.result.shared !== shared ||
-              job.expires < Date.now() ||
+              job.expired() ||
               (await current(repo, id, target))?.project !== job.previous
             )
               return false
@@ -185,6 +183,9 @@ export async function release(scope: Scope, candidate?: string, request?: string
             return true
           })
           if (merged) {
+            // A stale or refused confirmation must never become a retryable artifact.
+            result.merged = true
+            await save({ ...result, state: 'promoting', message: 'Merged. Promotion in progress.' })
             const { artifact, request } = job.result
             const outcome = await deploy(
               { repo, id, target, artifact, revision: candidate, request },
@@ -243,13 +244,11 @@ export async function release(scope: Scope, candidate?: string, request?: string
     await authorize()
     if (shared !== (await git(repo, ['rev-parse', 'HEAD']))) return result
     const ready = { ...result, request: randomUUID(), state: 'ready', message: 'Ready to publish.' }
-    if (pending.size >= 128) pending.delete(pending.keys().next().value!)
     pending.set(key, {
       previous,
       result: ready,
       tree,
       bindingCheckIndex,
-      expires: Date.now() + 600000,
     })
     return ready
   } catch {

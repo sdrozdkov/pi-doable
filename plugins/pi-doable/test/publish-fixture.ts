@@ -129,7 +129,9 @@ export async function fixture(t: TestContext) {
 export async function stagingFixture(t: TestContext, page = '<html></html>') {
   const dir = mkdtempSync(join(tmpdir(), 'relay-'))
   const path = process.env.PATH
+  let healthy = true
   const relay = createServer((req, res) => {
+    if (!healthy) return res.writeHead(503).end()
     if (req.url === '/?missing=yes') return res.writeHead(404).end()
     res.end(page)
   })
@@ -145,6 +147,7 @@ export async function stagingFixture(t: TestContext, page = '<html></html>') {
     join(dir, 'docker'),
     `#!/bin/sh
 case "$*" in
+  'image inspect'*) test ! -f '${dir}/missing' || exit 1; echo sha256:${'a'.repeat(64)};;
   build*) echo sha256:${'a'.repeat(64)};;
   *'port relay 5174') echo 127.0.0.1:${address.port};;
 esac
@@ -152,5 +155,10 @@ esac
     { mode: 0o700 },
   )
   process.env.PATH = dir + ':' + path
-  return relay
+  return Object.assign(relay, {
+    setHealthy: (value: boolean) => {
+      healthy = value
+    },
+    removeImage: () => writeFileSync(join(dir, 'missing'), ''),
+  })
 }
