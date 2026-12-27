@@ -25,6 +25,7 @@ for (const name of Object.keys(process.env))
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const review = process.env.REVIEW_FLOW === '1'
+const integrations = process.env.INTEGRATIONS === '1'
 const drafts = process.env.DRAFTS === '1'
 const design = process.env.DESIGN_FLOW === '1'
 const catalog = process.env.CATALOG === '1'
@@ -117,7 +118,7 @@ try {
     PI_DOABLE_PORT: String(port),
     ...(drafts && {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
-      PI_DOABLE_IDLE_SECONDS: '16',
+      PI_DOABLE_IDLE_SECONDS: integrations ? '120' : '16',
       PI_DOABLE_DRAFT_LIMIT: '2',
       PI_DOABLE_CPUS: '1',
     }),
@@ -343,9 +344,11 @@ try {
   if (drafts) {
     stage = 'session drafts'
     await (
-      await import('./drafts.mjs')
+      await import(integrations ? './integrations.mjs' : './drafts.mjs')
     ).draftFlow({
       previews,
+      listen,
+      listeners,
       server,
       store,
       by,

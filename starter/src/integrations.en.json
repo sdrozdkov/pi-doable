@@ -1,0 +1,13 @@
+{
+  "title": "Preview integrations",
+  "hint": "Development only · Test data resets on launch",
+  "track": "Track visit",
+  "visits": "Visits tracked: {count}",
+  "submit": "Add contact",
+  "email": "Test email",
+  "example": "reader@example.invalid",
+  "contacts": "Mock contacts: {count}",
+  "send": "Send {event}",
+  "delivered": "Delivered to test receiver",
+  "error": "Test failed. Check bindings and use an @example.invalid address."
+}

@@ -1,7 +1,12 @@
 import { randomBytes } from 'node:crypto'
 import { createServer, request, type IncomingMessage } from 'node:http'
 
-type Route = { touch?: () => void; target: URL; authorization: string }
+type Route = {
+  integration?: (body: unknown) => Promise<unknown>
+  touch?: () => void
+  target: URL
+  authorization: string
+}
 type Grant = Route & { origin: string; expires: number; canRead: () => boolean | Promise<boolean> }
 type Config = {
   origin: string
@@ -170,6 +175,29 @@ export function startPreview({
         .end()
     }
     const grant = session(req)
+    if (req.url === '/_preview/integrations') {
+      if (
+        !grant?.integration ||
+        req.method !== 'POST' ||
+        req.headers.origin !== grant.origin ||
+        req.headers['content-type'] !== 'application/json' ||
+        !Number(req.headers['content-length']) ||
+        Number(req.headers['content-length']) > 1024
+      )
+        return deny()
+      try {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk)
+        if (!(await permitted(grant))) return deny()
+        const result = await grant.integration(JSON.parse(Buffer.concat(chunks).toString()))
+        grant.touch?.()
+        return res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify(result))
+      } catch {
+        return deny()
+      }
+    }
     if (
       !req.url?.startsWith('/') ||
       !['GET', 'HEAD'].includes(req.method ?? '') ||

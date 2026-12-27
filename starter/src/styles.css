@@ -1,3 +1,4 @@
 @import 'tailwindcss' source(none);
 @import './design.css';
 @source './routes';
+@source './integrations.tsx';

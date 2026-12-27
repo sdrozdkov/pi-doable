@@ -1,6 +1,7 @@
 import {
   arr,
   PersonId,
+  bool,
   opt,
   num,
   editor,
@@ -18,6 +19,8 @@ export const messages = sites.messages({
     resolve: 'Resolve comments',
     review: 'Review shared revision',
     reviewFailed: 'Review unavailable. Check the comment and refresh the shared revision.',
+    configureHook: 'Approve preview webhooks',
+    integrationError: 'Connection unavailable. Check site approvals and refresh.',
     draft: 'Edit session draft',
     draftFailed: 'Draft unavailable or changed. Reopen it in your session and try again.',
     title: 'Shared starter',
@@ -97,6 +100,7 @@ export const Feedback = obj({
   resolved: opt(obj({ by: PersonId, at: str() })),
 })
 export const Review = obj({ revision: str(), comments: arr(Feedback) })
+const ConnectionList = obj({ available: arr(str()), bound: arr(str()) })
 export const Catalog = sites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
@@ -105,6 +109,12 @@ export const Catalog = sites.thing('catalog', {
     resolveComment: method(obj({ id: str(), revision: str(), key: str() }), obj({})),
     review: method(obj({ id: str() }), Review),
     comment: method(obj({ id: str(), revision: str(), text: str({ min: 1, max: 1500 }) }), obj({})),
+    allowHookProposal: method(obj({ id: str() }), obj({})),
+    hookProposal: method(obj({ id: str() }), str()),
+    suggestHook: method(obj({ id: str(), event: str({ max: 32 }) }), obj({})),
+    configureHook: method(obj({ id: str(), event: str({ max: 32 }), enabled: bool() }), obj({})),
+    connections: method(obj({ id: str() }), ConnectionList),
+    bindPreview: method(obj({ id: str(), connection: str(), enabled: bool() }), ConnectionList),
     suggestEdit: method(obj({ id: str(), copy: CopyPatch }), obj({})),
     suggestions: method(obj({ id: str() }), arr(CopyPatch)),
     previewDraft: method(obj({ id: str() }), Ticket),
@@ -136,9 +146,15 @@ export const Catalog = sites.thing('catalog', {
       atLeast: viewer,
       for: 'people',
     },
+    manageHooks: {
+      label: messages.message('configureHook'),
+      gives: ['configureHook', 'allowHookProposal', 'hookProposal'],
+      atLeast: admin,
+      for: 'people',
+    },
     editDraft: {
       label: messages.message('draft'),
-      gives: ['draft', 'saveDraft', 'suggestions', 'previewDraft'],
+      gives: ['connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
       atLeast: participant,
       for: 'people',
     },
@@ -155,7 +171,7 @@ export const Catalog = sites.thing('catalog', {
     },
     propose: {
       label: messages.message('catalog'),
-      gives: ['browse', 'suggest', 'select', 'guidance', 'suggestEdit'],
+      gives: ['browse', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
       atLeast: participant,
     },
     createSite: {
