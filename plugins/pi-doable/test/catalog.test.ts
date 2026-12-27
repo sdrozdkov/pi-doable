@@ -1,48 +1,14 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { fileURLToPath } from 'node:url'
-import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { execFileSync } from 'node:child_process'
-import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
-import { ids, kindServer } from '@earendil-works/pi-roam/v1/testing'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { ids } from '@earendil-works/pi-roam/v1/testing'
 import { Catalog } from '../contract.ts'
-import server from '../server.ts'
+import { siteFixture } from './site-fixture.ts'
 import { KindTools } from '@earendil-works/pi-roam/v1/worker/harness'
 
 it('a Participant creates a shared site that another project member finds by name', async (t) => {
-  const repo = mkdtempSync(join(tmpdir(), 'sites-'))
-  t.after(() => rmSync(repo, { recursive: true, force: true }))
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
-  git('init', '-q')
-  git(
-    '-c',
-    'user.name=Demo',
-    '-c',
-    'user.email=test@example.org',
-    'commit',
-    '--allow-empty',
-    '-m',
-    'base',
-  )
-  const k = await kindServer(
-    { name: 'doable.sites', root: fileURLToPath(new URL('../', import.meta.url)), server },
-    Catalog,
-    bg,
-  )
-  t.after(() => k.close())
-  const project = await k.workspace(ids.session('team'))
-  Object.assign(process.env, {
-    PI_DOABLE_PROJECT: project,
-    PI_DOABLE_REPO: repo,
-    PI_DOABLE_STARTER: resolve('../../starter'),
-  })
-  const creator = await k.person('Creator'),
-    reader = await k.person('Reader')
-  await k.role(project, project, { kind: 'person', person: creator.person }, 'participant')
-  await k.role(project, project, { kind: 'person', person: reader.person }, 'viewer')
-  const thing = await k.thingIn(project)
+  const { repo, git, k, project, creator, reader, thing } = await siteFixture(t)
   const brief = { name: 'Open studio', goal: 'A weekend for local makers' }
   const create = (who = creator) =>
     k.holding(who, project, thing, (ref, c) => ref.create!(brief, c))
@@ -80,23 +46,18 @@ it('a Participant creates a shared site that another project member finds by nam
   })
   assert.equal(await k.holding(reader, project, thing, (ref, c) => ref.focus!(c)), site.id)
   git('read-tree', 'HEAD')
+  const manifest = JSON.parse(git('show', 'HEAD:sites/open-studio/landing.json').toString())
   for (const [id, value] of Object.entries({
     broken: '{',
-    forged: JSON.stringify({
-      ...site,
-      id: 'forged',
-      language: 'en',
-      bindings: [],
-      targets: [],
-      domains: [],
-      token: 'forbidden',
-    }),
-    mismatch: JSON.stringify({ ...site }),
+    leading: JSON.stringify({ ...manifest, id: 'leading', designSystem: 'press@01.0.0' }),
+    doubled: JSON.stringify({ ...manifest, id: 'doubled', designSystem: 'press--kit@1.0.0' }),
+    forged: JSON.stringify({ ...manifest, id: 'forged', token: 'forbidden' }),
+    mismatch: JSON.stringify(manifest),
   })) {
     mkdirSync(join(repo, 'sites', id), { recursive: true })
     writeFileSync(join(repo, 'sites', id, 'landing.json'), value)
+    git('add', `sites/${id}`)
   }
-  git('add', 'sites/forged', 'sites/broken', 'sites/mismatch')
   git(
     '-c',
     'user.name=Demo',
@@ -107,6 +68,14 @@ it('a Participant creates a shared site that another project member finds by nam
     'invalid manifests',
   )
   assert.deepEqual(await find(), [site])
+  await k.holding(creator, project, thing, async (ref, c) => {
+    for (const name of ['2026 Summer Campaign', 'A'.repeat(47) + ' brand campaign']) {
+      const campaign = await ref.create!({ ...brief, name }, c)
+      assert.equal(campaign.name, name)
+      assert.match(campaign.id, /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
+      assert(campaign.id.length <= 48)
+    }
+  })
   await k.role(project, project, { kind: 'person', person: reader.person }, 'none')
   await assert.rejects(find())
 })

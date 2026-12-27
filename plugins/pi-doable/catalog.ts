@@ -1,6 +1,6 @@
 import { git } from './git.ts'
 export { git } from './git.ts'
-import { theme } from './designs.ts'
+import { theme, validateDesignPin } from './designs.ts'
 import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -32,12 +32,12 @@ function validate(m: Manifest, id: string) {
     !label(m.brand) ||
     m.language !== 'en' ||
     !label(m.designSystem) ||
-    !/^[a-z][a-z0-9-]*@\d+\.\d+\.\d+$/.test(m.designSystem) ||
     ![m.bindings, m.targets, m.domains].every(
       (a) => Array.isArray(a) && a.every((v) => label(v) && /^[a-z0-9][a-z0-9.-]*$/.test(v)),
     )
   )
     throw Error('Invalid manifest')
+  if (m.designSystem !== 'starter@1.0.0') validateDesignPin(m.designSystem)
   return { id, name: m.name, brand: m.brand, designSystem: m.designSystem, warning }
 }
 export async function listSites(repo: string, revision?: string) {
@@ -57,6 +57,27 @@ export async function listSites(repo: string, revision?: string) {
   return cards
 }
 
+async function commitShared(
+  run: (...args: string[]) => Promise<string>,
+  tree: string,
+  base: string,
+  message: string,
+) {
+  const sha = await run(
+    '-c',
+    'user.name=Landing sites',
+    '-c',
+    'user.email=sites@example.invalid',
+    'commit-tree',
+    tree,
+    '-p',
+    base,
+    '-m',
+    message,
+  )
+  await run('update-ref', 'HEAD', sha, base)
+}
+
 export async function createSite(repo: string, brief: Static<typeof Brief>) {
   const name = brief.name.trim()
   const id =
@@ -65,6 +86,9 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
+      .replace(/^(?=[0-9])/, 'site-')
+      .slice(0, 48)
+      .replace(/-$/, '')
   if (!name || !brief.goal.trim() || !slug.test(id) || id.length > 48) throw Error('Invalid brief')
   const designSystem = brief.designSystem?.trim() || 'starter@1.0.0'
   const design = designSystem === 'starter@1.0.0' ? undefined : await theme(repo, designSystem)
@@ -106,7 +130,7 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
       description: brief.goal,
       brand,
       audience: brief.audience || 'Everyone is welcome.',
-      cta: brief.cta || 'Find out more',
+      cta: brief.cta?.trim() || 'Find out more',
     })
     if (design) await writeFile(join(app, 'src/design.css'), design.css)
     await put('landing.json', manifest)
@@ -122,19 +146,7 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
     const tree = await run('write-tree')
     if (!(await listSites(repo, tree)).some((site) => site.id === id))
       throw Error('Invalid scaffold')
-    const sha = await run(
-      '-c',
-      'user.name=Landing sites',
-      '-c',
-      'user.email=sites@example.invalid',
-      'commit-tree',
-      tree,
-      '-p',
-      base,
-      '-m',
-      `Create ${id}`,
-    )
-    await run('update-ref', 'HEAD', sha, base)
+    await commitShared(run, tree, base, `Create ${id}`)
     return card
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -175,19 +187,7 @@ export async function adoptDesign(
       const hash = await run('hash-object', '-w', '--no-filters', temp)
       await run('update-index', '--cacheinfo', '100644', hash, `${path}/${file}`)
     }
-    const sha = await run(
-      '-c',
-      'user.name=Landing sites',
-      '-c',
-      'user.email=sites@example.invalid',
-      'commit-tree',
-      await run('write-tree'),
-      '-p',
-      base,
-      '-m',
-      `Adopt ${to} on ${id}`,
-    )
-    await run('update-ref', 'HEAD', sha, base)
+    await commitShared(run, await run('write-tree'), base, `Adopt ${to} on ${id}`)
     return card
   } finally {
     await rm(root, { recursive: true, force: true })

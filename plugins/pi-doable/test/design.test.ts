@@ -1,47 +1,11 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { fileURLToPath } from 'node:url'
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { execFileSync } from 'node:child_process'
-import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
-import { ids, kindServer } from '@earendil-works/pi-roam/v1/testing'
-import { Catalog } from '../contract.ts'
-import server from '../server.ts'
+import { readFileSync } from 'node:fs'
+import { ids } from '@earendil-works/pi-roam/v1/testing'
+import { siteFixture } from './site-fixture.ts'
 
 it('only maintainers publish immutable packages with retrievable source', async (t) => {
-  const repo = mkdtempSync(join(tmpdir(), 'sites-'))
-  t.after(() => rmSync(repo, { recursive: true, force: true }))
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
-  git('init', '-q')
-  git(
-    '-c',
-    'user.name=Demo',
-    '-c',
-    'user.email=test@example.org',
-    'commit',
-    '--allow-empty',
-    '-m',
-    'base',
-  )
-  const k = await kindServer(
-    { name: 'doable.sites', root: fileURLToPath(new URL('../', import.meta.url)), server },
-    Catalog,
-    bg,
-  )
-  t.after(() => k.close())
-  const project = await k.workspace(ids.session('team'))
-  Object.assign(process.env, {
-    PI_DOABLE_PROJECT: project,
-    PI_DOABLE_REPO: repo,
-    PI_DOABLE_STARTER: resolve('../../starter'),
-  })
-  const creator = await k.person('Creator'),
-    reader = await k.person('Reader')
-  await k.role(project, project, { kind: 'person', person: creator.person }, 'participant')
-  await k.role(project, project, { kind: 'person', person: reader.person }, 'viewer')
-  const thing = await k.thingIn(project)
+  const { k, project, creator, reader, thing } = await siteFixture(t)
   const editor = await k.person('Maintainer')
   const party = { kind: 'person', person: editor.person } as const
   await k.role(project, project, party, 'editor')
@@ -52,6 +16,20 @@ it('only maintainers publish immutable packages with retrievable source', async 
   await assert.rejects(publish(creator))
   await assert.rejects(publish(reader))
   await assert.rejects(publish(editor, source.replace('#352431', 'url(https://example.org)')))
+  const custom = JSON.parse(source)
+  custom.pin = 'dot@1.0.0'
+  custom.components.button = { css: 'border-radius: 6px; letter-spacing: 2px;' }
+  custom.tokens.font = { woff2: 'dot.woff2', fallback: 'serif' }
+  custom.originals['dot.woff2'] =
+    'data:font/woff2;base64,' + readFileSync('../../validation/fixtures/dot.woff2', 'base64')
+  const reviewed = JSON.stringify(custom)
+  await assert.rejects(publish(editor, reviewed.replace('6px', '6px; } body { color: red')))
+  await assert.rejects(publish(editor, reviewed.replace('data:font', 'https://host/font')))
+  await publish(editor, reviewed)
+  assert.equal(
+    await k.holding(editor, project, thing, (ref, c) => ref.designSource!({ pin: custom.pin }, c)),
+    reviewed,
+  )
   await publish()
   await assert.rejects(publish(editor, source.replace('square', 'pill')))
   const brief = { name: 'Studio', goal: 'Book a class', designSystem: pin }

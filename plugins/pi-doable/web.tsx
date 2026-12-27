@@ -98,7 +98,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   }, [launch])
   const [designs, setDesigns] = useState<Static<typeof Design>[]>([])
   const [cards, setCards] = useState<Static<typeof Card>[]>([])
-  const [query, search] = useState('')
+  const [{ query, exact }, setFilter] = useState({ query: '', exact: false })
+  const search = (query: string, exact = false) => setFilter({ query, exact })
   const [proposal, propose] = useState<Static<typeof Brief>>()
   const [editing, edit] = useState(false)
   async function load(initial = false) {
@@ -118,7 +119,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
       if (initial) {
         const chosen = await action.run((ctx) => browse.focus(ctx))
         if (chosen.kind === 'done' && result.value.some((s) => s.id === chosen.value))
-          search(chosen.value)
+          search(chosen.value, true)
       }
     }
   }
@@ -127,7 +128,9 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   }, [!!browse])
   if (!browse) return null
   const filtered = cards.filter((s) =>
-    [s.name, s.id, s.brand].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
+    exact
+      ? s.id === query
+      : [s.name, s.id, s.brand].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
   )
   return (
     <section className={styles.library}>
