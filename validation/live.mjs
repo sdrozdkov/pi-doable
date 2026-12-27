@@ -331,6 +331,7 @@ try {
     await (
       await import(integrations ? './integrations.mjs' : './drafts.mjs')
     ).draftFlow({
+      fixtureRoot: dir,
       previews,
       listen,
       listeners,
