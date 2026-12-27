@@ -61,6 +61,10 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
     bob = await k.person('Bob')
   await k.role(project, project, { kind: 'person', person: alice.person }, 'participant')
   const thing = await k.thingIn(project)
+  for (const role of ['author', 'committer']) {
+    git('config', `${role}.name`, 'Local override')
+    git('config', `${role}.email`, 'local@example.invalid')
+  }
   const { id } = await k.holding(alice, a, thing, (ref, c) =>
     ref.create!({ name: 'Studio', goal: 'Local artists' }, c),
   )
@@ -72,10 +76,17 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
     assert.equal(ref.resolveComment, undefined)
   })
   const revision = git('rev-parse', 'HEAD')
+  const identity = `${alice.person} <member@pi-roam.invalid>`
+  assert.equal(git('log', '-1', '--format=%an <%ae>%n%cn <%ce>'), `${identity}\n${identity}`)
+  for (const role of ['author', 'committer']) git('config', '--remove-section', role)
   const feedback = { id, revision, text: 'Please include an opening time.' }
   const start = Date.now()
   await k.holding(bob, b, thing, async (ref, c) => {
-    assert.deepEqual(await ref.review!({ id }, c), { revision, comments: [] })
+    assert.deepEqual(await ref.review!({ id }, c), {
+      revision,
+      history: [{ revision, actor: alice.person, at: git('log', '-1', '--format=%cI') }],
+      comments: [],
+    })
     await assert.rejects(ref.comment!({ ...feedback, text: '   ' }, c))
     await ref.comment!(feedback, c)
   })
@@ -115,6 +126,25 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
   const note = (await read()).comments[0]
   assert.equal(note.resolved?.by, alice.person)
   assert.equal(note.revision, revision)
+  // Replay a legacy site creation without a Pi identity in the disposable repository.
+  const legacy = git(
+    '-c',
+    'user.name=Landing sites',
+    '-c',
+    'user.email=sites@example.invalid',
+    'commit-tree',
+    git('rev-parse', 'HEAD^{tree}'),
+    '-p',
+    revision,
+    '-m',
+    'Create concert',
+  )
+  git('update-ref', 'HEAD', legacy)
+  await k.holding(bob, b, thing, async (ref, c) => {
+    assert.deepEqual((await ref.review!({ id: other.id }, c)).history, [
+      { revision: legacy, at: git('log', '-1', '--format=%cI') },
+    ])
+  })
   await k.role(project, project, viewer, 'none')
   await assert.rejects(k.holding(bob, b, thing, (ref, c) => ref.review!({ id }, c)))
 })

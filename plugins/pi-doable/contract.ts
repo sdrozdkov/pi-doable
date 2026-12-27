@@ -128,7 +128,11 @@ export const Feedback = obj({
   text: str(),
   resolved: opt(obj({ by: PersonId, at: str() })),
 })
-export const Review = obj({ revision: str(), comments: arr(Feedback) })
+export const Review = obj({
+  revision: str(),
+  history: arr(obj({ revision: str(), actor: opt(str()), at: str() })),
+  comments: arr(Feedback),
+})
 const ConnectionList = obj({ available: arr(str()), bound: arr(str()), inactive: arr(str()) })
 export const Catalog = sites.thing('catalog', {
   version: 1,

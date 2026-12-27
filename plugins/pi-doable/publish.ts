@@ -10,7 +10,7 @@ import type { PersonId, WorkspaceId, Static } from '@earendil-works/pi-roam/v1'
 import type { Release } from './contract.ts'
 import { Confirmations } from './confirmations.ts'
 import { checkBindings } from './release-bindings.ts'
-import { git } from './catalog.ts'
+import { commitTree, git } from './git.ts'
 import { draftLocation, withDraftLock } from './drafts.ts'
 
 export type Scope = {
@@ -82,18 +82,11 @@ async function materialize(repo: string, id: string, rev: string, root: string) 
 }
 async function merge(
   repo: string,
+  person: PersonId,
   id: string,
   { tree, shared, base, key }: Awaited<ReturnType<typeof snapshot>>,
 ) {
-  const commit = (...args: string[]) =>
-    git(repo, [
-      '-c',
-      'user.name=Landing sites',
-      '-c',
-      'user.email=sites@example.invalid',
-      'commit-tree',
-      ...args,
-    ])
+  const commit = (...args: string[]) => git(repo, [...commitTree(person), ...args])
   // Chain snapshots via second parents so repeat publishes merge only changes
   // since this session's last release. Never reset or advance the worktree.
   const label = `Publish ${id} from ${key}`
@@ -223,7 +216,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
     await materialize(isolated, id, tree, join(root, 'snapshot'))
     result.message =
       'Merge conflict. Compare your draft with the latest shared site before retrying.'
-    const revision = await merge(isolated, id, snap)
+    const revision = await merge(isolated, scope.person, id, snap)
     result.candidate = revision
     result.checks.push('Merge')
     result.message = 'Invalid landing manifest. Check the integration references.'

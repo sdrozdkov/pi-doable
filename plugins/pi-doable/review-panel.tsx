@@ -44,6 +44,19 @@ export function ReviewPanel({ held, id, prepared, pinned, pin }: Props) {
             <strong>Shared review</strong>
             <code title={revision}>{revision.slice(0, 12)}</code>
           </div>
+          <details aria-label="Shared revision history">
+            <summary>Shared revision history</summary>
+            <small>Latest 50 changes to this site</small>
+            {snapshot.history.map(({ revision, actor, at }) => (
+              <div className={styles.note} key={revision}>
+                <div className={styles.row}>
+                  <code title={revision}>{revision.slice(0, 12)}</code>
+                  <time dateTime={at}>{new Date(at).toLocaleString()}</time>
+                </div>
+                Actor: <span>{actor ?? 'Not recorded'}</span>
+              </div>
+            ))}
+          </details>
           {stale && (
             <>
               <p role="alert">

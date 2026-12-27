@@ -120,13 +120,14 @@ for (const href of ['/#missing', '/?missing=yes']) {
 }
 
 it('publishes an unchanged draft with valid escaped fragments', async (t) => {
-  const { git, check, confirm } = await fixture(t)
+  const { git, check, confirm, alice } = await fixture(t)
   await stagingFixture(t, '<html><a href="#a%26b">Read</a><p id="a&amp;b">OK</p></html>')
   const ready = await check()
   assert.equal(ready.state, 'ready', ready.message)
   const result = await confirm(ready.candidate)
   assert.equal(result.state, 'live', result.message)
   assert.equal(git('rev-parse', 'HEAD'), ready.candidate)
+  assert.equal(git('log', '-1', '--format=%an'), alice.person)
 })
 
 for (const path of ['/#missing', '/?missing=yes']) {
@@ -180,3 +181,19 @@ for (const version of ['prior', 'current']) {
     assert.equal(live.state, 'live', live.message)
   })
 }
+
+it('review shows the confirmed publication, not private draft snapshots', async (t) => {
+  const { k, alice, bob, b, thing, save, check, confirm, shared } = await fixture(t)
+  await stagingFixture(t)
+  const history = () =>
+    k.holding(bob, b, thing, async (ref, c) => (await ref.review!({ id: 'studio' }, c)).history)
+  await save('Updated studio')
+  const ready = await check()
+  assert.equal(ready.state, 'ready', ready.message)
+  assert.deepEqual((await history()).map((row) => row.revision), [shared])
+  const live = await confirm(ready.candidate)
+  assert.equal(live.state, 'live', live.message)
+  const rows = await history()
+  assert.deepEqual(rows.map((row) => row.revision), [ready.candidate, shared])
+  assert.equal(rows[0].actor, alice.person)
+})

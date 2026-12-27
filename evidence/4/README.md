@@ -2,9 +2,10 @@
 
 Playwright screenshots of a disposable Pi Roam test server, two invited people and a real local Compose preview over TLS. No external account, LLM or live Pi installation.
 
-1. [Viewer’s separate shared preview tab](shared-preview.png) — TanStack Start site created by the Participant.
-2. [Viewer after reloading Landing sites](viewer-reloaded.png) — open feedback, author, time and shared commit label (1280 × 812).
-3. [Participant resolves the same note](participant-resolved.png) — phone-size Chromium touch emulation (375 × 812).
+1. [Viewer opens shared revision history before any deployment](revision-history.png) — synthetic Participant ID, revision and local commit time.
+2. [Viewer’s separate shared preview tab](shared-preview.png) — TanStack Start site created by the Participant.
+3. [Viewer after reloading Landing sites](viewer-reloaded.png) — open feedback, author, time and shared commit label (1280 × 812).
+4. [Participant resolves the same note](participant-resolved.png) — phone-size Chromium touch emulation (375 × 812).
 
 ## Replay
 
@@ -13,11 +14,19 @@ From the repo root use the dependencies in [the catalog replay](../2/README.md):
 ```sh
 export PI_ROAM_ROOT="$(cd plugins/pi-doable/node_modules/@earendil-works/pi-roam && pwd -P)"
 export CHROME_BIN=/absolute/path/to/chrome-headless-shell
-(cd plugins/pi-doable && npm run check && node --import @earendil-works/pi-roam/v1/testing/register --test test/review.test.ts)
+(cd plugins/pi-doable && npm run check && node --import @earendil-works/pi-roam/v1/testing/register --test test/{catalog,review,design,publish}.test.ts)
 (cd validation && npx --yes pnpm@10.30.0 install --frozen-lockfile && npm run typecheck && REVIEW_SMOKE=1 EVIDENCE=1 npm test -- review.test.ts)
 ```
 
 Omit `EVIDENCE=1` to test without replacing screenshots. The browser test allocates dynamic loopback ports and a random shared Compose project; it does not use host port 5174.
+
+## Shared revision attribution (#2 / #5)
+
+On `82d363a`, a disposable Participant creation produced Git author `Landing sites` instead of the authenticated person ID (two runs). Review had no history; after adding history, a published edit still had no actor. The browser also failed its pre-deployment history assertion before the panel was added.
+
+After the fix: the operation replay passed 14 tests (two opt-in Docker publishing tests skipped). A Viewer sees creation and adoption by distinct Participants, excluding another site’s creation. Legacy commits return no actor. Publication uses a synthetic staging relay and Docker CLI stand-in with real Git and authenticated Pi operations: an unconfirmed candidate is absent, then the confirmed edit appears with its publisher, without the draft parent. The real Chromium review replay passed with a disposable Pi server and local Compose preview. It compares the displayed actor to the invited Participant ID, checks the full revision against Git and verifies the machine-readable time before opening a preview. The operation test compares the timestamp directly to Git.
+
+Re-review: on `47b4047`, conflicting `author.*` and `committer.*` in the disposable repository replaced both identities with a synthetic local override (two failures). With explicit role-specific settings the native review test verifies both Git identities and the Viewer’s history against the authenticated creator. The operation and browser replays above passed again.
 
 ## What was checked
 

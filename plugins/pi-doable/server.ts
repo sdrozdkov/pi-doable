@@ -3,7 +3,7 @@ import { current, stagingHost, healthy } from './staging.ts'
 import { ReleaseLog, history } from './releases.ts'
 import { release } from './publish.ts'
 import { randomBytes } from 'node:crypto'
-import { FeedbackLog, reviewRevision, reviewFailed } from './reviews.ts'
+import { FeedbackLog, reviewRevision, reviewFailed, sharedHistory } from './reviews.ts'
 import { eventName } from './hook-event.ts'
 import { connections, configureHook, previewIntegrations } from './integrations.ts'
 import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
@@ -290,11 +290,14 @@ export default defineFacet((host) => {
           throw denied()
         return process.env.PI_DOABLE_REPO
       }
-      async function designAction<T>(tick: string, run: (repo: string) => Promise<T>) {
+      async function designAction<T>(
+        tick: string,
+        run: (repo: string, person: PersonId) => Promise<T>,
+      ) {
         if (caller.kind !== 'person') throw denied()
         const repo = await access(tick)
         try {
-          return await run(repo)
+          return await run(repo, caller.person)
         } catch {
           throw invalid('args', 'Design unavailable', { message: messages.message('designError') })
         }
@@ -434,8 +437,10 @@ export default defineFacet((host) => {
         },
         review: async ({ id }) => {
           if (caller.kind !== 'person') throw denied()
-          const revision = await reviewRevision(await access('reviewSite'), id)
-          return { revision, comments: log.value.value.filter((note) => note.id === id) }
+          const repo = await access('reviewSite')
+          const revision = await reviewRevision(repo, id)
+          const history = await sharedHistory(repo, revision, id)
+          return { revision, history, comments: log.value.value.filter((note) => note.id === id) }
         },
         comment: async ({ id, revision, text }, ctx) => {
           if (caller.kind !== 'person') throw denied()
@@ -564,9 +569,10 @@ export default defineFacet((host) => {
             [s.name, s.id].some((v) => v.toLowerCase().includes(query.toLowerCase())),
           ),
         create: async (brief) => {
+          if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')
           try {
-            const site = await createSite(repo, brief)
+            const site = await createSite(repo, brief, caller.person)
             proposals.delete(key)
             return site
           } catch {
@@ -579,7 +585,7 @@ export default defineFacet((host) => {
           designAction('manageDesigns', (repo) => designSource(repo, pin)),
         designs: async () => designs(await access('browse')),
         adoptDesign: async (request) =>
-          designAction('createSite', (repo) => adoptDesign(repo, request)),
+          designAction('createSite', (repo, person) => adoptDesign(repo, request, person)),
         guidance: async () => {
           const repo = await access('propose')
           const selected = (await listSites(repo)).find((site) => site.id === focus.get(key))
