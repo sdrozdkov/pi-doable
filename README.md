@@ -1,6 +1,6 @@
 # pi-doable
 
-A project extension for building landing sites in Pi Roam. This checkout implements the **shared starter preview gate** ([#1](https://github.com/sdrozdkov/pi-doable/issues/1)), not the full [local MVP](SPEC.md). No installation, public tunnel, or account changes are performed automatically.
+A project extension for building landing sites in Pi Roam. See **[create and discover landing sites](plugins/pi-doable/catalog.md)** and [browser evidence](evidence/2/README.md). The instructions below cover the original **shared starter preview gate** ([#1](https://github.com/sdrozdkov/pi-doable/issues/1)), not the full [local MVP](SPEC.md). No installation, public tunnel, or account changes are performed automatically.
 
 ## Try the gate
 

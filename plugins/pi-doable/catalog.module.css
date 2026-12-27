@@ -1,0 +1,91 @@
+.library {
+  flex: 1;
+  overflow: auto;
+  min-width: 0;
+  padding: 18px;
+  max-width: 760px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  color: var(--semantic-color-text-primary);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.library h1 {
+  font-size: 24px;
+  letter-spacing: -0.7px;
+}
+.library h2 {
+  font-size: 22px;
+  margin: 6px 0 0;
+}
+.library p,
+.library small {
+  color: var(--semantic-color-text-secondary);
+  font-size: 14px;
+  margin: 10px 0;
+}
+.library small {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.library article {
+  border-radius: 16px;
+  padding: 16px;
+  margin: 12px 0;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: color-mix(in srgb, #12aa80 5%, transparent);
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.library label {
+  display: block;
+  margin: 12px 0;
+}
+.library input,
+.library textarea,
+.library button,
+.library a {
+  display: block;
+  box-sizing: border-box;
+  border-radius: 10px;
+  min-height: 42px;
+  padding: 9px 14px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+}
+.library input,
+.library textarea {
+  width: 100%;
+  min-width: 0;
+}
+.library textarea {
+  min-height: 115px;
+}
+.library button,
+.library a,
+.library summary {
+  cursor: pointer;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.library button:hover {
+  background: color-mix(in srgb, #12aa80 15%, transparent);
+}
+.library .primary,
+.library a {
+  background: #12664e;
+  color: white;
+  text-align: center;
+}
+.library .primary:hover,
+.library a:hover {
+  background: #084b39;
+}

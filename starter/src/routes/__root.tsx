@@ -9,13 +9,18 @@ export const Route = createRootRoute({
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
       { name: 'robots', content: 'noindex, nofollow' },
       { title: hero.heading },
+      { property: 'og:title', content: hero.heading },
+      { property: 'og:type', content: 'website' },
+      { property: 'og:description', content: hero.description },
       { name: 'description', content: hero.description },
     ],
     links: [{ rel: 'stylesheet', href: stylesheet }],
   }),
   component: () => (
     <html lang="en">
-      <head><HeadContent /></head>
+      <head>
+        <HeadContent />
+      </head>
       <body>
         <Outlet />
         <Scripts />
