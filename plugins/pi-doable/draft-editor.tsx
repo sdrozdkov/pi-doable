@@ -10,17 +10,21 @@ export function DraftEditor({ held, id }: Props) {
   const action = useAction(held)
   const [draft, setDraft] = useState<Static<typeof Draft>>()
   const [patch, setPatch] = useState<Static<typeof CopyPatch>>()
-  const [ticket, setTicket] = useState<Static<typeof Ticket>>()
+  const [ticket, setTicket] = useState<Static<typeof Ticket> & { expiresAt: number }>()
   const [status, setStatus] = useState('')
   useEffect(() => {
     if (!ticket) return
-    const timeout = setTimeout(() => setTicket(undefined), 25000)
+    const remaining = ticket.expiresAt - performance.now()
+    const timeout = setTimeout(() => setTicket(undefined), Math.max(0, remaining))
     return () => clearTimeout(timeout)
   }, [ticket])
   if (!edit) return null
   async function prepare() {
+    const started = performance.now()
     const issued = await action.run((c) => edit!.previewDraft({ id }, c))
-    if (issued.kind === 'done') setTicket(issued.value)
+    if (issued.kind !== 'done') return
+    const expiresAt = started + (issued.value.linkWindowMs ?? 0)
+    setTicket(expiresAt > performance.now() ? { ...issued.value, expiresAt } : undefined)
   }
   async function open() {
     const result = await action.run((c) => edit!.draft({ id }, c))

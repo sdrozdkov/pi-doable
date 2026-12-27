@@ -49,13 +49,13 @@ function runner(dir: string, project: string) {
 type Source =
   | { repo: string; tree: string }
   | { root: string; src: string; cpus: number; memory: number }
-async function start(input: Source) {
+type Cleanup = { close?: () => Promise<void> }
+async function start(input: Source, cleanup: Cleanup) {
   const project = ('tree' in input ? 'shared-' : 'draft-') + randomBytes(10).toString('hex')
   const dir =
     'tree' in input ? await mkdtemp(join(tmpdir(), 'doable-site-')) : join(input.root, project)
   if ('src' in input) await mkdir(dir, { mode: 0o700 })
   const { compose, close, key } = runner(dir, project)
-  let launched = false
   try {
     const starter = process.env.PI_DOABLE_STARTER!
     for (const file of [
@@ -86,7 +86,8 @@ async function start(input: Source) {
       template.replace('127.0.0.1:5174:5174', '127.0.0.1::5174'),
     )
     if ('tree' in input) await source(input.repo, input.tree, dir)
-    launched = true
+    // Register before up: a failed command may still have started containers.
+    cleanup.close = close
     await compose('up', '--build', '-d', 'relay')
     const address = await compose('port', 'relay', '5174')
     if (!/^127\.0\.0\.1:\d+$/.test(address)) throw Error('Invalid relay binding')
@@ -99,13 +100,12 @@ async function start(input: Source) {
         signal: AbortSignal.timeout(5000),
       }).catch(() => null)
       await response?.body?.cancel()
-      if (response?.ok) return { route: { target, authorization }, close }
+      if (response?.ok) return { target, authorization }
       await delay(350)
     }
     throw Error('Preview not ready')
   } catch (error) {
-    if (launched) await close()
-    else await rm(dir, { recursive: true, force: true })
+    if (!cleanup.close) await rm(dir, { recursive: true, force: true })
     throw error
   }
 }
@@ -116,47 +116,66 @@ function pool(limit: number, idle: number) {
   type Entry = {
     pending: ReturnType<typeof start>
     timer?: NodeJS.Timeout
+    retired?: boolean
+    cleanup: Cleanup
     stopping?: Promise<void>
   }
   const active = new Map<string, Entry>()
   let closed = false
+  function schedule(key: string, entry: Entry, ms: number) {
+    clearTimeout(entry.timer)
+    entry.timer = setTimeout(() => void stop(key, entry).catch(() => {}), ms)
+  }
   function stop(key: string, entry: Entry) {
+    // Retire grants permanently, but share only the in-flight teardown attempt.
+    entry.retired = true
     clearTimeout(entry.timer)
     entry.stopping ??= entry.pending
-      .then((runtime) => runtime.close())
+      .catch(() => undefined)
+      .then(() => entry.cleanup.close?.())
       .then(() => {
-        active.delete(key)
+        if (active.get(key) === entry) active.delete(key)
+      })
+      .catch((error) => {
+        entry.stopping = undefined
+        if (!closed) schedule(key, entry, 5000)
+        throw error
       })
     return entry.stopping
   }
   return {
     async resolve(key: string, input: Source) {
+      const started = performance.now()
       if (closed) throw Error('Closed')
       let entry = active.get(key)
-      if (entry?.stopping) {
-        await entry.stopping
+      while (entry?.retired) {
+        await stop(key, entry)
         if (closed) throw Error('Closed')
         entry = active.get(key)
       }
       if (!entry) {
         if (active.size >= limit) throw Error('Preview capacity reached')
-        entry = { pending: start(input) }
+        const cleanup: Cleanup = {}
+        entry = { cleanup, pending: start(input, cleanup) }
         active.set(key, entry)
       }
       const current = entry
-      const { route } = await current.pending.catch((error) => {
-        if (active.get(key) === current) active.delete(key)
+      const route = await current.pending.catch(async (error) => {
+        await stop(key, current)
         throw error
       })
-      const alive = () => !closed && !current.stopping && active.get(key) === current
+      const alive = () => !closed && !current.retired && active.get(key) === current
       function touch() {
         if (!alive()) return
-        clearTimeout(current.timer)
-        current.timer = setTimeout(() => void stop(key, current).catch(() => {}), idle)
+        schedule(key, current, idle)
       }
       if (!alive()) throw Error('Closed')
+      // The browser counts from request start. Credit time spent starting Compose
+      // before idle begins, but leave transit and rendering inside the budget.
+      const startupMs = performance.now() - started
       touch()
-      return { route, alive, touch }
+      const linkWindowMs = startupMs + Math.min(25_000, idle * 0.9)
+      return { route, alive, touch, linkWindowMs }
     },
     async close() {
       closed = true
