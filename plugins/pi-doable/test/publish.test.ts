@@ -10,6 +10,8 @@ import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
 import { ids, kindServer, Place } from '@earendil-works/pi-roam/v1/testing'
 import { Catalog } from '../contract.ts'
 import server from '../server.ts'
+import { createServer } from 'node:http'
+import { release } from '../publish.ts'
 
 import type { TestContext } from 'node:test'
 async function fixture(t: TestContext) {
@@ -98,8 +100,55 @@ async function fixture(t: TestContext) {
   }
   const advance = () =>
     k.holding(bob, b, thing, (ref, c) => ref.create!({ name: 'Morning', goal: 'Another site' }, c))
-  return { confirm, save, check, revoke, git, shared, repo, src, competing, advance }
+  const scope = { repo, workspace: a, person: alice.person, id, target: 'staging' as const }
+  return { confirm, save, check, revoke, git, shared, repo, src, competing, advance, scope }
 }
+
+// Stand in only for Docker CLI and the loopback relay, never a real deployment.
+async function stagingFixture(t: TestContext, page = '<html></html>') {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-'))
+  const path = process.env.PATH
+  const relay = createServer((req, res) => {
+    if (req.url === '/?missing=yes') return res.writeHead(404).end()
+    res.end(page)
+  })
+  t.after(() => {
+    process.env.PATH = path
+    relay.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await new Promise<void>((resolve) => relay.listen(0, '127.0.0.1', resolve))
+  const address = relay.address()
+  assert.ok(address && typeof address !== 'string')
+  writeFileSync(
+    join(dir, 'docker'),
+    `#!/bin/sh
+case "$*" in
+  build*) echo sha256:${'a'.repeat(64)};;
+  *'port relay 5174') echo 127.0.0.1:${address.port};;
+esac
+`,
+    { mode: 0o700 },
+  )
+  process.env.PATH = dir + ':' + path
+}
+
+it('a save completed during confirmation authorization invalidates the candidate', async (t) => {
+  const { scope, git, shared, check, save } = await fixture(t)
+  await stagingFixture(t)
+  const ready = await check()
+  assert.equal(ready.state, 'ready', ready.message)
+  let saved = false
+  const authorize = async () => {
+    if (!saved) await save('New heading')
+    saved = true
+    return scope.repo
+  }
+  const result = await release({ ...scope, authorize }, ready.candidate)
+  assert.ok(saved)
+  assert.equal(git('rev-parse', 'HEAD'), shared, 'stale confirmation advanced HEAD')
+  assert.match(result.message, /changed/)
+})
 it('staging validates saved drafts and denies forged targets and revoked access', async (t) => {
   const { confirm, save, check, revoke, git, shared } = await fixture(t)
   await assert.rejects(check('production'))
@@ -174,3 +223,13 @@ it(
     }
   },
 )
+
+it('a project Viewer cannot publish a valid candidate even with a thing promotion', async (t) => {
+  const { git, shared, check, confirm, revoke } = await fixture(t)
+  await stagingFixture(t)
+  const ready = await check()
+  assert.equal(ready.state, 'ready', ready.message)
+  await revoke()
+  await assert.rejects(confirm(ready.candidate), { code: 'forbidden' })
+  assert.equal(git('rev-parse', 'HEAD'), shared)
+})

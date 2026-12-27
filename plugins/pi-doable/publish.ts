@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import type { PersonId, WorkspaceId, Static } from '@earendil-works/pi-roam/v1'
 import type { Release } from './contract.ts'
 import { git, listSites } from './catalog.ts'
-import { draftLocation } from './drafts.ts'
+import { draftLocation, withDraftLock } from './drafts.ts'
 
 type Scope = {
   repo: string
@@ -116,16 +116,13 @@ export async function release(scope: Scope, candidate?: string) {
   const root = await mkdtemp(join(tmpdir(), 'publish-'))
   try {
     result.message = 'Open a valid session draft first.'
-    const snap = await snapshot(scope, root)
-    const { tree, shared, key, isolated } = snap
-    result.shared = shared
+    const { dir, key } = draftLocation(repo, scope.workspace, scope.person, id)
     if (candidate !== undefined) {
       result.message = 'Confirmation expired. Run checks again.'
       const job = pending.get(key)
       if (!job || job.result.candidate !== candidate || job.expires < Date.now()) return result
       pending.delete(key)
       result.message = 'Draft or shared revision changed. Run checks again.'
-      if (job.tree !== tree || job.result.shared !== shared) return result
       const lock = JSON.stringify([repo, id, scope.target])
       if (promoting.has(lock))
         return { ...result, message: 'Publish in progress. Retry after it finishes.' }
@@ -135,8 +132,16 @@ export async function release(scope: Scope, candidate?: string) {
           state: 'blocked',
           message: 'Access or shared revision changed. Run checks again.',
         })
-        await authorize()
-        await git(repo, ['update-ref', 'HEAD', candidate, shared])
+        if ((await authorize()) !== repo) return result
+        result.message = 'Draft or shared revision changed. Run checks again.'
+        const merged = await withDraftLock(dir, async () => {
+          const { tree, shared } = await snapshot(scope, root)
+          if (job.tree !== tree || job.result.shared !== shared || job.expires < Date.now())
+            return false
+          await git(repo, ['update-ref', 'HEAD', candidate, shared])
+          return true
+        })
+        if (!merged) return result
         result.message =
           'Merged, but staging health check failed. Previous release kept. Check server rendering and Docker, then retry.'
         await deploy(repo, id, result.artifact, candidate, authorize)
@@ -146,6 +151,9 @@ export async function release(scope: Scope, candidate?: string) {
         promoting.delete(lock)
       }
     }
+    const snap = await withDraftLock(dir, () => snapshot(scope, root))
+    const { tree, shared, isolated } = snap
+    result.shared = shared
     // Check both parents' new content, even if the merge drops a draft change.
     result.message =
       'Possible secret or unsupported file. Remove credentials and check site files and dependencies.'
@@ -158,7 +166,8 @@ export async function release(scope: Scope, candidate?: string) {
     result.message = 'Invalid manifest or binding. Remove unapproved staging bindings.'
     if (
       !(await listSites(isolated, revision)).some((s) => s.id === id) ||
-      JSON.parse(await git(isolated, ['show', `${revision}:sites/${id}/landing.json`])).bindings.length
+      JSON.parse(await git(isolated, ['show', `${revision}:sites/${id}/landing.json`])).bindings
+        .length
     )
       return result
     result.checks.push('Bindings')
