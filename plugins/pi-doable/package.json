@@ -1,0 +1,27 @@
+{
+  "name": "pi-doable",
+  "private": true,
+  "exports": {
+    "./contract.ts": "./contract.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "test": "node --import @earendil-works/pi-roam/v1/testing/register --test test/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "1.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "typescript": "5.9.3",
+    "@earendil-works/pi-roam": "1.12.0"
+  },
+  "version": "0.1.0",
+  "description": "Preview the shared starter in an authorized project.",
+  "keywords": [
+    "pi-roam-plugin"
+  ],
+  "license": "UNLICENSED"
+}

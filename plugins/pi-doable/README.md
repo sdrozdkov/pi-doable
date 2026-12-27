@@ -1,0 +1,26 @@
+# Landing sites
+
+Pi Roam 1.12.0 validation plugin for one **shared starter** in one project. Not for session drafts, publishing or restricted onboarding. Nothing is installed by checking out this directory.
+
+## Owner setup on a disposable Pi
+
+1. Use an Owner-controlled copy of this folder outside any editable project. With Node ≥26.15.1 and Pi Roam 1.12.0 available, run `npm install --ignore-scripts`, `npm run check`, `npm test` and `pi-roam plugin check .` there. The server test uses Pi's native `kindServer` harness and loopback port 49287. It does not install a plugin.
+2. Configure the **Pi server process**, not a project file, with the following. Restart Pi to change them. Keep the server environment inaccessible to workers, terminal users and containers; do not admit restricted users until isolation is verified.
+
+   | Name | Value |
+   |---|---|
+   | `PI_DOABLE_PROJECT` | Exact Coding project workspace ID, not Global, a session or a path |
+   | `PI_DOABLE_PI_ORIGIN` | Pi's exact browser HTTPS origin, no trailing slash |
+   | `PI_DOABLE_ORIGIN` | Dedicated preview HTTPS origin on another host, preferably a separate site |
+   | `PI_DOABLE_PORT` | Unused gateway port on 127.0.0.1, e.g. `8787` |
+   | `PI_DOABLE_UPSTREAM` | Trusted relay, e.g. `http://127.0.0.1:5174` |
+   | `PI_DOABLE_RELAY_KEY` | Same secret as the trusted relay: 32 random bytes encoded as 64 lowercase hex digits |
+
+3. Route only the preview hostname to the gateway via trusted TLS ingress. Preserve Origin, POST, WebSocket upgrades and cookies; disable caching and credential/body logging. Never expose the relay or dev server. Protect the relay port against local impersonation. A private Pi port forward is not a collaborator route; do not use a public forward.
+4. As Owner add the folder source (`pi-roam plugin install /absolute/trusted/path`), enable and Apply. As Admin create **Shared starter** in that project's Settings → New here. The kind may be listed elsewhere, but only a thing living at the configured project can launch. A Viewer or higher opens that thing from the project/session, chooses **Prepare preview**, then **Open preview in new tab** within 25 seconds. This second gesture submits a one-use POST, not a code in a URL. No collaborator install or agent permission is needed for this action.
+
+## Evidence and limits
+
+`test/preview.test.ts` exercises the actual native method in a disposable Pi things host with nested test workspaces. It checks a Viewer, another workspace, exchange after releasing the hold and revoked access. Pi starts the parameterless local object once and awaits `self.open` before serving methods. Its permission checks use `Things.answerOf` with the original person on the held thing, project and project-local thing. This does not establish real browser, Coding app, invite, logout or worker isolation behavior. The preview cookie is a separate short-lived bearer session, not a Pi browser sign-in; revoking project access is distinct from logging out.
+
+**Publish finding:** Pi's `pi.html-widgets` README defines `pi.send` as input to the main agent, not a deterministic RPC. The installed `docs/recipes/rc-counter` and this view use `thingPage` → `held.can` → `useAction` → a typed `thingServer` method with an authenticated caller, no agent. Use a separate people-only method for future Publish, rechecking project, target permission and the confirmed immutable candidate on the server. No Publish method is implemented here.

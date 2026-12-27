@@ -1,0 +1,48 @@
+x-restricted: &restricted
+  user: '1000:1000'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  cpus: 2
+  mem_limit: 1g
+  pids_limit: 128
+
+services:
+  site:
+    <<: *restricted
+    build: .
+    networks: [preview]
+    tmpfs:
+      - /tmp:size=96m,mode=1777
+      - /app/.tanstack:size=16m,uid=1000,gid=1000
+      - /app/node_modules/.vite:size=128m,uid=1000,gid=1000
+      - /app/node_modules/.vite-temp:size=16m,uid=1000,gid=1000
+    volumes:
+      - type: bind
+        source: ./src
+        target: /app/src
+        read_only: true
+        bind:
+          create_host_path: false
+  relay:
+    <<: *restricted
+    image: node:24-trixie-slim
+    profiles: [gateway]
+    depends_on: [site]
+    networks: [preview, ingress]
+    ports: ['127.0.0.1:5174:5174']
+    environment: [PI_DOABLE_RELAY_KEY]
+    command: [node, /relay.mjs]
+    volumes:
+      - type: bind
+        source: ./relay.mjs
+        target: /relay.mjs
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  preview:
+    internal: true
+  ingress:
+    driver: bridge
