@@ -44,7 +44,6 @@ export default defineFacet((host) => {
         const port = Number(PI_DOABLE_PORT)
         if (
           !relayKey ||
-          !/^[0-9a-f]{64}$/.test(relayKey) ||
           !origin ||
           !piOrigin ||
           !project ||
@@ -80,14 +79,15 @@ export default defineFacet((host) => {
             { workspace, thing: workspace, callerKey },
             BACKGROUND_CONTEXT,
           )
-          const at = workspace === project ? workspace : place?.above?.find((id) => id === project)
-          if (!at) return false
+          const projectWorkspace =
+            workspace === project ? workspace : place?.above?.find((id) => id === project)
+          if (!projectWorkspace) return false
           const member = await things.answerOf(
-            { workspace: at, thing: at, callerKey },
+            { workspace: projectWorkspace, thing: projectWorkspace, callerKey },
             BACKGROUND_CONTEXT,
           )
           const local = await things.answerOf(
-            { workspace: at, thing, callerKey },
+            { workspace: projectWorkspace, thing, callerKey },
             BACKGROUND_CONTEXT,
           )
           return (

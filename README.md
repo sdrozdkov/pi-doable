@@ -6,7 +6,7 @@ A project extension for building landing sites in Pi Roam. This checkout impleme
 
 1. In a trusted checkout, follow [starter setup](starter/README.md) to start the TanStack Start site and authenticated Compose relay. Use the gateway profile. Do not publish the site port.
 2. On a disposable Pi Roam host, follow [plugin setup](plugins/pi-doable/README.md). Configure the same relay key on the trusted Pi server, an explicit project, and a dedicated HTTPS preview host with WebSocket support. Do not reuse an origin that has hosted untrusted workers.
-3. From the configured project, open **Shared starter → Prepare preview → Open preview in new tab**. A single-use launch expires in 30 seconds. The host-only session lasts up to 15 minutes. A new request checks current project access, and live Vite sockets are rechecked every second. A new launch is required after expiry. This gate supports one shared, read-only starter; it grants no editing or publishing capability.
+3. From the configured project, open **Shared starter → Prepare preview → Open preview in new tab**. A single-use launch expires in 30 seconds. The host-only session lasts up to 15 minutes. A new request checks current project access, and active HTTP streams and Vite sockets are rechecked every second. A new launch is required after expiry. This gate supports one shared, read-only starter; it grants no editing or publishing capability. Unlike future revision-scoped previews, a grant here follows all edits to that single shared starter until expiry. Never attach a private draft to this listener.
 
 ## Automated evidence
 

@@ -34,23 +34,13 @@ test.skipIf(process.env.COMPOSE_SMOKE !== '1')(
     compose('up', '-d', '--build', 'relay')
 
     const upstream = 'http://127.0.0.1:5174'
+    const status = (headers: Record<string, string>) =>
+      fetch(upstream, { headers })
+        .then((r) => r.status)
+        .catch(() => 0)
+    await expect.poll(() => status({}), { timeout: 15000 }).toBe(401)
     await expect
-      .poll(
-        async () =>
-          fetch(upstream)
-            .then((r) => r.status)
-            .catch(() => 0),
-        { timeout: 15000 },
-      )
-      .toBe(401)
-    await expect
-      .poll(
-        async () =>
-          fetch(upstream, { headers: { authorization: `Bearer ${relayKey}` } })
-            .then((r) => r.status)
-            .catch(() => 0),
-        { timeout: 15000 },
-      )
+      .poll(() => status({ authorization: `Bearer ${relayKey}` }), { timeout: 15000 })
       .toBe(200)
     run(
       'openssl',

@@ -11,11 +11,13 @@ test('only the project launch can open a preview, with live permission checks', 
   onTestFinished,
 }) => {
   const site = createServer((req, res) =>
-    res.end(
-      req.headers.authorization === `Bearer ${relayKey}` && !req.headers.cookie
-        ? 'Welcome'
-        : 'Denied',
-    ),
+    req.url === '/live'
+      ? res.write('first')
+      : res.end(
+          req.headers.authorization === `Bearer ${relayKey}` && !req.headers.cookie
+            ? 'Welcome'
+            : 'Denied',
+        ),
   )
   site.listen(0, '127.0.0.1')
   await once(site, 'listening')
@@ -50,8 +52,12 @@ test('only the project launch can open a preview, with live permission checks', 
   const cookie = session.headers.get('set-cookie')!.split(';')[0]
   const read = () => fetch(url, { headers: { cookie } })
   expect(await (await read()).text()).toBe('Welcome')
+  const live = await fetch(url + '/live', { headers: { cookie } })
+  const reader = live.body!.getReader()
+  expect((await reader.read()).done).toBe(false)
   viewer = false
   expect((await read()).status).toBe(403)
+  await expect(reader.read()).rejects.toThrow()
 })
 
 import { WebSocket, WebSocketServer } from 'ws'

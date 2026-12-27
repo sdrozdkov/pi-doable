@@ -26,11 +26,34 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
   let closed = false
   async function permitted(grant?: Grant) {
     if (!grant || closed || grant.expires <= Date.now()) return false
+    let timeout: NodeJS.Timeout | undefined
     try {
-      return (await grant.canRead()) === true && !closed && grant.expires > Date.now()
+      const deadline = new Promise<false>((resolve) => {
+        timeout = setTimeout(() => resolve(false), 3000)
+      })
+      return (
+        (await Promise.race([grant.canRead(), deadline])) === true &&
+        !closed &&
+        grant.expires > Date.now()
+      )
     } catch {
       return false
+    } finally {
+      clearTimeout(timeout)
     }
+  }
+  function monitor(
+    grant: Grant | undefined,
+    stream: import('node:stream').Stream & { destroy(): void },
+  ) {
+    let pending = false
+    const timer = setInterval(async () => {
+      if (pending) return
+      pending = true
+      if (!(await permitted(grant))) stream.destroy()
+      pending = false
+    }, 1000)
+    stream.once('close', () => clearInterval(timer))
   }
   function session(req: IncomingMessage) {
     const key = req.headers.cookie
@@ -75,14 +98,17 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
         })
         .end()
     }
+    const grant = session(req)
     if (
       !req.url?.startsWith('/') ||
       !['GET', 'HEAD'].includes(req.method ?? '') ||
       req.headers['service-worker'] ||
       (req.headers.origin && req.headers.origin !== origin) ||
-      !(await permitted(session(req)))
+      !(await permitted(grant))
     )
       return deny()
+    if (res.destroyed) return
+    monitor(grant, res)
     // Forward only starter assets and rendering requests. Never pass Pi or
     // gateway credentials, upstream cookies, redirects or CORS policy through.
     const proxy = request(
@@ -125,6 +151,7 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
       return
     }
     if (client.destroyed) return
+    monitor(grant, client)
     sockets.add(client)
     const bridge = request(target, {
       path: req.url,
@@ -152,7 +179,12 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
       remote.on('error', () => client.destroy())
       remote.on('close', () => client.destroy())
       const accept = reply.headers['sec-websocket-accept']
-      if (client.destroyed || !accept || reply.statusCode !== 101) {
+      if (
+        client.destroyed ||
+        !accept ||
+        reply.statusCode !== 101 ||
+        reply.headers['sec-websocket-protocol'] !== 'vite-hmr'
+      ) {
         remote.destroy()
         client.destroy()
         return
@@ -164,13 +196,7 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
       if (initial.length) client.write(initial)
       if (head.length) remote.write(head)
       remote.pipe(client).pipe(remote)
-      const timer = setInterval(async () => {
-        if (!(await permitted(grant))) client.destroy()
-      }, 1000)
-      client.once('close', () => {
-        clearInterval(timer)
-        remote.destroy()
-      })
+      client.once('close', () => remote.destroy())
     })
     bridge.end()
   })

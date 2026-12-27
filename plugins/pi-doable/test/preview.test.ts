@@ -55,6 +55,7 @@ it('only issues a shared starter launch to a person in the enabled project', asy
       headers: { origin: 'https://pi.example.net' },
     })
   assert.equal((await exchange(ticket.code)).status, 303)
+  await k.role(project, project, party, 'participant')
   const stale = await launch()
   await k.holding(reviewer, other, wrong, async (ref, ctx) => {
     await assert.rejects(ref.launch!(ctx))
