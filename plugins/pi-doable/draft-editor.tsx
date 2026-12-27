@@ -1,0 +1,135 @@
+import { useEffect, useState } from 'react'
+import type { Static } from '@earendil-works/pi-roam/v1'
+import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
+import type { Catalog, Draft, CopyPatch, Ticket } from './contract.ts'
+import styles from './catalog.module.css'
+
+type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
+export function DraftEditor({ held, id }: Props) {
+  const edit = held.can.editDraft
+  const action = useAction(held)
+  const [draft, setDraft] = useState<Static<typeof Draft>>()
+  const [patch, setPatch] = useState<Static<typeof CopyPatch>>()
+  const [ticket, setTicket] = useState<Static<typeof Ticket>>()
+  const [status, setStatus] = useState('')
+  useEffect(() => {
+    if (!ticket) return
+    const timeout = setTimeout(() => setTicket(undefined), 25000)
+    return () => clearTimeout(timeout)
+  }, [ticket])
+  if (!edit) return null
+  async function prepare() {
+    const issued = await action.run((c) => edit!.previewDraft({ id }, c))
+    if (issued.kind === 'done') setTicket(issued.value)
+  }
+  async function open() {
+    const result = await action.run((c) => edit!.draft({ id }, c))
+    if (result.kind !== 'done') return
+    setDraft(result.value)
+    setStatus('')
+    const suggestions = await action.run((c) => edit!.suggestions({ id }, c))
+    setPatch(suggestions.kind === 'done' ? suggestions.value[0] : undefined)
+    await prepare()
+  }
+  if (!draft)
+    return (
+      <div className={styles.draft}>
+        <button className={styles.primary} disabled={action.pending} onClick={open}>
+          Edit session draft
+        </button>
+        <ErrorLine text={action.error} />
+      </div>
+    )
+  const field = (key: keyof typeof draft.copy, label: string, maxLength: number) => {
+    const props = {
+      required: true,
+      value: draft.copy[key],
+      maxLength,
+      onChange: (e: { target: { value: string } }) => {
+        setDraft({ ...draft, copy: { ...draft.copy, [key]: e.target.value } })
+        setStatus('Unsaved changes')
+      },
+    }
+    return (
+      <label>
+        {label}
+        {key === 'description' ? <textarea {...props} /> : <input {...props} />}
+      </label>
+    )
+  }
+  return (
+    <form
+      className={styles.draft}
+      onSubmit={async (e) => {
+        e.preventDefault()
+        const result = await action.run((c) =>
+          edit.saveDraft({ id, copy: draft.copy, version: draft.version }, c),
+        )
+        if (result.kind !== 'done') return
+        setDraft(result.value)
+        setStatus('Draft saved.')
+        await prepare()
+      }}
+    >
+      <div className={styles.row}>
+        <strong>My session draft</strong>
+        <button
+          type="button"
+          disabled={action.pending}
+          onClick={() => {
+            setDraft(undefined)
+            setTicket(undefined)
+          }}
+        >
+          Close
+        </button>
+      </div>
+      <p>
+        Only you · Based on {draft.base.slice(0, 8)}
+        {draft.base !== draft.shared && ` · Shared now ${draft.shared.slice(0, 8)}`}
+      </p>
+      {ticket ? (
+        <a
+          href={`${ticket.origin}/_preview/launch#${ticket.code}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => setTimeout(() => setTicket(undefined), 0)}
+        >
+          Open draft in new tab
+        </a>
+      ) : (
+        <button disabled={action.pending} type="button" onClick={prepare}>
+          {action.pending ? 'Preparing…' : 'Resume preview'}
+        </button>
+      )}
+      <ErrorLine text={action.error} />
+      <fieldset disabled={action.pending}>
+        {patch && (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft({ ...draft, copy: { ...draft.copy, ...patch } })
+              setPatch(undefined)
+              setStatus('Suggestion loaded · not saved')
+            }}
+          >
+            Review suggestion
+          </button>
+        )}
+        {field('heading', 'Headline', 120)}
+        {field('description', 'Introduction', 500)}
+        <details open={status.startsWith('Suggestion')}>
+          <summary>Brand, audience & button</summary>
+          {field('brand', 'Brand', 80)}
+          {field('audience', 'Audience message', 240)}
+          {field('cta', 'Button label', 80)}
+        </details>
+        <div className={styles.row}>
+          <button className={styles.primary}>Save draft</button>
+          <span role="status">{status}</span>
+        </div>
+      </fieldset>
+      <p>Saving updates your live preview, not the shared revision.</p>
+    </form>
+  )
+}

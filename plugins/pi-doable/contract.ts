@@ -3,6 +3,8 @@ import { sites } from './plugin.ts'
 
 export const messages = sites.messages({
   en: {
+    draft: 'Edit session draft',
+    draftFailed: 'Draft unavailable or changed. Reopen it in your session and try again.',
     title: 'Shared starter',
     catalog: 'Landing sites',
     createSite: 'Create site',
@@ -49,11 +51,32 @@ export const Card = obj({
   designSystem: str(),
   warning: str(),
 })
+export const DraftCopy = obj({
+  heading: str({ min: 1, max: 120 }),
+  description: str({ min: 1, max: 500 }),
+  brand: str({ min: 1, max: 80 }),
+  audience: str({ min: 1, max: 240 }),
+  cta: str({ min: 1, max: 80 }),
+})
+export const CopyPatch = obj({
+  heading: opt(str({ min: 1, max: 120 })),
+  description: opt(str({ min: 1, max: 500 })),
+  brand: opt(str({ min: 1, max: 80 })),
+  audience: opt(str({ min: 1, max: 240 })),
+  cta: opt(str({ min: 1, max: 80 })),
+})
+export const DraftChange = obj({ id: str(), version: str(), copy: DraftCopy })
+export const Draft = obj({ base: str(), shared: str(), version: str(), copy: DraftCopy })
 export const Catalog = sites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
   methods: {
+    suggestEdit: method(obj({ id: str(), copy: CopyPatch }), obj({})),
+    suggestions: method(obj({ id: str() }), arr(CopyPatch)),
+    previewDraft: method(obj({ id: str() }), Ticket),
+    draft: method(obj({ id: str() }), Draft),
+    saveDraft: method(DraftChange, Draft),
     suggest: method(Brief, obj({})),
     pending: method(undefined, arr(Brief)),
     select: method(obj({ name: str() }), Card),
@@ -63,6 +86,12 @@ export const Catalog = sites.thing('catalog', {
     create: method(Brief, Card),
   },
   ticks: {
+    editDraft: {
+      label: messages.message('draft'),
+      gives: ['draft', 'saveDraft', 'suggestions', 'previewDraft'],
+      atLeast: participant,
+      for: 'people',
+    },
     launchSite: {
       label: messages.message('prepare'),
       gives: ['prepare'],
@@ -72,7 +101,7 @@ export const Catalog = sites.thing('catalog', {
     browse: { label: messages.message('preview'), gives: ['find', 'focus'], atLeast: viewer },
     propose: {
       label: messages.message('catalog'),
-      gives: ['browse', 'suggest', 'select'],
+      gives: ['browse', 'suggest', 'select', 'suggestEdit'],
       atLeast: participant,
     },
     createSite: {

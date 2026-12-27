@@ -1,0 +1,52 @@
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { test, expect } from 'vitest'
+import { startPreview } from '../plugins/pi-doable/gateway.ts'
+
+test('draft launches and cookies are scoped to the assigned TLS hostname', async ({
+  onTestFinished,
+}) => {
+  const relay = createServer((_, res) => res.end('draft copy')).listen(0, '127.0.0.1')
+  await once(relay, 'listening')
+  const address = relay.address()
+  if (!address || typeof address === 'string') throw Error()
+  const target = new URL('http://127.0.0.1:' + address.port)
+  const gateway = startPreview({
+    origin: 'https://shared.test',
+    piOrigin: 'https://pi.test',
+    port: 0,
+    draftOrigin: 'https://drafts.test',
+  })
+  onTestFinished(() => {
+    gateway.close()
+    relay.close()
+  })
+  const port = await gateway.ready
+  const first = 'https://a.drafts.test',
+    other = 'https://b.drafts.test'
+  const issue = () => gateway.issue(() => true, { target, authorization: 'Bearer test' }, first)
+  const send = async (origin: string, code?: string, cookie?: string) => {
+    const { request } = await import('node:http')
+    const req = request({
+      hostname: '127.0.0.1',
+      port,
+      path: code ? '/_preview/open' : '/',
+      method: code ? 'POST' : 'GET',
+      headers: {
+        Host: new URL(origin).host,
+        origin,
+        cookie: cookie ?? '',
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+    })
+    const reply = once(req, 'response')
+    req.end(code ? 'code=' + code : '')
+    return (await reply)[0]
+  }
+  expect((await send(other, issue())).statusCode).toBe(403)
+  const opened = await send(first, issue())
+  expect(opened.statusCode).toBe(303)
+  const cookie = opened.headers['set-cookie'][0].split(';')[0]
+  expect((await send(first, undefined, cookie)).statusCode).toBe(200)
+  expect((await send(other, undefined, cookie)).statusCode).toBe(403)
+})

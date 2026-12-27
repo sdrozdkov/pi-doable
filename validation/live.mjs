@@ -24,6 +24,7 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const drafts = process.env.DRAFTS === '1'
 const catalog = process.env.CATALOG === '1'
 const hero = join(root, 'starter/src/hero.en.json'),
   before = readFileSync(hero)
@@ -112,6 +113,12 @@ try {
     PI_DOABLE_PI_ORIGIN: pi,
     PI_DOABLE_ORIGIN: origin,
     PI_DOABLE_PORT: String(port),
+    ...(drafts && {
+      PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
+      PI_DOABLE_IDLE_SECONDS: '16',
+      PI_DOABLE_DRAFT_LIMIT: '2',
+      PI_DOABLE_CPUS: '1',
+    }),
     ...(!catalog && {
       PI_DOABLE_UPSTREAM: 'http://127.0.0.1:5174',
       PI_DOABLE_RELAY_KEY: readFileSync(join(root, 'key'), 'utf8').trim(),
@@ -185,19 +192,25 @@ try {
     executablePath: process.env.CHROME_BIN,
     args: [
       '--no-proxy-server',
-      '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP *.drafts.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     ],
   })
   const previews = []
-  for (const [role, width] of catalog
+  for (const [role, width] of drafts
     ? [
         ['participant', 375],
+        ['editor', 1280],
         ['viewer', 1280],
       ]
-    : [
-        ['viewer', 1280],
-        ['participant', 375],
-      ]) {
+    : catalog
+      ? [
+          ['participant', 375],
+          ['viewer', 1280],
+        ]
+      : [
+          ['viewer', 1280],
+          ['participant', 375],
+        ]) {
     stage = `${role} invitation`
     const { link } = await store.createInvite({ workspace, role, by, caller: by }, ctx)
     const context = await browser.newContext({
@@ -237,6 +250,10 @@ try {
       }
     }, ctx)
     stage = `${role} prepare`
+    if (drafts) {
+      previews.push({ role, width, context, page, person: member.person })
+      continue
+    }
     if (catalog) {
       const fresh = await store.makeWorkspace(
         { workspace, kind: 'pi.sessions.session', name: 'Campaigns', input: { shared: true }, by },
@@ -290,6 +307,27 @@ try {
     assert.equal(preview.url(), origin + '/')
     assert(ws.url().startsWith(origin.replace('https', 'wss') + '/'))
     previews.push({ preview, ws, person: member.person })
+  }
+  if (drafts) {
+    stage = 'session drafts'
+    await (
+      await import('./drafts.mjs')
+    ).draftFlow({
+      previews,
+      server,
+      store,
+      by,
+      workspace,
+      thing,
+      pi,
+      ctx,
+      targetPath,
+      sessionOf,
+      restart: async () => {
+        server = await server.restart(ctx)
+        piPort = server.port
+      },
+    })
   }
   if (!catalog) {
     stage = 'edit'

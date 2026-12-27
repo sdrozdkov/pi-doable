@@ -89,3 +89,27 @@
 .library a:hover {
   background: #084b39;
 }
+.draft {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.draft textarea {
+  font-family: inherit;
+  line-height: 1.45;
+}
+.draft fieldset {
+  border: none;
+  margin: 14px 0 0;
+  min-width: 0;
+  padding: 0;
+}
+.draft details {
+  margin-bottom: 16px;
+}
+.draft summary {
+  white-space: normal;
+}
+.draft [role=status] {
+  font-size: 14px;
+}
