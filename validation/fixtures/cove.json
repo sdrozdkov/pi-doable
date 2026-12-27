@@ -1,0 +1,14 @@
+{
+  "pin": "cove@1.0.0",
+  "brand": "Cove Press",
+  "tokens": { "paper": "#f4eadb", "ink": "#352431", "accent": "#a13723", "font": "serif" },
+  "components": { "button": "square" },
+  "assets": { "mark": "M0 0H24L12 24ZM0 24L12 0L24 24Z" },
+  "guidance": "Use an editorial voice. Give headlines room; reserve rust for actions.",
+  "originals": {
+    "brand.md": "Use an editorial voice. Give headlines room; reserve rust for actions.",
+    "theme.css": ":root{--paper:#f4eadb;--ink:#352431;--accent:#a13723;font-family:serif} .cta{border-radius:0}",
+    "mark.svg": "<svg viewBox='0 0 24 24'><path d='M0 0H24L12 24ZM0 24L12 0L24 24Z'/></svg>",
+    "button.jsx": "export default ({children}) => <button className='cta'>{children}</button>"
+  }
+}

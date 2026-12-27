@@ -89,3 +89,30 @@
 .library a:hover {
   background: #084b39;
 }
+.library select {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  font-size: 15px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 10px;
+  padding: 8px;
+  color: inherit;
+  background: transparent;
+}
+.design {
+  margin: 12px 0;
+  padding: 10px 0;
+  border-block: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.design .row {
+  flex-wrap: wrap;
+}
+.swatch {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  margin: 2px;
+  border: 1px solid #8886;
+}

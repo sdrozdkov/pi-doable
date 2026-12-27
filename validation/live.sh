@@ -14,4 +14,4 @@ if [ "${CATALOG:-}" = 1 ]; then
     fi
   done
 fi
-env -i CATALOG="${CATALOG:-}" EVIDENCE="${EVIDENCE:-}" PATH="$PATH" HOME="$tmp" ROAM_ROOT="$root" CHROME_BIN="$chrome" node live.mjs "$fixture"
+env -i DESIGN_FLOW="${DESIGN_FLOW:-}" CATALOG="${CATALOG:-}" EVIDENCE="${EVIDENCE:-}" PATH="$PATH" HOME="$tmp" ROAM_ROOT="$root" CHROME_BIN="$chrome" node live.mjs "$fixture"

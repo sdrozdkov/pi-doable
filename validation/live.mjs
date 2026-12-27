@@ -24,6 +24,7 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const design = process.env.DESIGN_FLOW === '1'
 const catalog = process.env.CATALOG === '1'
 const hero = join(root, 'starter/src/hero.en.json'),
   before = readFileSync(hero)
@@ -189,15 +190,20 @@ try {
     ],
   })
   const previews = []
-  for (const [role, width] of catalog
+  for (const [role, width] of design
     ? [
+        ['editor', 1280],
         ['participant', 375],
-        ['viewer', 1280],
       ]
-    : [
-        ['viewer', 1280],
-        ['participant', 375],
-      ]) {
+    : catalog
+      ? [
+          ['participant', 375],
+          ['viewer', 1280],
+        ]
+      : [
+          ['viewer', 1280],
+          ['participant', 375],
+        ]) {
     stage = `${role} invitation`
     const { link } = await store.createInvite({ workspace, role, by, caller: by }, ctx)
     const context = await browser.newContext({
@@ -242,7 +248,7 @@ try {
         { workspace, kind: 'pi.sessions.session', name: 'Campaigns', input: { shared: true }, by },
         ctx,
       )
-      {
+      if (!design) {
         const { Catalog } = await import('../plugins/pi-doable/contract.ts')
         await server.host.root(
           async (c) => {
@@ -265,7 +271,7 @@ try {
         workspace: fresh,
       })
       await (
-        await import('./catalog.mjs')
+        await (design ? import('./design.mjs') : import('./catalog.mjs'))
       ).catalogFlow({ page, context, width, pi, path: url, origin, role })
       await store.unsetRole(
         { workspace, party: { kind: 'person', person: member.person }, caller: by },

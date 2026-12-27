@@ -1,6 +1,7 @@
+import { theme, designSource, designs, publishDesign } from './designs.ts'
 import { sharedPreviews } from './shared.ts'
 import type { Static } from '@earendil-works/pi-roam/v1'
-import { createSite, listSites } from './catalog.ts'
+import { adoptDesign, createSite, listSites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   callerKeyOf,
@@ -187,6 +188,15 @@ export default defineFacet((host) => {
           throw denied()
         return process.env.PI_DOABLE_REPO
       }
+      async function designAction<T>(tick: string, run: (repo: string) => Promise<T>) {
+        if (caller.kind !== 'person') throw denied()
+        const repo = await access(tick)
+        try {
+          return await run(repo)
+        } catch {
+          throw invalid('args', 'Design unavailable', { message: messages.message('designError') })
+        }
+      }
       const key = workspace + ':' + thing
       function choose(id: string) {
         if (focus.size >= 256) focus.delete(focus.keys().next().value!)
@@ -238,6 +248,23 @@ export default defineFacet((host) => {
           } catch {
             throw invalid('args', 'Cannot create site', { message: messages.message('failed') })
           }
+        },
+        publishDesign: async ({ source }) =>
+          designAction('manageDesigns', (repo) => publishDesign(repo, source)),
+        designSource: async ({ pin }) =>
+          designAction('manageDesigns', (repo) => designSource(repo, pin)),
+        designs: async () => designs(await access('browse')),
+        adoptDesign: async (request) =>
+          designAction('createSite', (repo) => adoptDesign(repo, request)),
+        guidance: async () => {
+          const repo = await access('propose')
+          const selected = (await listSites(repo)).find((site) => site.id === focus.get(key))
+          if (!selected) throw denied()
+          const pin = selected.designSystem
+          if (pin === 'starter@1.0.0') return { pin, untrustedGuidance: '' }
+          const design = await theme(repo, pin)
+          if (design.brand !== selected.brand) throw denied()
+          return { pin, untrustedGuidance: design.guidance }
         },
       }
     },
