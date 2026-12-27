@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { PersonId, WorkspaceId, Static } from '@earendil-works/pi-roam/v1'
 import type { Release } from './contract.ts'
-import { git, listSites } from './catalog.ts'
+import { checkBindings } from './release-bindings.ts'
+import { git } from './catalog.ts'
 import { draftLocation, withDraftLock } from './drafts.ts'
 
 type Scope = {
@@ -116,7 +117,8 @@ export async function release(scope: Scope, candidate?: string) {
   const root = await mkdtemp(join(tmpdir(), 'publish-'))
   try {
     result.message = 'Open a valid session draft first.'
-    const { dir, key } = draftLocation(repo, scope.workspace, scope.person, id)
+    const { dir, key: draft } = draftLocation(repo, scope.workspace, scope.person, id)
+    const key = JSON.stringify([draft, scope.target])
     if (candidate !== undefined) {
       result.message = 'Confirmation expired. Run checks again.'
       const job = pending.get(key)
@@ -138,6 +140,12 @@ export async function release(scope: Scope, candidate?: string) {
           const { tree, shared } = await snapshot(scope, root)
           if (job.tree !== tree || job.result.shared !== shared || job.expires < Date.now())
             return false
+          const bindings = await checkBindings(repo, candidate, id, scope.target)
+          if (bindings.error !== undefined) {
+            result.message = bindings.error
+            result.checks = result.checks.filter((check) => !check.startsWith('Bindings'))
+            return false
+          }
           await git(repo, ['update-ref', 'HEAD', candidate, shared])
           return true
         })
@@ -163,14 +171,10 @@ export async function release(scope: Scope, candidate?: string) {
     const revision = await merge(isolated, id, snap)
     result.candidate = revision
     result.checks.push('Merge')
-    result.message = 'Invalid manifest or binding. Remove unapproved staging bindings.'
-    if (
-      !(await listSites(isolated, revision)).some((s) => s.id === id) ||
-      JSON.parse(await git(isolated, ['show', `${revision}:sites/${id}/landing.json`])).bindings
-        .length
-    )
-      return result
-    result.checks.push('Bindings')
+    result.message = 'Invalid landing manifest. Check the integration references.'
+    const bindings = await checkBindings(isolated, revision, id, scope.target)
+    if (bindings.error !== undefined) return { ...result, message: bindings.error }
+    result.checks.push(bindings.check)
     result.message =
       'Possible secret or unsupported file. Remove credentials and check site files and dependencies.'
     await materialize(isolated, id, revision, root)

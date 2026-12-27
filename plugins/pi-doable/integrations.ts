@@ -97,7 +97,7 @@ export async function configureHook(
     updating.delete(id)
   }
 }
-async function approved(repo: string, id: string) {
+export function mockConnections() {
   const registry = new Map<string, Connection>([
     [
       'mock-analytics',
@@ -113,6 +113,10 @@ async function approved(repo: string, id: string) {
     provider: 'mock',
     integration: { version: 1, operation: 'submit', phase: 'server', schema: 'contact' },
   })
+  return registry
+}
+async function approved(repo: string, id: string) {
+  const registry = mockConnections()
   if (testPort())
     for (const event of await policy(repo, id))
       registry.set(hookConnection(event), {
