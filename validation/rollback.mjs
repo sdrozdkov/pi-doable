@@ -4,6 +4,14 @@ import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
 
+function running(digest) {
+  const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
+  const id = docker('ps', '--no-trunc', '-q', '--filter', 'ancestor=' + digest)
+  assert.match(id, /^[a-f0-9]{64}$/)
+  assert.equal(docker('inspect', '--format', '{{.Image}}', id), digest)
+  return id
+}
+
 export async function draftFlow({
   fixtureRoot,
   previews: [participant, editor, viewer],
@@ -83,17 +91,45 @@ export async function draftFlow({
     )
     const name = 'Open Studio',
       heading = 'Saturday print club'
-    await page.goto(editor.path)
-    await button(page, 'New site').click()
-    await page.getByLabel('Site name').fill(name)
-    await page
-      .getByLabel('Campaign brief')
-      .fill('Small group workshops every Saturday. Materials included.')
-    await button(page, 'Create site').click()
-    await page.getByRole('heading', { name, exact: true }).waitFor()
-    await button(page, 'Edit session draft').click()
+    const selectSite = (name) => page.getByRole('searchbox', { name: 'Search sites' }).fill(name)
+    const create = async (name) => {
+      await page.goto(editor.path)
+      await button(page, 'New site').click()
+      await page.getByLabel('Site name').fill(name)
+      await page
+        .getByLabel('Campaign brief')
+        .fill('Small group workshops every Saturday. Materials included.')
+      await button(page, 'Create site').click()
+      await page.getByRole('heading', { name, exact: true }).waitFor()
+      await selectSite(name)
+      await button(page, 'Edit session draft').click()
+    }
+    const other = 'Garden Club'
+    const otherHeading = 'Community planting day'
+    await create(other)
+    await publish(otherHeading)
+    const gardenRoute = async () => {
+      const tab = await open(other, otherHeading)
+      await tab.close()
+      let digest
+      await server.host.root(
+        async (c) => {
+          const ref = await c.get(Catalog.contract, { workspace: editor.workspace, thing })
+          const rows = await ref.releases({ id: 'garden-club', target: 'production' }, c)
+          assert.equal(rows.length, 1)
+          assert.ok(rows[0].routed)
+          digest = rows[0].result.artifact
+        },
+        ctx,
+        { principal: { kind: 'person', person: editor.person } },
+      )
+      return { digest, container: running(digest) }
+    }
+    const garden = await gardenRoute()
+    await create(name)
     const first = await publish(heading)
     await page.goto(editor.path)
+    await selectSite(name)
     await button(page, 'Edit session draft').click()
     const second = await publish('Sunday clay club')
     assert.notEqual(first, second)
@@ -102,6 +138,7 @@ export async function draftFlow({
     await shot(before, 'before')
     server = await restart()
     await page.goto(editor.path)
+    await selectSite(name)
     await button(page, 'Production releases').click()
     await page.getByText(first, { exact: true }).waitFor()
     await button(page, 'Roll back').click()
@@ -118,6 +155,7 @@ export async function draftFlow({
     process.env.PI_DOABLE_STARTER = starter
     await open(name, 'Sunday clay club')
     assert.equal(head(), second)
+    assert.deepEqual(await gardenRoute(), garden)
     // Provide only the deployment template and relay. Building would fail here.
     const runner = fixtureRoot + '/runner'
     mkdirSync(runner)
@@ -133,8 +171,10 @@ export async function draftFlow({
       .first()
       .waitFor({ timeout: 30000 })
     assert.equal(head(), second)
+    assert.deepEqual(await gardenRoute(), garden)
     server = await restart()
     process.env.PI_DOABLE_STARTER = starter
+    assert.deepEqual(await gardenRoute(), garden)
     const restored = await open(name, heading)
     await restored.waitForLoadState('networkidle')
     await shot(restored, 'restored')
@@ -162,21 +202,12 @@ export async function draftFlow({
         assert.equal(rollback.source, original.request)
         assert.equal(rollback.candidate, first)
         assert.equal(rows[0].actor, editor.person)
-        const running = () =>
-          execFileSync('docker', ['ps', '-q', '--filter', 'ancestor=' + original.artifact], {
-            encoding: 'utf8',
-          }).trim()
-        const container = running()
-        assert.match(container, /^[a-f0-9]{12}$/)
-        const image = execFileSync('docker', ['inspect', '--format', '{{.Image}}', container], {
-          encoding: 'utf8',
-        }).trim()
-        assert.equal(image, original.artifact)
+        const container = running(original.artifact)
         assert.deepEqual(
           await ref.redeploy({ ...site, source: original.request, request: rollback.request }, c),
           rollback,
         )
-        assert.equal(running(), container)
+        assert.equal(running(original.artifact), container)
         assert.deepEqual(await ref.releases(site, c), rows)
       },
       ctx,
