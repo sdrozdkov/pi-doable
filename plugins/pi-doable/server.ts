@@ -1,9 +1,11 @@
+import { draftLocation, editDraft } from './drafts.ts'
+import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
-import { sharedPreviews } from './shared.ts'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { adoptDesign, createSite, listSites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
+  bool,
   callerKeyOf,
   defineFacet,
   forbidden,
@@ -18,7 +20,15 @@ import {
   WorkspaceId,
 } from '@earendil-works/pi-roam/v1'
 import { Things, thingServer } from '@earendil-works/pi-roam/v1/server'
-import { Catalog, type Brief, messages, Preview, Ticket } from './contract.ts'
+import {
+  Catalog,
+  type CopyPatch,
+  type DraftChange,
+  type Brief,
+  messages,
+  Preview,
+  Ticket,
+} from './contract.ts'
 import { startPreview } from './gateway.ts'
 import { sites } from './plugin.ts'
 
@@ -28,7 +38,13 @@ const Gateway = sites.local('gateway', {
   params: {},
   members: {
     issue: method(
-      obj({ person: PersonId, workspace: WorkspaceId, thing: ThingId, site: opt(str()) }),
+      obj({
+        person: PersonId,
+        workspace: WorkspaceId,
+        thing: ThingId,
+        site: opt(str()),
+        draft: opt(bool()),
+      }),
       Ticket,
     ),
   },
@@ -45,6 +61,7 @@ export default defineFacet((host) => {
       async () => {
         const {
           PI_DOABLE_ORIGIN: origin,
+          PI_DOABLE_DRAFT_ORIGIN: draftOrigin,
           PI_DOABLE_PI_ORIGIN: piOrigin,
           PI_DOABLE_PROJECT: project,
           PI_DOABLE_UPSTREAM: upstream,
@@ -63,26 +80,30 @@ export default defineFacet((host) => {
         )
           return
         try {
-          const config = { origin, piOrigin, upstream, port, relayKey }
+          const drafts =
+            draftOrigin && process.env.PI_DOABLE_REPO
+              ? await draftPreviews(process.env.PI_DOABLE_REPO)
+              : undefined
+          const config = { draftOrigin, origin, piOrigin, upstream, port, relayKey }
           const service = startPreview(config)
           await service.ready
-          return { service, project, origin, shared: sharedPreviews() }
+          return { drafts, draftOrigin, service, project, origin, shared: sharedPreviews() }
         } catch {
           return
         }
       },
       async (runtime) => {
         runtime?.service.close()
-        await runtime?.shared.close()
+        await Promise.all([runtime?.shared.close(), runtime?.drafts?.close()])
       },
     )
     return {
-      issue: async ({ person, workspace, thing, site }) => {
+      issue: async ({ person, workspace, thing, site, draft }) => {
         const runtime = listener.value
         if (!runtime) throw denied()
         const { project, origin, service } = runtime
         const callerKey = callerKeyOf({ kind: 'person', person })
-        const tick = site === undefined ? 'preview' : 'launchSite'
+        const tick = draft ? 'editDraft' : site === undefined ? 'preview' : 'launchSite'
         const canRead = async () => {
           const held = await things.answerOf({ workspace, thing, callerKey }, BACKGROUND_CONTEXT)
           if (
@@ -114,6 +135,21 @@ export default defineFacet((host) => {
         }
         if (!(await canRead())) throw denied()
         try {
+          if (draft) {
+            if (!site || workspace === project || !runtime.draftOrigin || !runtime.drafts)
+              throw denied()
+            const repo = process.env.PI_DOABLE_REPO!
+            const { key, src } = draftLocation(repo, workspace, person, site)
+            const host = new URL(runtime.draftOrigin)
+            host.hostname = 'd-' + key.slice(0, 40) + '.' + host.hostname
+            if (host.hostname === new URL(origin).hostname) throw denied()
+            await editDraft(repo, workspace, person, site)
+            const { route, touch, alive } = await runtime.drafts.resolve(key, src)
+            return {
+              origin: host.origin,
+              code: service.issue(() => alive() && canRead(), { ...route, touch }, host.origin),
+            }
+          }
           const route =
             site === undefined
               ? undefined
@@ -126,6 +162,7 @@ export default defineFacet((host) => {
     }
   })
   // Ephemeral selection only. Never a grant, a route or a source of discovery.
+  const edits = new Map<string, Static<typeof CopyPatch>>()
   const focus = new Map<string, string>()
   const proposals = new Map<string, Static<typeof Brief>>()
   thingServer(host, Catalog, {
@@ -202,7 +239,42 @@ export default defineFacet((host) => {
         if (focus.size >= 256) focus.delete(focus.keys().next().value!)
         focus.set(key, id)
       }
+      async function draft(id: string, change?: Static<typeof DraftChange>) {
+        const repo = await access('editDraft')
+        if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
+        try {
+          return await editDraft(repo, workspace, caller.person, id, change)
+        } catch {
+          throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
+        }
+      }
       return {
+        suggestEdit: async ({ id, copy }) => {
+          if (
+            workspace === process.env.PI_DOABLE_PROJECT ||
+            !(await listSites(await access('propose'))).some((site) => site.id === id)
+          )
+            throw denied()
+          if (edits.size >= 256) edits.delete(edits.keys().next().value!)
+          edits.set(key + ':' + id, copy)
+          choose(id)
+          proposals.delete(key)
+          return {}
+        },
+        suggestions: async ({ id }) => {
+          await access('editDraft')
+          const copy = edits.get(key + ':' + id)
+          return copy ? [copy] : []
+        },
+        previewDraft: async ({ id }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          return gateway.issue(
+            { person: caller.person, workspace, thing, site: id, draft: true },
+            ctx,
+          )
+        },
+        draft: ({ id }) => draft(id),
+        saveDraft: (change) => draft(change.id, change),
         suggest: async (brief) => {
           await access('propose')
           if (proposals.size >= 128) proposals.delete(proposals.keys().next().value!)

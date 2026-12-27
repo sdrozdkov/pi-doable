@@ -1,3 +1,4 @@
+import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
 import { Catalog, CatalogView, type Card, type Design, type Brief } from './contract.ts'
 import styles from './catalog.module.css'
@@ -84,7 +85,7 @@ function Screen({ held }: ThingViewProps<typeof Preview, []>) {
   )
 }
 
-function Library({ held }: ThingViewProps<typeof Catalog, []>) {
+function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const action = useAction(held)
   const browse = held.can.browse
   const create = held.can.createSite
@@ -258,6 +259,7 @@ function Library({ held }: ThingViewProps<typeof Catalog, []>) {
                   {action.pending ? 'Preparing…' : 'Prepare preview'}
                 </button>
               )}
+              <DraftEditor key={workspace} held={held} id={site.id} />
             </article>
           ))}
         </>

@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { git, listSites } from './catalog.ts'
@@ -29,10 +29,8 @@ async function source(repo: string, tree: string, dir: string) {
   }
 }
 
-async function start(repo: string, tree: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'doable-site-'))
+function runner(dir: string, project: string) {
   const key = randomBytes(32).toString('hex')
-  const project = 'shared-' + randomBytes(10).toString('hex')
   const compose = async (...args: string[]) =>
     (
       await execute('docker', ['compose', '-p', project, '--profile', 'gateway', ...args], {
@@ -42,12 +40,22 @@ async function start(repo: string, tree: string) {
       })
     ).stdout.trim()
   async function close() {
-    try {
-      await compose('down', '-t', '1', '--rmi', 'local')
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
+    await compose('down', '-t', '1', '--rmi', 'local')
+    await rm(dir, { recursive: true, force: true })
   }
+  return { compose, close, key }
+}
+
+type Source =
+  | { repo: string; tree: string }
+  | { root: string; src: string; cpus: number; memory: number }
+async function start(input: Source) {
+  const project = ('tree' in input ? 'shared-' : 'draft-') + randomBytes(10).toString('hex')
+  const dir =
+    'tree' in input ? await mkdtemp(join(tmpdir(), 'doable-site-')) : join(input.root, project)
+  if ('src' in input) await mkdir(dir, { mode: 0o700 })
+  const { compose, close, key } = runner(dir, project)
+  let launched = false
   try {
     const starter = process.env.PI_DOABLE_STARTER!
     for (const file of [
@@ -60,13 +68,25 @@ async function start(repo: string, tree: string) {
       'relay.mjs',
     ])
       await copyFile(join(starter, file), join(dir, file))
-    const template = await readFile(join(starter, 'compose.yaml'), 'utf8')
+    let template = await readFile(join(starter, 'compose.yaml'), 'utf8')
     if (!template.includes('127.0.0.1:5174:5174')) throw Error('Invalid relay template')
+    if ('src' in input) {
+      if (
+        input.src.includes('$') ||
+        !['source: ./src', 'cpus: 2', 'mem_limit: 1g'].every((s) => template.includes(s))
+      )
+        throw Error('Invalid draft template')
+      template = template
+        .replace('source: ./src', 'source: ' + JSON.stringify(input.src))
+        .replace('cpus: 2', `cpus: ${input.cpus}`)
+        .replace('mem_limit: 1g', `mem_limit: ${input.memory}m`)
+    }
     await writeFile(
       join(dir, 'compose.yaml'),
       template.replace('127.0.0.1:5174:5174', '127.0.0.1::5174'),
     )
-    await source(repo, tree, dir)
+    if ('tree' in input) await source(input.repo, input.tree, dir)
+    launched = true
     await compose('up', '--build', '-d', 'relay')
     const address = await compose('port', 'relay', '5174')
     if (!/^127\.0\.0\.1:\d+$/.test(address)) throw Error('Invalid relay binding')
@@ -84,51 +104,101 @@ async function start(repo: string, tree: string) {
     }
     throw Error('Preview not ready')
   } catch (error) {
-    await close()
+    if (launched) await close()
+    else await rm(dir, { recursive: true, force: true })
     throw error
   }
 }
 
-export function sharedPreviews() {
-  const active = new Map<string, Promise<Awaited<ReturnType<typeof start>>>>()
-  const timers = new Map<string, NodeJS.Timeout>()
-  let closed = false
-  async function stop(key: string) {
-    const pending = active.get(key)
-    active.delete(key)
-    clearTimeout(timers.get(key))
-    timers.delete(key)
-    await (await pending)?.close()
+// Count launches and stopping projects against capacity, and invalidate old
+// grants before teardown: a loopback port can later belong to another relay.
+function pool(limit: number, idle: number) {
+  type Entry = {
+    pending: ReturnType<typeof start>
+    timer?: NodeJS.Timeout
+    stopping?: Promise<void>
   }
+  const active = new Map<string, Entry>()
+  let closed = false
+  function stop(key: string, entry: Entry) {
+    clearTimeout(entry.timer)
+    entry.stopping ??= entry.pending
+      .then((runtime) => runtime.close())
+      .then(() => {
+        active.delete(key)
+      })
+    return entry.stopping
+  }
+  return {
+    async resolve(key: string, input: Source) {
+      if (closed) throw Error('Closed')
+      let entry = active.get(key)
+      if (entry?.stopping) {
+        await entry.stopping
+        if (closed) throw Error('Closed')
+        entry = active.get(key)
+      }
+      if (!entry) {
+        if (active.size >= limit) throw Error('Preview capacity reached')
+        entry = { pending: start(input) }
+        active.set(key, entry)
+      }
+      const current = entry
+      const { route } = await current.pending.catch((error) => {
+        if (active.get(key) === current) active.delete(key)
+        throw error
+      })
+      const alive = () => !closed && !current.stopping && active.get(key) === current
+      function touch() {
+        if (!alive()) return
+        clearTimeout(current.timer)
+        current.timer = setTimeout(() => void stop(key, current).catch(() => {}), idle)
+      }
+      if (!alive()) throw Error('Closed')
+      touch()
+      return { route, alive, touch }
+    },
+    async close() {
+      closed = true
+      await Promise.allSettled([...active].map(([key, entry]) => stop(key, entry)))
+    },
+  }
+}
+
+export function sharedPreviews() {
+  const shared = pool(4, 16 * 60 * 1000)
   return {
     async resolve(repo: string, id: string) {
       const rev = await git(repo, ['rev-parse', 'HEAD'])
       if (!(await listSites(repo, rev)).some((s) => s.id === id)) throw Error('Unknown site')
       const tree = await git(repo, ['rev-parse', `${rev}:sites/${id}`])
-      if (closed) throw Error('Closed')
-      let pending = active.get(tree)
-      if (!pending) {
-        if (active.size >= 4) throw Error('Preview capacity reached')
-        pending = start(repo, tree)
-        active.set(tree, pending)
-      }
-      try {
-        const { route } = await pending
-        if (closed) throw Error('Closed')
-        clearTimeout(timers.get(tree))
-        timers.set(
-          tree,
-          setTimeout(() => void stop(tree).catch(() => {}), 16 * 60 * 1000),
-        )
-        return route
-      } catch (error) {
-        active.delete(tree)
-        throw error
-      }
+      return (await shared.resolve(tree, { repo, tree })).route
     },
-    async close() {
-      closed = true
-      await Promise.allSettled([...active.keys()].map(stop))
-    },
+    close: shared.close,
+  }
+}
+
+function limit(name: string, fallback: number, max: number) {
+  const value = Number(process.env['PI_DOABLE_' + name] ?? fallback)
+  if (!Number.isInteger(value) || value < 1 || value > max) throw Error('Invalid resource limit')
+  return value
+}
+export async function draftPreviews(repo: string) {
+  const root = resolve(repo) + '.runners'
+  const drafts = pool(limit('DRAFT_LIMIT', 4, 64), limit('IDLE_SECONDS', 1800, 86400) * 1000)
+  const cpus = limit('CPUS', 2, 32),
+    memory = limit('MEMORY_MB', 1024, 32768)
+  await mkdir(root, { recursive: true, mode: 0o700 })
+  // A killed host can leave a running Compose project behind. Recover only
+  // server-created descriptors here, never compose files from a worktree.
+  for (const project of await readdir(root)) {
+    if (!/^draft-[a-f0-9]{20}$/.test(project)) continue
+    const dir = join(root, project)
+    if ((await readdir(dir)).includes('compose.yaml')) await runner(dir, project).close()
+    else await rm(dir, { recursive: true, force: true })
+  }
+  return {
+    resolve: (key: string, src: string) => drafts.resolve(key, { src, root, cpus, memory }),
+    close: drafts.close,
   }
 }
