@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { it } from 'node:test'
+import { it, type TestContext } from 'node:test'
 import { fixture, stagingFixture } from './publish-fixture.ts'
 
 const approval = {
@@ -11,13 +11,19 @@ const approval = {
   operation: 'track',
   version: 1,
 }
-it('publishes a candidate with an approved staging reference', async (t) => {
-  const { bind, check, confirm, git } = await fixture(t)
+
+async function approvedCandidate(t: TestContext) {
+  const draft = await fixture(t)
   await stagingFixture(t)
   process.env.PI_DOABLE_RELEASE_BINDINGS = JSON.stringify([approval])
-  await bind('mock-analytics')
-  const ready = await check()
+  await draft.bind('mock-analytics')
+  const ready = await draft.check()
   assert.equal(ready.state, 'ready', ready.message)
+  return { ...draft, ready }
+}
+
+it('publishes a candidate with an approved staging reference', async (t) => {
+  const { ready, confirm, git } = await approvedCandidate(t)
   assert.ok(ready.checks.includes('Bindings · mock-analytics'))
   const live = await confirm(ready.candidate)
   assert.equal(live.state, 'live', live.message)
@@ -27,16 +33,15 @@ it('publishes a candidate with an approved staging reference', async (t) => {
 })
 
 it('rechecks approval at confirmation even for an unchanged candidate', async (t) => {
-  const { bind, check, confirm, git, shared } = await fixture(t)
-  await stagingFixture(t)
-  process.env.PI_DOABLE_RELEASE_BINDINGS = JSON.stringify([approval])
-  await bind('mock-analytics')
-  const ready = await check()
-  assert.equal(ready.state, 'ready', ready.message)
+  const { ready, confirm, git, shared } = await approvedCandidate(t)
   delete process.env.PI_DOABLE_RELEASE_BINDINGS
   const blocked = await confirm(ready.candidate)
   assert.equal(blocked.state, 'blocked')
   assert.match(blocked.message, /mock-analytics.*staging/)
+  assert.deepEqual(
+    blocked.checks,
+    ready.checks.filter((check) => !check.includes('mock-analytics')),
+  )
   assert.equal(git('rev-parse', 'HEAD'), shared)
 })
 
@@ -69,12 +74,7 @@ it('rejects duplicate references and cannot inherit preview or another site or t
 })
 
 it('identifies malformed binding slots without reflecting embedded policy data', async (t) => {
-  const { bind, check, confirm, git, shared, src } = await fixture(t)
-  await stagingFixture(t)
-  process.env.PI_DOABLE_RELEASE_BINDINGS = JSON.stringify([approval])
-  await bind('mock-analytics')
-  const ready = await check()
-  assert.equal(ready.state, 'ready', ready.message)
+  const { ready, check, confirm, git, shared, src } = await approvedCandidate(t)
   const file = join(src, '..', 'landing.json')
   const manifest = JSON.parse(readFileSync(file, 'utf8'))
   manifest.bindings.push({ ...approval, connection: 'mock-crm', privateData: 'not-for-display' })
