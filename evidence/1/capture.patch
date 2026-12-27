@@ -1,0 +1,83 @@
+diff --git a/starter/compose.yaml b/starter/compose.yaml
+index 978cdcc..e9e5774 100644
+--- a/starter/compose.yaml
++++ b/starter/compose.yaml
+@@ -35,7 +35,7 @@ services:
+         priority: 100
+       preview:
+         priority: 0
+-    ports: ['127.0.0.1:5174:5174']
++    ports: ['127.0.0.1:45174:5174']
+     environment: [PI_DOABLE_RELAY_KEY]
+     command: [node, /relay.mjs]
+     volumes:
+diff --git a/validation/browser.test.ts b/validation/browser.test.ts
+index 6d9d356..f626352 100644
+--- a/validation/browser.test.ts
++++ b/validation/browser.test.ts
+@@ -47,13 +47,13 @@ test.skipIf(process.env.COMPOSE_SMOKE !== '1')(
+       assert.throws(()=>fs.accessSync('/app/src/hero.en.json',fs.constants.W_OK))
+     `,
+     )
+-    const upstream = 'http://127.0.0.1:5174'
++    const upstream = 'http://127.0.0.1:45174'
+     const status = (headers: Record<string, string>) =>
+       fetch(upstream, { headers })
+         .then((r) => r.status)
+         .catch(() => 0)
+     await expect.poll(() => status({}), { timeout: 15000 }).toBe(401)
+-    const unauthenticated = new WebSocket('ws://127.0.0.1:5174/', 'vite-hmr')
++    const unauthenticated = new WebSocket('ws://127.0.0.1:45174/', 'vite-hmr')
+     expect(String((await once(unauthenticated, 'error'))[0])).toContain('401')
+     await expect
+       .poll(() => status({ authorization: `Bearer ${key}` }), { timeout: 15000 })
+diff --git a/validation/live.mjs b/validation/live.mjs
+index e7ac1e0..2ff2fc1 100644
+--- a/validation/live.mjs
++++ b/validation/live.mjs
+@@ -111,7 +111,7 @@ try {
+     PI_DOABLE_PI_ORIGIN: pi,
+     PI_DOABLE_ORIGIN: origin,
+     PI_DOABLE_PORT: String(port),
+-    PI_DOABLE_UPSTREAM: 'http://127.0.0.1:5174',
++    PI_DOABLE_UPSTREAM: 'http://127.0.0.1:45174',
+     PI_DOABLE_RELAY_KEY: readFileSync(join(root, 'key'), 'utf8').trim(),
+   })
+   server = await server.restart(ctx)
+@@ -158,6 +158,8 @@ try {
+       '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+     ],
+   })
++  const capture = (page, role, step) =>
++    page.screenshot({ path: `../evidence/1/${role}-${step}.png` })
+   const previews = []
+   for (const [role, width] of [
+     ['viewer', 1280],
+@@ -207,6 +209,7 @@ try {
+     stage = `${role} launch`
+     const open = page.getByRole('link', { name: 'Open preview in new tab' })
+     await open.waitFor()
++    await capture(page, role, 'session')
+     console.log(role, 'invited and prepared')
+     assert.equal((await context.request.get(origin)).status(), 403)
+     const [preview] = await Promise.all([context.waitForEvent('page'), open.click()])
+@@ -217,7 +220,8 @@ try {
+     assert(await preview.evaluate(() => window.opener === null))
+     assert.equal(preview.url(), origin + '/')
+     assert(ws.url().startsWith(origin.replace('https', 'wss') + '/'))
+-    previews.push({ preview, ws, person: member.person })
++    await capture(preview, role, 'starter')
++    previews.push({ preview, ws, person: member.person, role })
+   }
+   stage = 'edit'
+   changed = true
+@@ -225,7 +229,8 @@ try {
+   for (const { preview } of previews)
+     await preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
+   stage = 'revocation'
+-  for (const { preview, person, ws } of previews) {
++  for (const { preview, person, ws, role } of previews) {
++    await capture(preview, role, 'edit')
+     assert(!ws.isClosed())
+     const closed = ws.waitForEvent('close', { timeout: 5000 })
+     await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
