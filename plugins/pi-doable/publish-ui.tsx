@@ -17,7 +17,7 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
   async function refresh() {
     setReview(undefined)
     const result = await action.run((c) => held.can.launchSite!.releases({ id, target }, c))
-    if (result.kind === 'done') setRows(result.value)
+    setRows(result.kind === 'done' ? result.value : undefined)
   }
   async function restore(source: string, request?: string) {
     const result = await action.run((c) =>
@@ -81,13 +81,16 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
               Hide
             </button>
           </div>
+          {rows.some((row) => row.mismatch) && (
+            <strong role="alert">Live route mismatch: no matching release receipt.</strong>
+          )}
           {!rows.length && <p>No releases recorded.</p>}
           {review && review.state !== 'ready' && (
             <p role="status" ref={reveal}>
               {review.message}
             </p>
           )}
-          {rows.map(({ actor, at, result, routed, mismatch }) => (
+          {rows.map(({ actor, at, result, routed }) => (
             <div key={result.request} className={styles.note}>
               <div className={styles.row}>
                 <strong>
@@ -99,7 +102,6 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
                   · {result.state === 'live' ? 'Successful release' : 'Failed attempt'}
                 </strong>
                 {routed && <small>Current route</small>}
-                {mismatch && <strong>Live revision or image mismatches this receipt.</strong>}
               </div>
               <p>{result.message}</p>
               <p>
@@ -159,9 +161,7 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
           ))}
         </>
       )}
-      {action.error && (
-        <p role="alert">{name} unavailable. Check for a healthy release and project access.</p>
-      )}
+      <ErrorLine text={action.error} />
     </div>
   )
 }
