@@ -1,6 +1,6 @@
 # Landing sites
 
-Pi Roam 1.12.0 validation plugin for one **shared starter** in one project. For trusted teams only; not for session drafts or publishing. Nothing is installed by checking out this directory.
+Pi Roam 1.12.0 plugin for a [landing site catalog](catalog.md) and the original shared starter gate. For trusted teams only; not for session drafts or publishing. Nothing is installed by checking out this directory.
 
 ## Owner setup on a disposable Pi
 

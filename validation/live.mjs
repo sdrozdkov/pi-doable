@@ -24,6 +24,7 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const catalog = process.env.CATALOG === '1'
 const hero = join(root, 'starter/src/hero.en.json'),
   before = readFileSync(hero)
 let server,
@@ -111,9 +112,32 @@ try {
     PI_DOABLE_PI_ORIGIN: pi,
     PI_DOABLE_ORIGIN: origin,
     PI_DOABLE_PORT: String(port),
-    PI_DOABLE_UPSTREAM: 'http://127.0.0.1:5174',
-    PI_DOABLE_RELAY_KEY: readFileSync(join(root, 'key'), 'utf8').trim(),
+    ...(!catalog && {
+      PI_DOABLE_UPSTREAM: 'http://127.0.0.1:5174',
+      PI_DOABLE_RELAY_KEY: readFileSync(join(root, 'key'), 'utf8').trim(),
+    }),
   })
+  if (catalog) {
+    const repo = join(dir, 'sites.git')
+    execFileSync('git', ['init', '--bare', '-q', repo])
+    const git = (...args) =>
+      execFileSync('git', args, { cwd: repo, input: '', encoding: 'utf8' }).trim()
+    const base = git(
+      '-c',
+      'user.name=Demo',
+      '-c',
+      'user.email=test@example.org',
+      'commit-tree',
+      git('mktree'),
+      '-m',
+      'base',
+    )
+    git('update-ref', 'HEAD', base)
+    Object.assign(process.env, {
+      PI_DOABLE_REPO: repo,
+      PI_DOABLE_STARTER: resolve(root, 'starter'),
+    })
+  }
   server = await server.restart(ctx)
   piPort = server.port
   store = await thingsStore(server.host, ctx)
@@ -142,7 +166,13 @@ try {
     ctx,
   )
   const thing = await store.make(
-    { workspace, kind: 'doable.sites.preview', name: 'Shared starter', input: {}, by },
+    {
+      workspace,
+      kind: catalog ? 'doable.sites.catalog' : 'doable.sites.preview',
+      name: catalog ? 'Landing sites' : 'Shared starter',
+      input: {},
+      by,
+    },
     ctx,
   )
   const path = targetPath([store.pi, workspace, session], {
@@ -159,10 +189,15 @@ try {
     ],
   })
   const previews = []
-  for (const [role, width] of [
-    ['viewer', 1280],
-    ['participant', 375],
-  ]) {
+  for (const [role, width] of catalog
+    ? [
+        ['participant', 375],
+        ['viewer', 1280],
+      ]
+    : [
+        ['viewer', 1280],
+        ['participant', 375],
+      ]) {
     stage = `${role} invitation`
     const { link } = await store.createInvite({ workspace, role, by, caller: by }, ctx)
     const context = await browser.newContext({
@@ -202,6 +237,43 @@ try {
       }
     }, ctx)
     stage = `${role} prepare`
+    if (catalog) {
+      const fresh = await store.makeWorkspace(
+        { workspace, kind: 'pi.sessions.session', name: 'Campaigns', input: { shared: true }, by },
+        ctx,
+      )
+      {
+        const { Catalog } = await import('../plugins/pi-doable/contract.ts')
+        await server.host.root(
+          async (c) => {
+            const ref = await c.get(Catalog.contract, { workspace: fresh, thing })
+            assert.equal(ref.create, undefined)
+            if (role === 'participant')
+              await ref.suggest(
+                { name: 'Field Notes', goal: 'A monthly journal of quiet places and wild trails.' },
+                c,
+              )
+            else assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
+          },
+          ctx,
+          { principal: { kind: 'worker', session: sessionOf(fresh) } },
+        )
+      }
+      const url = targetPath([store.pi, workspace, fresh], {
+        kind: 'thing',
+        thing,
+        workspace: fresh,
+      })
+      await (
+        await import('./catalog.mjs')
+      ).catalogFlow({ page, context, width, pi, path: url, origin, role })
+      await store.unsetRole(
+        { workspace, party: { kind: 'person', person: member.person }, caller: by },
+        ctx,
+      )
+      assert.equal((await context.request.get(origin)).status(), 403)
+      continue
+    }
     await page.goto(pi + path)
     await page.getByRole('button', { name: 'Prepare preview' }).click()
     stage = `${role} launch`
@@ -219,20 +291,22 @@ try {
     assert(ws.url().startsWith(origin.replace('https', 'wss') + '/'))
     previews.push({ preview, ws, person: member.person })
   }
-  stage = 'edit'
-  changed = true
-  writeFileSync(hero, JSON.stringify({ heading: 'Changed in session', description: 'Live edit' }))
-  for (const { preview } of previews)
-    await preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
-  stage = 'revocation'
-  for (const { preview, person, ws } of previews) {
-    assert(!ws.isClosed())
-    const closed = ws.waitForEvent('close', { timeout: 5000 })
-    await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
-    await closed
-    assert.equal((await preview.reload()).status(), 403)
+  if (!catalog) {
+    stage = 'edit'
+    changed = true
+    writeFileSync(hero, JSON.stringify({ heading: 'Changed in session', description: 'Live edit' }))
+    for (const { preview } of previews)
+      await preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
+    stage = 'revocation'
+    for (const { preview, person, ws } of previews) {
+      assert(!ws.isClosed())
+      const closed = ws.waitForEvent('close', { timeout: 5000 })
+      await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
+      await closed
+      assert.equal((await preview.reload()).status(), 403)
+    }
+    console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
   }
-  console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
 } catch (err) {
   console.error(stage, err.name, err.code ?? 'failed')
   process.exitCode = 1

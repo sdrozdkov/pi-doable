@@ -1,8 +1,15 @@
 import { randomBytes } from 'node:crypto'
 import { createServer, request, type IncomingMessage } from 'node:http'
 
-type Grant = { expires: number; canRead: () => boolean | Promise<boolean> }
-type Config = { origin: string; piOrigin: string; port: number; upstream: string; relayKey: string }
+type Route = { target: URL; authorization: string }
+type Grant = Route & { expires: number; canRead: () => boolean | Promise<boolean> }
+type Config = {
+  origin: string
+  piOrigin: string
+  port: number
+  upstream?: string
+  relayKey?: string
+}
 const cookie = '__Host-pi-doable'
 const sessionSeconds = 15 * 60
 const token = () => randomBytes(32).toString('hex')
@@ -10,18 +17,20 @@ const token = () => randomBytes(32).toString('hex')
 // One trusted, loopback-only listener per configured preview. The HTTPS ingress
 // forwards only the dedicated preview hostname, never Pi's own origin.
 export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Config) {
-  const target = new URL(upstream)
+  const target = upstream ? new URL(upstream) : undefined
   if (
-    !/^[a-f0-9]{64}$/.test(relayKey) ||
+    (relayKey !== undefined && !/^[a-f0-9]{64}$/.test(relayKey)) ||
     ![origin, piOrigin].every((url) => new URL(url).origin === url && url.startsWith('https://')) ||
     new URL(origin).hostname === new URL(piOrigin).hostname ||
-    target.origin !== upstream ||
-    target.protocol !== 'http:' ||
-    target.hostname !== '127.0.0.1'
+    !!target !== !!relayKey ||
+    (target &&
+      (target.origin !== upstream ||
+        target.protocol !== 'http:' ||
+        target.hostname !== '127.0.0.1'))
   ) {
     throw new Error('Expected distinct HTTPS hosts and a loopback HTTP upstream')
   }
-  const authorization = `Bearer ${relayKey}`
+  const fallback = target ? { target, authorization: `Bearer ${relayKey}` } : undefined
   const launches = new Map<string, Grant>()
   const sessions = new Map<string, Grant>()
   let closed = false
@@ -80,7 +89,7 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
     launches.delete(code)
     if (!grant || !(await permitted(grant))) return
     const id = token()
-    sessions.set(id, { canRead: grant.canRead, expires: Date.now() + sessionSeconds * 1000 })
+    sessions.set(id, { ...grant, expires: Date.now() + sessionSeconds * 1000 })
     return id
   }
   const server = createServer(async (req, res) => {
@@ -129,7 +138,8 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
       !(await permitted(grant))
     )
       return deny()
-    if (res.destroyed) return
+    if (res.destroyed || !grant) return
+    const { target, authorization } = grant
     monitor(grant, res)
     // Forward only starter assets and rendering requests. Never pass Pi or
     // gateway credentials, upstream cookies, redirects or CORS policy through.
@@ -172,7 +182,8 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
       client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
-    if (client.destroyed) return
+    if (client.destroyed || !grant) return
+    const { target, authorization } = grant
     monitor(grant, client)
     sockets.add(client)
     const bridge = request(target, {
@@ -231,13 +242,15 @@ export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Con
   })
   return {
     ready,
-    issue(canRead: Grant['canRead']) {
+    issue(canRead: Grant['canRead'], route: Route | undefined = fallback) {
       if (closed || !server.listening) throw Error('Preview not listening')
       for (const grants of [launches, sessions]) {
         for (const [id, grant] of grants) if (grant.expires <= Date.now()) grants.delete(id)
       }
       const code = token()
-      launches.set(code, { canRead, expires: Date.now() + 30_000 })
+      if (!route || route.target.protocol !== 'http:' || route.target.hostname !== '127.0.0.1')
+        throw Error('Not a private relay')
+      launches.set(code, { ...route, canRead, expires: Date.now() + 30_000 })
       return code
     },
     close() {
