@@ -1,3 +1,4 @@
+import { stageWorkspace } from './workspace.ts'
 import { git } from './git.ts'
 export { git } from './git.ts'
 import { theme, validateDesignPin } from './designs.ts'
@@ -113,8 +114,13 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
     const app = join(root, 'sites', id)
     await mkdir(app, { recursive: true })
     const starter = process.env.PI_DOABLE_STARTER!
+    const env = { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root }
+    const run = (...args: string[]) => git(repo, args, env)
+    const base = await run('rev-parse', 'HEAD')
+    if (await run('ls-tree', base, `sites/${id}`)) throw Error('Identifier taken')
+    await run('read-tree', base)
+    await stageWorkspace(run, base, root, starter, `sites/${id}`)
     for (const file of [
-      'src',
       'package.json',
       'tsconfig.json',
       'pnpm-lock.yaml',
@@ -138,11 +144,6 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
     if (design) await writeFile(join(app, 'src/design.css'), design.css)
     await put('landing.json', manifest)
     await put('brief.json', brief)
-    const env = { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root }
-    const run = (...args: string[]) => git(repo, args, env)
-    const base = await run('rev-parse', 'HEAD')
-    if (await run('ls-tree', base, `sites/${id}`)) throw Error('Identifier taken')
-    await run('read-tree', base)
     await run('add', '--', `sites/${id}`)
     // Only the final CAS makes the complete site discoverable. A second
     // creator racing on this base can never overwrite the winner's tree.

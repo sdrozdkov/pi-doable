@@ -1,0 +1,8 @@
+{
+  "name": "@landing/design",
+  "private": true,
+  "version": "1.0.0",
+  "files": [
+    "tokens.css"
+  ]
+}

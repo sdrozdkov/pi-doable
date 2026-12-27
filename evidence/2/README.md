@@ -31,3 +31,36 @@ The original captures predate the overlapping-ID regression. In the updated repl
 - Operation test: Viewer creation denied, bad ID and invalid pin rejected, missing starter leaves no entry, retry and duplicate race yield exactly one site, malformed manifests skipped, worker selection, revoked access.
 - Browser: the fixture invokes the same authenticated worker **operations** as chat to suggest a brief and select by name. No LLM, no simulated transcript and no claim to test model choices or the tool-to-open gesture. A Participant confirms the first brief and creates the second directly. Another account in another session sees the selected site without a create control. Both search and open separate tabs. Checks anonymous and revoked denial, SSR heading, no horizontal page overflow, noindex, second route, robots and sitemap.
 - Phone is Chromium touch emulation. This tests shared sites only, not editing, publishing, third-party asset import, exhaustive accessibility, or worker sandboxing. Warnings are review prompts, not claim verification. See the [catalog setup and interfaces](../../plugins/pi-doable/catalog.md).
+
+## Workspace replay
+
+Run in a disposable checkout with the trusted plugin dependencies above, pnpm 10.30.3 on `PATH`, and no credentials. No Docker or real project needed. The test creates synthetic Studio and Field sites via the authenticated catalog operation, checks out the committed tree in a temporary directory, and copies Studio alone elsewhere **before** installing dependencies. Only this explicit test runs the generated commands, never the Pi plugin.
+
+```sh
+cd plugins/pi-doable
+WORKSPACE_SMOKE=1 node --import @earendil-works/pi-roam/v1/testing/register --test test/workspace.test.ts
+```
+
+On `82d363a` the creation assertion failed twice: `missing pnpm-workspace.yaml after creating Studio`. The generated index contained the app only. After the fix the run passed 3/3 on Node 26.15.0, pnpm 10.30.3 and Turbo 2.8.12. Selected output (paths and timings omitted):
+
+```text
+Scope: all 7 workspace projects
+Lockfile is up to date, resolution step is skipped
+studio: art.tsx matches @landing/assets@1.0.0
+studio: tokens.css matches @landing/design@1.0.0
+studio: integrations.tsx matches @landing/integrations@1.0.0
+studio: integrations.en.json matches @landing/integrations@1.0.0
+• Packages in scope: landing-studio
+ Tasks:    2 successful, 2 total
+field: art.tsx matches @landing/assets@1.0.0
+field: tokens.css matches @landing/design@1.0.0
+field: integrations.tsx matches @landing/integrations@1.0.0
+field: integrations.en.json matches @landing/integrations@1.0.0
+• Packages in scope: landing-field
+ Tasks:    2 successful, 2 total
+Lockfile is up to date, resolution step is skipped
+```
+
+Both installs used `--ignore-scripts --frozen-lockfile`. Each filtered Turbo run built client and SSR output and typechecked; Studio's build left Field without `dist`, the workspace stayed clean, and the standalone Studio build and typecheck also passed. Creation preserved the original site tree and rejected a modified shared package without advancing HEAD.
+
+Separate regression runs on disposable copies: plugin `npm run check && npm test` (44 passed, 3 opt-in skips), standalone starter frozen install/build/typecheck, validation typecheck and Vitest (3 passed, 10 opt-in skips). This workspace replay did not run Compose, browser or deployment smoke tests. See [workspace layout, package upgrades and trust boundary](../../plugins/pi-doable/catalog.md#generated-workspace).

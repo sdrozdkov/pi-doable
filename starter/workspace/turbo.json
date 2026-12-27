@@ -1,0 +1,9 @@
+{
+  "tasks": {
+    "build": {
+      "outputs": ["dist/**", ".tanstack/**"],
+      "env": ["VITE_*"]
+    },
+    "typecheck": { "dependsOn": ["build"] }
+  }
+}
