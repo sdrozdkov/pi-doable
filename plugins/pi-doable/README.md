@@ -1,6 +1,6 @@
 # Landing sites
 
-Pi Roam 1.12.0 plugin for a [landing site catalog](catalog.md), [private session drafts](drafts.md) and the original shared starter gate. For trusted teams only; not for publishing. Nothing is installed by checking out this directory.
+Pi Roam 1.12.0 plugin for a [landing site catalog](catalog.md), [private session drafts](drafts.md) and the original shared starter gate. For trusted teams only; [publishing](publishing.md) uses private local Compose targets, never public production. Nothing is installed by checking out this directory.
 
 ## Owner setup on a disposable Pi
 
@@ -23,4 +23,4 @@ Pi Roam 1.12.0 plugin for a [landing site catalog](catalog.md), [private session
 
 `test/preview.test.ts` exercises the actual native method in a disposable Pi things host with nested test workspaces. It checks a Viewer, another workspace, exchange after releasing the hold and revoked access. Pi starts the parameterless local object once and awaits `self.open` before serving methods. Its permission checks use `Things.answerOf` with the original person on the held thing, project and project-local thing. The separate Compose browser test verifies the native invitation and launch flow against a disposable Pi server. It does not establish host OS isolation or logout behavior. The preview cookie is a separate short-lived bearer session, not a Pi browser sign-in; revoking project access is distinct from logging out.
 
-**Publish finding:** Pi's `pi.html-widgets` README defines `pi.send` as input to the main agent, not a deterministic RPC. The installed `docs/recipes/rc-counter` and this view use `thingPage` → `held.can` → `useAction` → a typed `thingServer` method with an authenticated caller, no agent. Use a separate people-only method for future Publish, rechecking project, target permission and the confirmed immutable candidate on the server. No Publish method is implemented here.
+**Publish finding:** Pi's `pi.html-widgets` README defines `pi.send` as input to the main agent, not a deterministic RPC. The installed `docs/recipes/rc-counter` and this view use `thingPage` → `held.can` → `useAction` → a typed `thingServer` method with an authenticated caller, no agent. The catalog uses people-only Publish methods that recheck project, target permission and the confirmed immutable candidate on the server.

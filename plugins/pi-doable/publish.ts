@@ -1,6 +1,8 @@
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
-import { build, links, deploy } from './staging.ts'
+import { randomUUID } from 'node:crypto'
+import { coordinated, published, record, recover, type Journal } from './releases.ts'
+import { build, links, deploy, current, type Target } from './staging.ts'
 import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -15,7 +17,8 @@ type Scope = {
   workspace: WorkspaceId
   person: PersonId
   id: string
-  target: 'staging'
+  target: Target
+  journal?: Journal
   authorize: () => Promise<string>
 }
 type Result = Static<typeof Release>
@@ -104,10 +107,15 @@ async function merge(
 }
 const pending = new Map<
   string,
-  { result: Result; tree: string; bindingCheckIndex: number; expires: number }
+  {
+    previous?: string
+    result: Result & { request: string }
+    tree: string
+    bindingCheckIndex: number
+    expires: number
+  }
 >()
-const promoting = new Set<string>()
-export async function release(scope: Scope, candidate?: string) {
+export async function release(scope: Scope, candidate?: string, request?: string) {
   const result: Result = {
     state: 'blocked',
     candidate: '',
@@ -124,44 +132,83 @@ export async function release(scope: Scope, candidate?: string) {
     const key = JSON.stringify([draft, scope.target])
     if (candidate !== undefined) {
       result.message = 'Confirmation expired. Run checks again.'
-      const job = pending.get(key)
-      if (!job || job.result.candidate !== candidate || job.expires < Date.now()) return result
-      pending.delete(key)
-      result.message = 'Draft or shared revision changed. Run checks again.'
-      const lock = JSON.stringify([repo, id, scope.target])
-      if (promoting.has(lock))
-        return { ...result, message: 'Publish in progress. Retry after it finishes.' }
-      promoting.add(lock)
-      try {
+      return await coordinated(scope, async () => {
+        const { journal, person: actor, target } = scope
+        if ((await authorize()) !== repo) return result
+        if (target === 'production' && !request) return result
+        if (journal) {
+          const rows = await recover(journal, scope)
+          const receipt = rows.find(
+            (row) =>
+              row.actor === actor &&
+              row.result.candidate === candidate &&
+              (request === undefined || request === row.result.request),
+          )
+          if (receipt) return receipt.result
+        }
+        const job = pending.get(key)
+        if (
+          !job ||
+          job.result.candidate !== candidate ||
+          job.expires < Date.now() ||
+          (request !== undefined && request !== job.result.request)
+        )
+          return result
+        pending.delete(key)
+        const at = new Date().toISOString()
+        const save = async (value: Result) => {
+          if (journal) await record(journal, { id, target, actor, at, result: value })
+        }
+        await save({ ...job.result, state: 'promoting', message: 'Promotion in progress.' })
         Object.assign(result, job.result, {
           state: 'blocked',
-          message: 'Access or shared revision changed. Run checks again.',
+          message: 'Draft, live or shared revision changed. Run checks again.',
         })
-        if ((await authorize()) !== repo) return result
-        result.message = 'Draft or shared revision changed. Run checks again.'
-        const merged = await withDraftLock(dir, async () => {
-          const { tree, shared } = await snapshot(scope, root)
-          if (job.tree !== tree || job.result.shared !== shared || job.expires < Date.now())
-            return false
-          const bindings = await checkBindings(repo, candidate, id, scope.target)
-          if (bindings.error !== undefined) {
-            result.message = bindings.error
-            result.checks = result.checks.filter((_, index) => index !== job.bindingCheckIndex)
-            return false
+        try {
+          const merged = await withDraftLock(dir, async () => {
+            const { tree, shared } = await snapshot(scope, root)
+            if (
+              job.tree !== tree ||
+              job.result.shared !== shared ||
+              job.expires < Date.now() ||
+              (await current(repo, id, target))?.project !== job.previous
+            )
+              return false
+            const bindings = await checkBindings(repo, candidate, id, target)
+            if (bindings.error !== undefined) {
+              result.message = bindings.error
+              result.checks = result.checks.filter((_, index) => index !== job.bindingCheckIndex)
+              return false
+            }
+            if ((await authorize()) !== repo) return false
+            await git(repo, ['update-ref', 'HEAD', candidate, shared])
+            return true
+          })
+          if (merged) {
+            const { artifact, request } = job.result
+            const outcome = await deploy(
+              { repo, id, target, artifact, revision: candidate, request },
+              authorize,
+            )
+            if (outcome === 'live') {
+              Object.assign(result, published(result, target))
+            } else {
+              result.message = {
+                route: `Merged, but the ${target} route could not be updated. Check server storage and permissions.`,
+                access: `Merged, but ${target} access changed. Previous release kept. Verify publishing access and run checks again.`,
+                startup: `Merged, but ${target} could not start. Previous release kept. Check Docker and the Compose configuration.`,
+                health: `Merged, but ${target} health check failed. Previous release kept. Check server rendering and Docker, then retry.`,
+              }[outcome]
+            }
           }
-          await git(repo, ['update-ref', 'HEAD', candidate, shared])
-          return true
-        })
-        if (!merged) return result
-        result.message =
-          'Merged, but staging health check failed. Previous release kept. Check server rendering and Docker, then retry.'
-        await deploy(repo, id, result.artifact, candidate, authorize)
-        result.checks.push('Health')
-        return { ...result, state: 'live', message: 'Published to staging.' }
-      } finally {
-        promoting.delete(lock)
-      }
+        } catch {
+          // Keep the current phase's safe message, never expose Git/Docker stderr.
+        }
+        await save(result)
+        return result
+      })
     }
+    const previous = (await current(repo, id, scope.target))?.project
     const snap = await withDraftLock(dir, () => snapshot(scope, root))
     const { tree, shared, isolated } = snap
     result.shared = shared
@@ -190,14 +237,20 @@ export async function release(scope: Scope, candidate?: string) {
       result.message = 'Type check failed. Fix TypeScript errors.'
     })
     result.message = 'Check internal links, SSR and Docker. A page did not load.'
-    await links(repo, result.artifact, revision, id)
+    await links(repo, result.artifact, revision, id, scope.target)
     result.checks.push('Links')
     result.message = 'Access or revision changed. Run checks again.'
     await authorize()
     if (shared !== (await git(repo, ['rev-parse', 'HEAD']))) return result
-    const ready = { ...result, state: 'ready', message: 'Ready to publish.' }
+    const ready = { ...result, request: randomUUID(), state: 'ready', message: 'Ready to publish.' }
     if (pending.size >= 128) pending.delete(pending.keys().next().value!)
-    pending.set(key, { result: ready, tree, bindingCheckIndex, expires: Date.now() + 600000 })
+    pending.set(key, {
+      previous,
+      result: ready,
+      tree,
+      bindingCheckIndex,
+      expires: Date.now() + 600000,
+    })
     return ready
   } catch {
     return result

@@ -113,6 +113,7 @@ try {
   )
   Object.assign(process.env, {
     PI_DOABLE_PROJECT: workspace,
+    ...(process.env.PUBLISH_FLOW === 'production' && { PI_DOABLE_PRODUCTION: 'local' }),
     PI_DOABLE_PI_ORIGIN: pi,
     PI_DOABLE_ORIGIN: origin,
     PI_DOABLE_PORT: String(port),
@@ -343,9 +344,12 @@ try {
   }
   if (drafts) {
     stage = 'session drafts'
-    await (
-      await import(['1', 'bindings'].includes(process.env.PUBLISH_FLOW) ? './publish.mjs' : integrations ? './integrations.mjs' : './drafts.mjs')
-    ).draftFlow({
+    const flow = process.env.PUBLISH_FLOW === 'production'
+      ? './production.mjs'
+      : ['1', 'bindings'].includes(process.env.PUBLISH_FLOW)
+        ? './publish.mjs'
+        : integrations ? './integrations.mjs' : './drafts.mjs'
+    await (await import(flow)).draftFlow({
       fixtureRoot: dir,
       previews,
       listen,
@@ -362,6 +366,7 @@ try {
       restart: async () => {
         server = await server.restart(ctx)
         piPort = server.port
+        return server
       },
     })
   }

@@ -17,6 +17,7 @@ import { sites } from './plugin.ts'
 export const messages = sites.messages({
   en: {
     publish: 'Publish to staging',
+    production: 'Publish to local production',
     resolve: 'Resolve comments',
     review: 'Review shared revision',
     reviewFailed: 'Review unavailable. Check the comment and refresh the shared revision.',
@@ -37,7 +38,12 @@ export const messages = sites.messages({
   },
 })
 export const PreviewView = sites.view('preview')
-export const Ticket = obj({ origin: str(), code: str(), revision: opt(str()), linkWindowMs: opt(num()) })
+export const Ticket = obj({
+  origin: str(),
+  code: str(),
+  revision: opt(str()),
+  linkWindowMs: opt(num()),
+})
 export const Preview = sites.thing('preview', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
@@ -91,12 +97,20 @@ export const Draft = obj({ base: str(), shared: str(), version: str(), copy: Dra
 export const Guidance = obj({ pin: str(), untrustedGuidance: str() })
 export const Design = obj({ pin: str(), brand: str(), paper: str(), ink: str(), accent: str() })
 export const Release = obj({
+  request: opt(str()),
   state: str(),
   message: str(),
   checks: arr(str()),
   candidate: str(),
   artifact: str(),
   shared: str(),
+})
+export const ReleaseRecord = obj({
+  id: str(),
+  target: str(),
+  actor: PersonId,
+  at: str(),
+  result: Release,
 })
 export const Feedback = obj({
   id: str(),
@@ -115,9 +129,15 @@ export const Catalog = sites.thing('catalog', {
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
   methods: {
+    productionEnabled: method(undefined, bool()),
+    openProduction: method(obj({ id: str() }), Ticket),
     openStaging: method(obj({ id: str() }), Ticket),
     checkRelease: method(obj({ id: str(), target: str() }), Release),
-    publish: method(obj({ id: str(), target: str(), candidate: str() }), Release),
+    publish: method(
+      obj({ id: str(), target: str(), candidate: str(), request: opt(str()) }),
+      Release,
+    ),
+    releases: method(obj({ id: str(), target: str() }), arr(ReleaseRecord)),
     resolveComment: method(obj({ id: str(), revision: str(), key: str() }), obj({})),
     review: method(obj({ id: str() }), Review),
     comment: method(obj({ id: str(), revision: str(), text: str({ min: 1, max: 1500 }) }), obj({})),
@@ -146,6 +166,12 @@ export const Catalog = sites.thing('catalog', {
     guidance: method(undefined, Guidance),
   },
   ticks: {
+    publishProduction: {
+      label: messages.message('production'),
+      gives: ['publishStage'],
+      atLeast: editor,
+      for: 'people',
+    },
     publishStage: {
       label: messages.message('publish'),
       gives: ['checkRelease', 'publish'],
@@ -178,7 +204,7 @@ export const Catalog = sites.thing('catalog', {
     },
     launchSite: {
       label: messages.message('prepare'),
-      gives: ['prepare', 'openStaging'],
+      gives: ['prepare', 'openStaging', 'openProduction', 'productionEnabled', 'releases'],
       atLeast: viewer,
       for: 'people',
     },

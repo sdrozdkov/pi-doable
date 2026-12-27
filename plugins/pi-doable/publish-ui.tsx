@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
-import type { Catalog, Release, Ticket } from './contract.ts'
+import type { Catalog, Release, ReleaseRecord, Ticket } from './contract.ts'
 import styles from './catalog.module.css'
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
-export function StagingLink({ held, id }: Props) {
+export function DeploymentLink({ held, id, target }: Props & { target: 'production' | 'staging' }) {
+  const [rows, setRows] = useState<Static<typeof ReleaseRecord>[]>()
+  const name = target === 'production' ? 'Production' : 'Staging'
   const [ticket, setTicket] = useState<Static<typeof Ticket>>()
   const action = useAction(held)
   useEffect(() => {
@@ -16,33 +18,80 @@ export function StagingLink({ held, id }: Props) {
   if (!held.can.launchSite) return null
   return (
     <div className={styles.draft}>
-      {ticket ? (
-        <a
-          href={`${ticket.origin}/_preview/launch#${ticket.code}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => setTimeout(() => setTicket(undefined), 0)}
-        >
-          Open staging in new tab
-        </a>
-      ) : (
+      <div className={styles.row}>
+        {ticket ? (
+          <a
+            href={`${ticket.origin}/_preview/launch#${ticket.code}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setTimeout(() => setTicket(undefined), 0)}
+          >
+            Open {target} in new tab
+          </a>
+        ) : (
+          <button
+            disabled={action.pending}
+            onClick={async () => {
+              const issued = await action.run((c) =>
+                target === 'staging'
+                  ? held.can.launchSite!.openStaging({ id }, c)
+                  : held.can.launchSite!.openProduction({ id }, c),
+              )
+              if (issued.kind === 'done') setTicket(issued.value)
+            }}
+          >
+            Prepare {target}
+          </button>
+        )}
         <button
           disabled={action.pending}
           onClick={async () => {
-            const issued = await action.run((c) => held.can.launchSite!.openStaging({ id }, c))
-            if (issued.kind === 'done') setTicket(issued.value)
+            const result = await action.run((c) => held.can.launchSite!.releases({ id, target }, c))
+            if (result.kind === 'done') setRows(result.value)
           }}
         >
-          Prepare staging
+          {name} releases
         </button>
+      </div>
+      {rows && (
+        <>
+          <div className={styles.row}>
+            <strong>{name} · local Compose</strong>
+            <button onClick={() => setRows(undefined)}>Hide</button>
+          </div>
+          {!rows.length && <p>No releases recorded.</p>}
+          {rows.map(({ actor, at, result }) => (
+            <div key={result.request} className={styles.note}>
+              <strong>{result.message}</strong>
+              <p>
+                {new Date(at).toLocaleString()} · Actor <span>{actor}</span>
+              </p>
+              <small>Revision</small>
+              <div>
+                <code>{result.candidate}</code>
+              </div>
+              <small>Image</small>
+              <div>
+                <code>{result.artifact}</code>
+              </div>
+              <p>{result.checks.map((name) => '✓ ' + name).join('  ')}</p>
+              <small>Request · {result.request}</small>
+            </div>
+          ))}
+        </>
       )}
       {action.error && (
-        <p role="alert">Staging unavailable. Check for a healthy release and project access.</p>
+        <p role="alert">{name} unavailable. Check for a healthy release and project access.</p>
       )}
     </div>
   )
 }
-export function Publish({ held, id, disabled }: Props & { disabled: boolean }) {
+export function Publish({
+  held,
+  id,
+  disabled,
+  production,
+}: Props & { disabled: boolean; production: boolean }) {
   const action = useAction(held)
   const [result, set] = useState<Static<typeof Release>>()
   const tick = held.can.publishStage
@@ -52,9 +101,10 @@ export function Publish({ held, id, disabled }: Props & { disabled: boolean }) {
   async function run() {
     const response = await action.run((c) =>
       ready
-        ? tick!.publish({ id, target, candidate: result.candidate }, c)
+        ? tick!.publish({ id, target, candidate: result.candidate, request: result.request }, c)
         : tick!.checkRelease({ id, target }, c),
     )
+    if (ready && response.kind !== 'done') return
     set(response.kind === 'done' ? response.value : undefined)
   }
   return (
@@ -72,6 +122,9 @@ export function Publish({ held, id, disabled }: Props & { disabled: boolean }) {
         >
           <option value="">Select target…</option>
           <option value="staging">Staging · local</option>
+          {production && held.can.publishProduction && (
+            <option value="production">Production · local Compose</option>
+          )}
         </select>
       </label>
       {result && (
@@ -92,7 +145,12 @@ export function Publish({ held, id, disabled }: Props & { disabled: boolean }) {
             </details>
           )}
           {result.checks.length > 0 && <p>{result.checks.map((name) => '✓ ' + name).join('  ')}</p>}
-          {ready && <p>Confirm to merge into shared and replace staging after a health check.</p>}
+          {ready && (
+            <p>
+              Confirm to merge into shared and replace <strong>{target}</strong> after a health
+              check.
+            </p>
+          )}
         </>
       )}
       <p role="status">

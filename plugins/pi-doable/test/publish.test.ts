@@ -150,3 +150,14 @@ it('excludes external links from staging checks', async (t) => {
   const result = await check()
   assert.equal(result.state, 'ready', result.message)
 })
+
+it('distinguishes runner startup failure from an unhealthy page', async (t) => {
+  const { check, confirm, repo } = await fixture(t)
+  await stagingFixture(t)
+  const ready = await check()
+  assert.equal(ready.state, 'ready', ready.message)
+  process.env.PI_DOABLE_STARTER = repo
+  const failed = await confirm(ready.candidate)
+  assert.equal(failed.state, 'blocked')
+  assert.match(failed.message, /could not start/)
+})

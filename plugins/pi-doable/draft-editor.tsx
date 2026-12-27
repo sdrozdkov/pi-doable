@@ -14,7 +14,7 @@ const messages = {
 }
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
-export function DraftEditor({ held, id }: Props) {
+export function DraftEditor({ held, id, production }: Props & { production: boolean }) {
   const edit = held.can.editDraft
   const action = useAction(held)
   const [draft, setDraft] = useState<Static<typeof Draft>>()
@@ -145,6 +145,7 @@ export function DraftEditor({ held, id }: Props) {
       <Integrations held={held} id={id} />
       <p>Saving updates your live preview, not the shared revision.</p>
       <Publish
+        production={production}
         key={draft.version}
         held={held}
         id={id}
