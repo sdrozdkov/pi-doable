@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, copyFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { Catalog } from '../plugins/pi-doable/contract.ts'
+import { dispose } from '../plugins/pi-doable/test/dispose.ts'
+
+export async function draftFlow({
+  fixtureRoot,
+  previews: [participant, editor, viewer],
+  store,
+  workspace,
+  thing,
+  by,
+  ctx,
+  server,
+  pi,
+  targetPath,
+  sessionOf,
+  restart,
+}) {
+  const repo = process.env.PI_DOABLE_REPO
+  const head = () =>
+    execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
+  const shot = async (page, name) => {
+    if (!process.env.EVIDENCE) return
+    mkdirSync('../evidence/10', { recursive: true })
+    await page.screenshot({ path: `../evidence/10/${name}.png` })
+  }
+  const button = (page, name) => page.getByRole('button', { name, exact: true })
+  const { page } = editor
+  const open = async (name, heading) => {
+    const { page, context } = viewer
+    await page.goto(viewer.path)
+    await page.getByRole('searchbox', { name: 'Search sites' }).fill(name)
+    await button(page, 'Prepare production').click()
+    const link = page.getByRole('link', { name: 'Open production in new tab' })
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()])
+    await tab.getByRole('heading', { name: heading }).waitFor()
+    assert.match(tab.url(), /^https:\/\/p-/)
+    return tab
+  }
+  const publish = async (heading) => {
+    await page.getByLabel('Headline', { exact: true }).fill(heading, { timeout: 90000 })
+    await button(page, 'Save draft').click({ timeout: 90000 })
+    await page.getByText('Draft saved.').waitFor()
+    await page.getByRole('combobox', { name: 'Target' }).selectOption('production')
+    await button(page, 'Check release').click({ timeout: 30000 })
+    await button(page, 'Confirm publish').click({ timeout: 110000 })
+    await page.getByText('Published to production.').waitFor({ timeout: 30000 })
+    console.log('Published', heading, head())
+    return head()
+  }
+  try {
+    for (const p of [participant, editor, viewer]) {
+      p.page.setDefaultTimeout(12000)
+      p.workspace = await store.makeWorkspace(
+        {
+          workspace,
+          kind: 'pi.sessions.session',
+          name: 'Saturday workshops',
+          input: { shared: true },
+          by,
+        },
+        ctx,
+      )
+      p.path =
+        pi +
+        targetPath([store.pi, workspace, p.workspace], {
+          kind: 'thing',
+          thing,
+          workspace: p.workspace,
+        })
+    }
+    await server.host.root(
+      async (c) => {
+        const ref = await c.get(Catalog.contract, { workspace: editor.workspace, thing })
+        assert.equal(ref.redeploy, undefined)
+        assert.equal(ref.checkRelease, undefined)
+        assert.equal(ref.productionEnabled, undefined)
+      },
+      ctx,
+      { principal: { kind: 'worker', session: sessionOf(editor.workspace) } },
+    )
+    const name = 'Open Studio',
+      heading = 'Saturday print club'
+    await page.goto(editor.path)
+    await button(page, 'New site').click()
+    await page.getByLabel('Site name').fill(name)
+    await page
+      .getByLabel('Campaign brief')
+      .fill('Small group workshops every Saturday. Materials included.')
+    await button(page, 'Create site').click()
+    await page.getByRole('heading', { name, exact: true }).waitFor()
+    await button(page, 'Edit session draft').click()
+    const first = await publish(heading)
+    await page.goto(editor.path)
+    await button(page, 'Edit session draft').click()
+    const second = await publish('Sunday clay club')
+    assert.notEqual(first, second)
+    const before = await open(name, 'Sunday clay club')
+    await before.waitForLoadState('networkidle')
+    await shot(before, 'before')
+    server = await restart()
+    await page.goto(editor.path)
+    await button(page, 'Production releases').click()
+    await page.getByText(first, { exact: true }).waitFor()
+    await button(page, 'Roll back').click()
+    const confirm = button(page, 'Confirm rollback')
+    await confirm.scrollIntoViewIfNeeded()
+    // Force an actual failed startup without touching a release image or route.
+    const starter = process.env.PI_DOABLE_STARTER
+    process.env.PI_DOABLE_STARTER = fixtureRoot
+    await confirm.click()
+    const failed = page.getByText('Rollback · Failed attempt', { exact: true })
+    await failed.waitFor({ timeout: 30000 })
+    await failed.evaluate((e) => e.scrollIntoView({ block: 'start' }))
+    await shot(page, 'failed')
+    process.env.PI_DOABLE_STARTER = starter
+    await open(name, 'Sunday clay club')
+    assert.equal(head(), second)
+    // Provide only the deployment template and relay. Building would fail here.
+    const runner = fixtureRoot + '/runner'
+    mkdirSync(runner)
+    for (const file of ['compose.yaml', 'relay.mjs'])
+      copyFileSync(starter + '/' + file, runner + '/' + file)
+    process.env.PI_DOABLE_STARTER = runner
+    await button(page, 'Roll back').click()
+    await confirm.scrollIntoViewIfNeeded()
+    await shot(page, 'confirmation')
+    await confirm.click()
+    await page
+      .getByText('Rollback · Successful release', { exact: true })
+      .first()
+      .waitFor({ timeout: 30000 })
+    assert.equal(head(), second)
+    server = await restart()
+    process.env.PI_DOABLE_STARTER = starter
+    const restored = await open(name, heading)
+    await restored.waitForLoadState('networkidle')
+    await shot(restored, 'restored')
+    await button(viewer.page, 'Production releases').click()
+    const receipt = viewer.page.getByText('Rollback · Successful release', { exact: true })
+    await receipt.waitFor()
+    await viewer.page
+      .getByText('Production · local Compose', { exact: true })
+      .evaluate((e) => e.scrollIntoView({ block: 'start' }))
+    assert.equal(await button(viewer.page, 'Roll back').count(), 0)
+    assert.equal(await viewer.page.getByText(first, { exact: true }).count(), 3)
+    await shot(viewer.page, 'history')
+    await server.host.root(
+      async (c) => {
+        const ref = await c.get(Catalog.contract, { workspace: editor.workspace, thing })
+        const site = { id: 'open-studio', target: 'production' }
+        const rows = await ref.releases(site, c)
+        assert.equal(rows.length, 4)
+        const [rollback, attempt, newer, original] = rows.map((row) => row.result)
+        assert.equal(attempt.state, 'blocked')
+        assert.equal(attempt.action, 'rollback')
+        assert.equal(attempt.artifact, original.artifact)
+        assert.equal(rollback.artifact, original.artifact)
+        assert.notEqual(newer.artifact, original.artifact)
+        assert.equal(rollback.source, original.request)
+        assert.equal(rollback.candidate, first)
+        assert.equal(rows[0].actor, editor.person)
+        const running = () =>
+          execFileSync('docker', ['ps', '-q', '--filter', 'ancestor=' + original.artifact], {
+            encoding: 'utf8',
+          }).trim()
+        const container = running()
+        assert.match(container, /^[a-f0-9]{12}$/)
+        const image = execFileSync('docker', ['inspect', '--format', '{{.Image}}', container], {
+          encoding: 'utf8',
+        }).trim()
+        assert.equal(image, original.artifact)
+        assert.deepEqual(
+          await ref.redeploy({ ...site, source: original.request, request: rollback.request }, c),
+          rollback,
+        )
+        assert.equal(running(), container)
+        assert.deepEqual(await ref.releases(site, c), rows)
+      },
+      ctx,
+      { principal: { kind: 'person', person: editor.person } },
+    )
+    assert.equal(head(), second)
+    console.log('PASS: same artifact, unchanged shared, durable rollback, idempotent retry')
+  } catch (error) {
+    console.error(error.message.split('\n')[0])
+    throw error
+  } finally {
+    dispose(repo)
+  }
+}
