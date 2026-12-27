@@ -65,7 +65,7 @@ export default defineFacet((_, self) => {
           ),
       }),
       defineTool({
-        name: 'suggest_hook',
+        name: 'suggest-hook',
         description:
           'Only when an Admin has clicked Allow one suggestion in this session: suggest a custom preview webhook event for that site. Public lowercase event slug, no URLs, endpoints or credentials. Ask the Admin to load and approve. Does not authorize or send.',
         parameters: obj({ catalog, id: str(), event: str({ max: 32 }) }),
@@ -83,7 +83,7 @@ export default defineFacet((_, self) => {
           ),
       }),
       defineTool({
-        name: 'suggest_edit',
+        name: 'suggest-edit',
         description:
           'Suggest only changed English copy fields for one landing site ID in this chat. Everyone editing here may review this suggestion. No direct draft access. Ask the participant to reopen Edit session draft, Review suggestion and Save draft.',
         parameters: obj({ catalog, id: str(), copy: CopyPatch }),
