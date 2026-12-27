@@ -45,6 +45,22 @@ async function audit(repo: string, person: PersonId, details: object) {
     { mode: 0o600 },
   )
 }
+async function auditedChange(
+  repo: string,
+  person: PersonId,
+  details: object,
+  persist: () => Promise<void>,
+) {
+  const request = { ...details, requestId: randomUUID() }
+  await audit(repo, person, { ...request, status: 'requested' })
+  try {
+    await persist()
+  } catch (error) {
+    await audit(repo, person, { ...request, status: 'failed' })
+    throw error
+  }
+  await audit(repo, person, { ...request, status: 'committed' })
+}
 async function replace(file: string, value: unknown) {
   const temp = file + '.' + randomUUID()
   await writeFile(temp, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' })
@@ -68,8 +84,9 @@ export async function configureHook(
       if (!testPort() || events.size >= 16) throw Error('Unavailable')
       events.add(event)
     } else events.delete(event)
-    await audit(repo, person, { site: id, event, enabled })
-    await replace(policyPath(repo, id), [...events])
+    await auditedChange(repo, person, { site: id, event, enabled }, () =>
+      replace(policyPath(repo, id), [...events]),
+    )
   } finally {
     updating.delete(id)
   }
@@ -171,12 +188,13 @@ export async function connections(
       connection,
       operation: config?.integration.operation ?? 'remove',
     }
-    await audit(repo, person, { binding, enabled })
-    const permission = join(storage(repo), key + '-' + connection + '.json')
-    // A crash between writes can leave a reference without permission, never a new live grant.
-    if (enabled) await replace(file, value)
-    await replace(permission, enabled ? binding : null)
-    if (!enabled) await replace(file, value)
+    await auditedChange(repo, person, { binding, enabled }, async () => {
+      const permission = join(storage(repo), key + '-' + connection + '.json')
+      // A crash between writes can leave a reference without permission, never a new live grant.
+      if (enabled) await replace(file, value)
+      await replace(permission, enabled ? binding : null)
+      if (!enabled) await replace(file, value)
+    })
     return await listing([...selected])
   } finally {
     updating.delete(key)

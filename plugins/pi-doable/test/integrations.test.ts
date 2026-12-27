@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { chmodSync, globSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, globSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -149,4 +149,29 @@ it('an interrupted binding is not reported as authorized and can be retried', as
   assert.deepEqual((await read()).inactive, ['mock-crm'])
   await bind('mock-crm')
   assert.deepEqual((await read()).bound, ['mock-analytics', 'mock-crm'])
+})
+
+it('the site audit distinguishes a failed policy replacement from a committed approval', async (t) => {
+  const { repo, k, project, thing, a, alice, id, read } = await setup(t)
+  process.env.PI_DOABLE_TEST_PORT = '41234'
+  await k.role(project, project, { kind: 'person', person: alice.person }, 'admin')
+  const approve = (event: string) =>
+    k.holding(alice, a, thing, (ref, c) => ref.configureHook!({ id, event, enabled: true }, c))
+  await approve('first')
+  const log = await rejectReplacement(repo, () => approve('second'))
+  const { available } = await read()
+  assert(available.includes('hook-first') && !available.includes('hook-second'))
+  const records = readFileSync(log, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  assert.deepEqual(
+    records.map((r) => [r.event, r.status]),
+    [
+      ['first', 'requested'],
+      ['first', 'committed'],
+      ['second', 'requested'],
+      ['second', 'failed'],
+    ],
+  )
 })
