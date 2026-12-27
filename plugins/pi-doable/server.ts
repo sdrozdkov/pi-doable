@@ -1,4 +1,4 @@
-import { current } from './staging.ts'
+import { current, stagingHost } from './staging.ts'
 import { release } from './publish.ts'
 import { randomBytes } from 'node:crypto'
 import { FeedbackLog, reviewRevision, reviewFailed } from './reviews.ts'
@@ -156,8 +156,7 @@ export default defineFacet((host) => {
             const repo = process.env.PI_DOABLE_REPO!
             const live = await current(repo, site)
             if (!live) throw denied()
-            const host = new URL(runtime.draftOrigin)
-            host.hostname = 's-' + site + '.' + host.hostname
+            const host = stagingHost(runtime.draftOrigin, site)
             if (host.hostname === new URL(origin).hostname) throw denied()
             const active = async () =>
               (await canRead()) && (await current(repo, site))?.project === live.project

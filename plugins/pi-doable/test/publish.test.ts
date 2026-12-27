@@ -60,6 +60,7 @@ async function fixture(t: TestContext) {
   const a = await session('A'),
     b = await session('B')
   Object.assign(process.env, {
+    PI_DOABLE_DRAFT_ORIGIN: 'https://drafts.test',
     PI_DOABLE_PROJECT: project,
     PI_DOABLE_REPO: repo,
     PI_DOABLE_STARTER: resolve('../../starter'),
@@ -240,7 +241,7 @@ for (const href of ['/#missing', '/?missing=yes']) {
     const { repo } = await fixture(t)
     await stagingFixture(t, `<html><a href="${href}">Broken</a></html>`)
     await assert.rejects(
-      links(repo, 'sha256:' + 'a'.repeat(64), 'b'.repeat(40)),
+      links(repo, 'sha256:' + 'a'.repeat(64), 'b'.repeat(40), 'studio'),
       /fragment|Unhealthy/,
     )
   })
@@ -254,4 +255,26 @@ it('publishes an unchanged draft with valid escaped fragments', async (t) => {
   const result = await confirm(ready.candidate)
   assert.equal(result.state, 'live', result.message)
   assert.equal(git('rev-parse', 'HEAD'), ready.candidate)
+})
+
+for (const path of ['/#missing', '/?missing=yes']) {
+  it(`blocks confirmation for absolute staging link ${path}`, async (t) => {
+    const { check, confirm, git, shared } = await fixture(t)
+    await stagingFixture(t, `<html><a href="https://s-studio.drafts.test${path}">Broken</a></html>`)
+    const result = await check()
+    assert.equal(result.state, 'blocked')
+    assert.match(result.message, /internal links/)
+    assert.match((await confirm(result.candidate)).message, /expired/i)
+    assert.equal(git('rev-parse', 'HEAD'), shared)
+  })
+}
+
+it('excludes external links from staging checks', async (t) => {
+  const { check } = await fixture(t)
+  await stagingFixture(
+    t,
+    '<html><a href="https://s-other.drafts.test/?missing=yes#missing">Other site</a></html>',
+  )
+  const result = await check()
+  assert.equal(result.state, 'ready', result.message)
 })

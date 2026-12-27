@@ -167,14 +167,20 @@ function destinations(html: string) {
   }).end(html)
   return { anchors, hrefs }
 }
-export async function links(repo: string, artifact: string, revision: string) {
+export function stagingHost(draftOrigin: string, id: string) {
+  const host = new URL(draftOrigin)
+  host.hostname = 's-' + id + '.' + host.hostname
+  return host
+}
+export async function links(repo: string, artifact: string, revision: string, id: string) {
+  const { origin } = stagingHost(process.env.PI_DOABLE_DRAFT_ORIGIN!, id)
   const { live, html } = await launch(repo, artifact, revision)
   try {
     const pages = new Map([['/', destinations(html)]])
     for (const [path, { hrefs }] of pages) {
       for (const href of hrefs) {
-        const link = new URL(href, new URL(path, 'http://site'))
-        if (link.origin !== 'http://site') continue
+        const link = new URL(href, origin + path)
+        if (link.origin !== origin) continue
         const key = link.pathname + link.search
         let page = pages.get(key)
         if (!page) {

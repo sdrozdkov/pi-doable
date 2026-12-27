@@ -11,7 +11,10 @@ Playwright viewport captures from the real Pi Roam plugin on a disposable test h
 
 Use the [catalog replay prerequisites](../2/README.md) (Pi Roam 1.12.0, compatible Node, plugin dependencies including TypeScript and type packages), recent Git, OpenSSL, local Docker with BuildKit and Compose v2, and Chromium. Allow room for concurrent Compose networks and builds. All published ports are dynamically allocated loopback ports.
 
+Install dependencies **inside the trusted plugin copy** before launching Pi. In particular, `htmlparser2` must resolve from `plugins/pi-doable/node_modules`, not an ancestor directory. Native Node tests can pass with an ancestor installation that Pi rejects at startup. If using the trusted runtime alternative from the catalog prerequisites, also install `htmlparser2@6.1.0` and its dependencies plugin-locally.
+
 ```sh
+(cd plugins/pi-doable && npm install --ignore-scripts && npm ls --depth=0 htmlparser2)
 export PI_ROAM_ROOT="$(cd plugins/pi-doable/node_modules/@earendil-works/pi-roam && pwd -P)"
 export CHROME_BIN=/absolute/path/to/chrome-headless-shell
 (cd plugins/pi-doable && npm run check && PUBLISH_SMOKE=1 node --import @earendil-works/pi-roam/v1/testing/register --test test/publish.test.ts)

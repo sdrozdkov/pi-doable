@@ -182,7 +182,7 @@ export async function release(scope: Scope, candidate?: string) {
       result.message = 'Type check failed. Fix TypeScript errors.'
     })
     result.message = 'Check internal links, SSR and Docker. A page did not load.'
-    await links(repo, result.artifact, revision)
+    await links(repo, result.artifact, revision, id)
     result.checks.push('Links')
     result.message = 'Access or revision changed. Run checks again.'
     await authorize()
