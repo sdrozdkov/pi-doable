@@ -1,0 +1,252 @@
+import { randomBytes } from 'node:crypto'
+import { createServer, request, type IncomingMessage } from 'node:http'
+
+type Grant = { expires: number; canRead: () => boolean | Promise<boolean> }
+type Config = { origin: string; piOrigin: string; port: number; upstream: string; relayKey: string }
+const cookie = '__Host-pi-doable'
+const sessionSeconds = 15 * 60
+const token = () => randomBytes(32).toString('hex')
+
+// One trusted, loopback-only listener per configured preview. The HTTPS ingress
+// forwards only the dedicated preview hostname, never Pi's own origin.
+export function startPreview({ origin, piOrigin, port, upstream, relayKey }: Config) {
+  const target = new URL(upstream)
+  if (
+    !/^[a-f0-9]{64}$/.test(relayKey) ||
+    ![origin, piOrigin].every((url) => new URL(url).origin === url && url.startsWith('https://')) ||
+    new URL(origin).hostname === new URL(piOrigin).hostname ||
+    target.origin !== upstream ||
+    target.protocol !== 'http:' ||
+    target.hostname !== '127.0.0.1'
+  ) {
+    throw new Error('Expected distinct HTTPS hosts and a loopback HTTP upstream')
+  }
+  const authorization = `Bearer ${relayKey}`
+  const launches = new Map<string, Grant>()
+  const sessions = new Map<string, Grant>()
+  let closed = false
+  async function permitted(grant?: Grant) {
+    if (!grant || closed || grant.expires <= Date.now()) return false
+    let timeout: NodeJS.Timeout | undefined
+    try {
+      const deadline = new Promise<false>((resolve) => {
+        timeout = setTimeout(() => resolve(false), 3000)
+      })
+      return (
+        (await Promise.race([grant.canRead(), deadline])) === true &&
+        !closed &&
+        grant.expires > Date.now()
+      )
+    } catch {
+      return false
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+  function monitor(
+    grant: Grant | undefined,
+    stream: import('node:stream').Stream & { destroy(): void },
+  ) {
+    let pending = false
+    const timer = setInterval(async () => {
+      if (pending) return
+      pending = true
+      if (!(await permitted(grant))) stream.destroy()
+      pending = false
+    }, 1000)
+    stream.once('close', () => clearInterval(timer))
+  }
+  function session(req: IncomingMessage) {
+    const key = req.headers.cookie
+      ?.split(/; */)
+      .find((s) => s.startsWith(cookie + '='))
+      ?.slice(cookie.length + 1)
+    return sessions.get(key ?? '')
+  }
+  async function exchange(req: IncomingMessage) {
+    if (
+      req.method !== 'POST' ||
+      req.headers.origin !== origin ||
+      !req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')
+    )
+      return
+    let body = ''
+    for await (const chunk of req) {
+      body += chunk
+      if (body.length > 256) return
+    }
+    const code = new URLSearchParams(body).get('code') ?? ''
+    const grant = launches.get(code)
+    launches.delete(code)
+    if (!grant || !(await permitted(grant))) return
+    const id = token()
+    sessions.set(id, { canRead: grant.canRead, expires: Date.now() + sessionSeconds * 1000 })
+    return id
+  }
+  const server = createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow')
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; worker-src 'none'")
+    const deny = () => res.writeHead(403).end()
+    // Pi only allows same-origin form actions. A top-level link carries a
+    // short-lived grant in the fragment, never in an HTTP request target.
+    if (req.url === '/_preview/launch' && req.method === 'GET') {
+      const nonce = token()
+      res.setHeader('Content-Type', 'text/html; charset=utf-8')
+      res.setHeader('Referrer-Policy', 'same-origin')
+      res.setHeader(
+        'Content-Security-Policy',
+        `default-src 'none'; script-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+      )
+      return res.end(`<!doctype html><title>Open preview</title>
+        <form method="post" action="/_preview/open"><input type="hidden" name="code"></form>
+        <script nonce="${nonce}">
+          const code = location.hash.slice(1)
+          history.replaceState(null, '', location.pathname)
+          if (/^[a-f0-9]{64}$/.test(code)) {
+            document.forms[0].elements.code.value = code
+            document.forms[0].submit()
+          } else document.body.textContent = 'Prepare a new preview in Pi Roam.'
+        </script>`)
+    }
+    if (req.url === '/_preview/open') {
+      const id = await exchange(req).catch(() => undefined)
+      if (!id) return deny()
+      return res
+        .writeHead(303, {
+          Location: '/',
+          'Set-Cookie': `${cookie}=${id}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${sessionSeconds}`,
+        })
+        .end()
+    }
+    const grant = session(req)
+    if (
+      !req.url?.startsWith('/') ||
+      !['GET', 'HEAD'].includes(req.method ?? '') ||
+      req.headers['service-worker'] ||
+      (req.headers.origin && req.headers.origin !== origin) ||
+      !(await permitted(grant))
+    )
+      return deny()
+    if (res.destroyed) return
+    monitor(grant, res)
+    // Forward only starter assets and rendering requests. Never pass Pi or
+    // gateway credentials, upstream cookies, redirects or CORS policy through.
+    const proxy = request(
+      target,
+      {
+        method: req.method,
+        path: req.url,
+        headers: { authorization, accept: req.headers.accept ?? '*/*' },
+      },
+      (reply) => {
+        if (reply.headers['content-type'])
+          res.setHeader('Content-Type', reply.headers['content-type'])
+        res.writeHead(reply.statusCode ?? 502)
+        reply.on('error', () => res.destroy()).pipe(res)
+      },
+    )
+    res.on('close', () => proxy.destroy())
+    proxy
+      .on('error', () => {
+        if (!res.headersSent) res.writeHead(502).end()
+      })
+      .end()
+  })
+  // The browser authenticates the upgrade with the same host-only cookie.
+  // Do not forward that cookie, raw handshake headers or upstream extensions.
+  const sockets = new Set<import('node:stream').Duplex>()
+  server.on('upgrade', async (req, client, head) => {
+    client.on('error', () => client.destroy())
+    const grant = session(req)
+    const key = req.headers['sec-websocket-key']
+    if (
+      req.method !== 'GET' ||
+      !req.url?.startsWith('/') ||
+      req.headers.origin !== origin ||
+      req.headers['sec-websocket-protocol'] !== 'vite-hmr' ||
+      !key ||
+      !(await permitted(grant))
+    ) {
+      client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      return
+    }
+    if (client.destroyed) return
+    monitor(grant, client)
+    sockets.add(client)
+    const bridge = request(target, {
+      path: req.url,
+      headers: {
+        authorization,
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        Origin: target.origin,
+        'Sec-WebSocket-Protocol': 'vite-hmr',
+        'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': key,
+      },
+    })
+    client.once('close', () => {
+      sockets.delete(client)
+      bridge.destroy()
+    })
+    bridge.on('error', () => client.destroy())
+    bridge.on('response', (reply) => {
+      reply.destroy()
+      client.destroy()
+    })
+    bridge.setTimeout(5000, () => bridge.destroy())
+    bridge.on('upgrade', (reply, remote, initial) => {
+      remote.on('error', () => client.destroy())
+      remote.on('close', () => client.destroy())
+      const accept = reply.headers['sec-websocket-accept']
+      if (
+        client.destroyed ||
+        !accept ||
+        reply.statusCode !== 101 ||
+        reply.headers['sec-websocket-protocol'] !== 'vite-hmr'
+      ) {
+        remote.destroy()
+        client.destroy()
+        return
+      }
+      client.write(
+        'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n' +
+          `Sec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: vite-hmr\r\n\r\n`,
+      )
+      if (initial.length) client.write(initial)
+      if (head.length) remote.write(head)
+      remote.pipe(client).pipe(remote)
+      client.once('close', () => remote.destroy())
+    })
+    bridge.end()
+  })
+  const ready = new Promise<number>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(port, '127.0.0.1', () => {
+      const addr = server.address()
+      if (addr && typeof addr !== 'string') resolve(addr.port)
+    })
+  })
+  return {
+    ready,
+    issue(canRead: Grant['canRead']) {
+      if (closed || !server.listening) throw Error('Preview not listening')
+      for (const grants of [launches, sessions]) {
+        for (const [id, grant] of grants) if (grant.expires <= Date.now()) grants.delete(id)
+      }
+      const code = token()
+      launches.set(code, { canRead, expires: Date.now() + 30_000 })
+      return code
+    },
+    close() {
+      closed = true
+      sessions.clear()
+      launches.clear()
+      for (const socket of sockets) socket.destroy()
+      server.close()
+      server.closeAllConnections()
+    },
+  }
+}
