@@ -161,3 +161,22 @@ it('distinguishes runner startup failure from an unhealthy page', async (t) => {
   assert.equal(failed.state, 'blocked')
   assert.match(failed.message, /could not start/)
 })
+
+for (const version of ['prior', 'current']) {
+  it(`a Participant can publish the ${version} starter Vite config but not a modified copy`, async (t) => {
+    const { check, confirm, src } = await fixture(t)
+    await stagingFixture(t)
+    const config = join(src, '../vite.config.ts')
+    const trusted = readFileSync(
+      version === 'prior' ? new URL('./vite-40315e7.txt', import.meta.url) : config,
+    )
+    writeFileSync(config, Buffer.concat([trusted, Buffer.from(' ')]))
+    assert.equal((await check()).state, 'blocked')
+
+    writeFileSync(config, trusted)
+    const ready = await check()
+    assert.equal(ready.state, 'ready', ready.message)
+    const live = await confirm(ready.candidate)
+    assert.equal(live.state, 'live', live.message)
+  })
+}

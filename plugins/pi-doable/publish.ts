@@ -1,6 +1,6 @@
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { coordinated, published, record, recover, type Journal } from './releases.ts'
 import { build, links, deploy, current, type Target } from './staging.ts'
 import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -40,6 +40,9 @@ async function snapshot({ repo, workspace, person, id }: Scope, root: string) {
 }
 const secret =
   /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[A-Z0-9]{16}|gh[pousr]_[\w]{20,}|sk-[\w-]{20,}|(?:api[_-]?key|secret|password|access[_-]?token)["']?\s*[:=]\s*["']?[^\s'",;]{8,})/i
+// Sites scaffolded before b958490 retain starter/vite.config.ts from 40315e7.
+const priorViteSha256 = '27ed66b58da642359b8a7f3500002ec3b04a131cf643dc455a859f4c1dab2aa7'
+
 async function materialize(repo: string, id: string, rev: string, root: string) {
   const tree = await git(repo, ['rev-parse', `${rev}:sites/${id}`])
   const files = await git(repo, ['ls-tree', '-r', '-z', tree])
@@ -60,14 +63,15 @@ async function materialize(repo: string, id: string, rev: string, root: string) 
     if (secret.test(data)) throw Error('Secret')
     if (['.gitignore', 'landing.json', 'brief.json'].includes(path)) continue
     if (required.delete(path)) {
-      const original = await readFile(join(starter, path), 'utf8')
-      if (
+      const original = await readFile(join(starter, path))
+      const trusted =
         path === 'package.json'
-          ? JSON.stringify(JSON.parse(data)) !==
-            JSON.stringify({ ...JSON.parse(original), name: `landing-${id}` })
-          : data !== original
-      )
-        throw Error('Unsupported dependencies')
+          ? JSON.stringify(JSON.parse(data)) ===
+            JSON.stringify({ ...JSON.parse(original.toString('utf8')), name: `landing-${id}` })
+          : stdout.equals(original) ||
+            (path === 'vite.config.ts' &&
+              createHash('sha256').update(stdout).digest('hex') === priorViteSha256)
+      if (!trusted) throw Error('Unsupported dependencies')
     } else if (!path.startsWith('src/') || path.split('/').some((p) => p.startsWith('.')))
       throw Error('Unsupported file')
     const dest = join(root, 'app', path)
