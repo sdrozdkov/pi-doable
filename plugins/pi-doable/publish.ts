@@ -12,7 +12,7 @@ import { checkBindings } from './release-bindings.ts'
 import { git } from './catalog.ts'
 import { draftLocation, withDraftLock } from './drafts.ts'
 
-type Scope = {
+export type Scope = {
   repo: string
   workspace: WorkspaceId
   person: PersonId
@@ -140,6 +140,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
           const rows = await recover(journal, scope)
           const receipt = rows.find(
             (row) =>
+              !row.result.action &&
               row.actor === actor &&
               row.result.candidate === candidate &&
               (request === undefined || request === row.result.request),
@@ -185,6 +186,9 @@ export async function release(scope: Scope, candidate?: string, request?: string
             return true
           })
           if (merged) {
+            // A stale or refused confirmation must never become a retryable artifact.
+            result.merged = true
+            await save({ ...result, state: 'promoting', message: 'Merged. Promotion in progress.' })
             const { artifact, request } = job.result
             const outcome = await deploy(
               { repo, id, target, artifact, revision: candidate, request },

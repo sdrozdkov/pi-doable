@@ -1,5 +1,6 @@
+import { redeploy } from './rollback.ts'
 import { current, stagingHost, healthy } from './staging.ts'
-import { ReleaseLog, coordinated, recover } from './releases.ts'
+import { ReleaseLog, history } from './releases.ts'
 import { release } from './publish.ts'
 import { randomBytes } from 'node:crypto'
 import { FeedbackLog, reviewRevision, reviewFailed } from './reviews.ts'
@@ -382,9 +383,7 @@ export default defineFacet((host) => {
           if (caller.kind !== 'person' || (target !== 'production' && target !== 'staging'))
             throw denied()
           const repo = await access('launchSite')
-          return coordinated({ repo, id, target }, () =>
-            recover({ log: receipts, ctx }, { repo, id, target }),
-          )
+          return history({ log: receipts, ctx }, { repo, id, target })
         },
         productionEnabled: async () => {
           if (caller.kind !== 'person') throw denied()
@@ -407,6 +406,8 @@ export default defineFacet((host) => {
         },
         checkRelease: ({ id, target }, ctx) => publish({ id, target }, ctx),
         publish,
+        redeploy: async ({ id, target, source, request }, ctx) =>
+          redeploy(await publisher(id, target, ctx), source, request),
         resolveComment: async ({ id, revision, key }, ctx) => {
           if (caller.kind !== 'person') throw denied()
           await reviewRevision(await access('resolveFeedback'), id)
