@@ -16,12 +16,14 @@ async function run({
   targetPath,
   sessionOf,
 }) {
+  const bindings = process.env.PUBLISH_FLOW === 'bindings'
+  const evidence = bindings ? '../evidence/8' : '../evidence/7'
   const refs = () =>
     execFileSync('git', ['show-ref'], { cwd: process.env.PI_DOABLE_REPO, encoding: 'utf8' })
   const shot = async (tab, name) => {
     if (!process.env.EVIDENCE) return
-    mkdirSync('../evidence/7', { recursive: true })
-    await tab.screenshot({ path: `../evidence/7/${name}.png` })
+    mkdirSync(evidence, { recursive: true })
+    await tab.screenshot({ path: `${evidence}/${name}.png` })
   }
   for (const p of [a, b, v]) {
     p.page.setDefaultTimeout(12000)
@@ -38,6 +40,16 @@ async function run({
       })
   }
   const button = (p, name) => p.page.getByRole('button', { name, exact: true })
+  if (bindings)
+    process.env.PI_DOABLE_RELEASE_BINDINGS = JSON.stringify([
+      {
+        site: 'open-studio',
+        target: 'staging',
+        connection: 'mock-analytics',
+        operation: 'track',
+        version: 1,
+      },
+    ])
   await a.page.goto(a.path)
   await button(a, 'New site').click()
   await a.page.getByLabel('Site name').fill('Open Studio')
@@ -63,11 +75,18 @@ async function run({
   await heading.fill('Saturday print club', { timeout: 90000 })
   await button(a, 'Save draft').click({ timeout: 90000 })
   await a.page.getByText('Draft saved.').waitFor()
+  if (bindings) {
+    await a.page.getByText('Preview integrations', { exact: true }).click()
+    await a.page.getByText(/Preview access does not approve a release/).waitFor()
+    await button(a, 'Bind Client analytics').click()
+    await button(a, 'Remove Client analytics').waitFor()
+  }
   await a.page.getByRole('combobox', { name: 'Target' }).selectOption('staging')
   await button(a, 'Check release').click({ timeout: 30000 })
   const confirm = button(a, 'Confirm publish')
 
   await confirm.waitFor({ timeout: 100000 })
+  if (bindings) await a.page.getByText(/✓ Bindings · mock-analytics/).waitFor()
   assert.equal(refs(), base)
   await confirm.scrollIntoViewIfNeeded()
   await shot(a.page, 'confirm-phone')
@@ -89,6 +108,27 @@ async function run({
   await tab.waitForLoadState('networkidle')
   assert.match(tab.url(), /https:\/\/s-/)
   assert.equal((await b.page.goto(tab.url())).status(), 403)
+  if (bindings) {
+    const published = refs()
+    await heading.fill('Not ready for staging')
+    await button(a, 'Save draft').click()
+    await a.page.getByText('Draft saved.').waitFor()
+    await button(a, 'Bind Mock CRM').click()
+    await button(a, 'Remove Mock CRM').waitFor()
+    await a.page.getByRole('combobox', { name: 'Target' }).selectOption('staging')
+    await button(a, 'Check release').click({ timeout: 30000 })
+    const error = a.page.getByText(/mock-crm is not approved for staging/)
+    await error.waitFor()
+    await error.scrollIntoViewIfNeeded()
+    assert.equal(await confirm.count(), 0)
+    assert.equal(refs(), published)
+    await shot(a.page, 'blocked-phone')
+    await tab.reload({ waitUntil: 'networkidle' })
+    await tab.getByRole('heading', { name: 'Saturday print club' }).waitFor()
+    await shot(tab, 'still-live-desktop')
+    console.log('PASS: approval, denied CRM, unchanged refs and live staging')
+    return
+  }
   await shot(tab, 'live-desktop')
   await tab.getByRole('link', { name: /Find out more/ }).click()
   await tab.waitForURL(/\/details$/)

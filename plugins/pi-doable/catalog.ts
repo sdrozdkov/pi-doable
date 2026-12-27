@@ -19,6 +19,9 @@ type Manifest = {
   domains: string[]
   targets: string[]
 }
+export function isReference(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 80 && /^[a-z0-9][a-z0-9.-]*$/.test(value)
+}
 export function validate(m: Manifest, id: string) {
   const label = (v: unknown) =>
     typeof v === 'string' && v.length <= 80 && v.trim() && !/[\x00-\x1f]/.test(v)
@@ -33,7 +36,7 @@ export function validate(m: Manifest, id: string) {
     m.language !== 'en' ||
     !label(m.designSystem) ||
     ![m.bindings, m.targets, m.domains].every(
-      (a) => Array.isArray(a) && a.every((v) => label(v) && /^[a-z0-9][a-z0-9.-]*$/.test(v)),
+      (a) => Array.isArray(a) && a.every(isReference),
     )
   )
     throw Error('Invalid manifest')

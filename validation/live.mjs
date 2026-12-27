@@ -344,7 +344,7 @@ try {
   if (drafts) {
     stage = 'session drafts'
     await (
-      await import(process.env.PUBLISH_FLOW === '1' ? './publish.mjs' : integrations ? './integrations.mjs' : './drafts.mjs')
+      await import(['1', 'bindings'].includes(process.env.PUBLISH_FLOW) ? './publish.mjs' : integrations ? './integrations.mjs' : './drafts.mjs')
     ).draftFlow({
       fixtureRoot: dir,
       previews,

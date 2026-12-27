@@ -44,7 +44,10 @@ export function Integrations({ held, id }: Props) {
       }}
     >
       <summary>Preview integrations</summary>
-      <p>Only this draft. Reload the preview after changes. Remove bindings before release.</p>
+      <p>
+        Reload the preview after binding. Preview access does not approve a release. Check release
+        to verify each reference for your target.
+      </p>
       {list &&
         [...new Set([...list.available, ...list.inactive])].map((connection) => {
           const bound = list.bound.includes(connection)
