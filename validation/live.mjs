@@ -79,7 +79,7 @@ try {
   const temp = tcp(),
     port = await listen(temp)
   temp.close()
-  const origin = `https://127.0.0.1:${await ingress(() => port)}`
+  const origin = `https://${catalog ? 'shared.test' : '127.0.0.1'}:${await ingress(() => port)}`
   const host = `pi.test:${await ingress(() => piPort)}`,
     pi = `https://${host}`
   stage = 'testServer'
@@ -193,7 +193,7 @@ try {
     executablePath: process.env.CHROME_BIN,
     args: [
       '--no-proxy-server',
-      '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP *.drafts.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP *.shared.test 127.0.0.1, MAP *.drafts.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     ],
   })
   const previews = []
@@ -273,7 +273,11 @@ try {
             assert.equal(ref.create, undefined)
             if (role === 'participant')
               await ref.suggest(
-                { name: 'Field Notes', goal: 'A monthly journal of quiet places and wild trails.' },
+                {
+                  id: 'open-studio-summer',
+                  name: 'Field Notes',
+                  goal: 'A monthly journal of quiet places and wild trails.',
+                },
                 c,
               )
             else assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
@@ -287,14 +291,14 @@ try {
         thing,
         workspace: fresh,
       })
-      await (
+      const preview = await (
         await (design ? import('./design.mjs') : import('./catalog.mjs'))
       ).catalogFlow({ page, context, width, pi, path: url, origin, role })
       await store.unsetRole(
         { workspace, party: { kind: 'person', person: member.person }, caller: by },
         ctx,
       )
-      assert.equal((await context.request.get(origin)).status(), 403)
+      assert.equal((await preview.reload()).status(), 403)
       continue
     }
     await page.goto(pi + path)

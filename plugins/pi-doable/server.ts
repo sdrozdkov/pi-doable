@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { draftLocation, editDraft } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
@@ -31,6 +32,7 @@ import {
 } from './contract.ts'
 import { startPreview } from './gateway.ts'
 import { sites } from './plugin.ts'
+import { projectRole } from './project-role.ts'
 
 // Server-only singleton: the listener and its permission reader must outlive a page hold.
 const Gateway = sites.local('gateway', {
@@ -84,7 +86,15 @@ export default defineFacet((host) => {
             draftOrigin && process.env.PI_DOABLE_REPO
               ? await draftPreviews(process.env.PI_DOABLE_REPO)
               : undefined
-          const config = { draftOrigin, origin, piOrigin, upstream, port, relayKey }
+          const config = {
+            sharedHosts: !!process.env.PI_DOABLE_REPO,
+            draftOrigin,
+            origin,
+            piOrigin,
+            upstream,
+            port,
+            relayKey,
+          }
           const service = startPreview(config)
           await service.ready
           return { drafts, draftOrigin, service, project, origin, shared: sharedPreviews() }
@@ -151,11 +161,14 @@ export default defineFacet((host) => {
               code: service.issue(() => alive() && canRead(), { ...route, touch }, host.origin),
             }
           }
-          const route =
-            site === undefined
-              ? undefined
-              : await runtime.shared.resolve(process.env.PI_DOABLE_REPO!, site)
-          return { origin, code: service.issue(canRead, route) }
+          if (site === undefined) return { origin, code: service.issue(canRead) }
+          // Root-relative links, assets and HMR must all retain this launch's cookie.
+          const host = new URL(origin)
+          const parent = host.hostname
+          host.hostname = `s-${randomBytes(16).toString('hex')}.${parent}`
+          if (host.hostname === parent) throw denied()
+          const route = await runtime.shared.resolve(process.env.PI_DOABLE_REPO!, site)
+          return { origin: host.origin, code: service.issue(canRead, route, host.origin) }
         } catch {
           throw denied()
         }
@@ -221,7 +234,9 @@ export default defineFacet((host) => {
         if (
           placed?.depth !== 0 ||
           !placed.ticks.includes(tick) ||
-          !member?.ticks.includes('present')
+          !member?.ticks.includes('present') ||
+          (tick === 'createSite' && !projectRole(member, 'participant')) ||
+          (tick === 'manageDesigns' && !projectRole(member, 'editor'))
         )
           throw denied()
         return process.env.PI_DOABLE_REPO
