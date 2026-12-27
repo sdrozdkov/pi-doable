@@ -144,10 +144,10 @@ export default defineFacet((host) => {
             host.hostname = 'd-' + key.slice(0, 40) + '.' + host.hostname
             if (host.hostname === new URL(origin).hostname) throw denied()
             await editDraft(repo, workspace, person, site)
-            const { route, touch, alive, linkUntil } = await runtime.drafts.resolve(key, src)
+            const { route, touch, alive, linkWindowMs } = await runtime.drafts.resolve(key, src)
             return {
               origin: host.origin,
-              linkUntil,
+              linkWindowMs,
               code: service.issue(() => alive() && canRead(), { ...route, touch }, host.origin),
             }
           }

@@ -29,7 +29,7 @@ export const messages = sites.messages({
   },
 })
 export const PreviewView = sites.view('preview')
-export const Ticket = obj({ origin: str(), code: str(), linkUntil: opt(num()) })
+export const Ticket = obj({ origin: str(), code: str(), linkWindowMs: opt(num()) })
 export const Preview = sites.thing('preview', {
   version: 1,
   make: { atLeast: admin, for: 'people' },

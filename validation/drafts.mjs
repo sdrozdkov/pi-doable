@@ -88,7 +88,13 @@ export async function draftFlow({
     await tab.waitForLoadState('networkidle')
     p.tab = tab
   }
+  // Skew only this editor's wall clock; timers and the preview tab run normally.
+  const skewEditor = (offset) => a.page.evaluate((ms) => {
+    Date.now = () => new Date().getTime() + ms
+  }, offset)
+  await skewEditor(20_000)
   await Promise.all([launch(a, 'Open Studio'), launch(b, 'Open Studio')])
+  await skewEditor(-10_000)
   assert.notEqual(a.tab.url(), b.tab.url())
   assert.equal((await v.page.goto(a.tab.url())).status(), 403)
   const initial = projects()

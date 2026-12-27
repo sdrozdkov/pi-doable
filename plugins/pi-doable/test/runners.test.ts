@@ -53,10 +53,17 @@ it('retries failed idle teardown on resume without reviving the old route', asyn
   assert.equal(original.alive(), false)
 })
 
-it('bounds the launch link by the configured idle deadline', async (t) => {
+it('returns a relative launch window including startup but not request transit', async (t) => {
   const { docker, launch } = await fixture(t)
   docker(false)
-  const { linkUntil } = await launch()
-  const remaining = linkUntil - Date.now()
-  assert.ok(remaining > 0 && remaining < 1000)
+  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
+  t.mock.method(globalThis, 'fetch', async () => {
+    elapsed += 20_000 // cold start longer than the idle policy
+    return new Response(null)
+  })
+  const cold = await launch()
+  assert.equal(cold.linkWindowMs, 20_900)
+  const warm = await launch()
+  assert.equal(warm.linkWindowMs, 900)
 })

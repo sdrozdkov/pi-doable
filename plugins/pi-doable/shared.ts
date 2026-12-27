@@ -145,6 +145,7 @@ function pool(limit: number, idle: number) {
   }
   return {
     async resolve(key: string, input: Source) {
+      const started = performance.now()
       if (closed) throw Error('Closed')
       let entry = active.get(key)
       while (entry?.retired) {
@@ -169,10 +170,12 @@ function pool(limit: number, idle: number) {
         schedule(key, current, idle)
       }
       if (!alive()) throw Error('Closed')
+      // The browser counts from request start. Credit time spent starting Compose
+      // before idle begins, but leave transit and rendering inside the budget.
+      const startupMs = performance.now() - started
       touch()
-      // Leave time for the browser to exchange the 30s code before idle teardown.
-      const linkUntil = Date.now() + Math.min(25_000, idle * 0.9)
-      return { route, alive, touch, linkUntil }
+      const linkWindowMs = startupMs + Math.min(25_000, idle * 0.9)
+      return { route, alive, touch, linkWindowMs }
     },
     async close() {
       closed = true
