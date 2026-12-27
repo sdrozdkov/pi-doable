@@ -26,6 +26,8 @@ export async function reviewFlow({
   const author = participant.page,
     page = viewer.page
   const button = (page, name) => page.getByRole('button', { name, exact: true })
+  const waitForVisibleRevision = (sha) =>
+    page.getByText(sha.slice(0, 12), { exact: true }).filter({ visible: true }).waitFor()
   const message = 'Could we add the workshop start time under the headline?'
   await author.goto(pi + path)
   await button(author, 'New site').click()
@@ -59,7 +61,7 @@ export async function reviewFlow({
   await preview.getByRole('heading', { name: 'Open Studio' }).waitFor()
   await preview.waitForLoadState('networkidle')
   await shot(preview, 'shared-preview')
-  await page.getByText(revision.slice(0, 12), { exact: true }).filter({ visible: true }).waitFor()
+  await waitForVisibleRevision(revision)
   await page.getByLabel('Comment').fill(message)
   await button(page, 'Post comment').click()
   await page.getByText('This revision', { exact: true }).waitFor()
@@ -109,7 +111,7 @@ export async function reviewFlow({
   await page.getByText(/The shared revision changed/).waitFor()
   assert(await button(page, 'Post comment').isDisabled())
   await button(page, 'Use current revision').click()
-  await page.getByText(head().slice(0, 12), { exact: true }).filter({ visible: true }).waitFor()
+  await waitForVisibleRevision(head())
   assert.equal(await page.getByLabel('Comment').inputValue(), 'A note about the old preview')
   // A one-use preview link disappears, then search unmounts the reviewed card.
   const reviewed = head()
@@ -129,7 +131,7 @@ export async function reviewFlow({
   await button(page, 'Review comments').click()
   await page.getByLabel('Comment').fill('Feedback on the open preview')
   assert(await button(page, 'Post comment').isDisabled(), 'would post against newer HEAD')
-  await page.getByText(reviewed.slice(0, 12), { exact: true }).filter({ visible: true }).waitFor()
+  await waitForVisibleRevision(reviewed)
   // Keep a callable Pi reference across a role change: a fresh Viewer reference
   // omits submit, so invoking that would only test JavaScript's TypeError.
   const party = { kind: 'person', person: participant.person }

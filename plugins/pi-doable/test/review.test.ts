@@ -61,6 +61,10 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
     bob = await k.person('Bob')
   await k.role(project, project, { kind: 'person', person: alice.person }, 'participant')
   const thing = await k.thingIn(project)
+  for (const role of ['author', 'committer']) {
+    git('config', `${role}.name`, 'Local override')
+    git('config', `${role}.email`, 'local@example.invalid')
+  }
   const { id } = await k.holding(alice, a, thing, (ref, c) =>
     ref.create!({ name: 'Studio', goal: 'Local artists' }, c),
   )
@@ -72,7 +76,9 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
     assert.equal(ref.resolveComment, undefined)
   })
   const revision = git('rev-parse', 'HEAD')
-  assert.equal(git('log', '-1', '--format=%an'), alice.person)
+  const identity = `${alice.person} <member@pi-roam.invalid>`
+  assert.equal(git('log', '-1', '--format=%an <%ae>%n%cn <%ce>'), `${identity}\n${identity}`)
+  for (const role of ['author', 'committer']) git('config', '--remove-section', role)
   const feedback = { id, revision, text: 'Please include an opening time.' }
   const start = Date.now()
   await k.holding(bob, b, thing, async (ref, c) => {
