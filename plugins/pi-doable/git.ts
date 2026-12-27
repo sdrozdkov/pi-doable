@@ -1,3 +1,4 @@
+import type { PersonId } from '@earendil-works/pi-roam/v1'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 export async function git(repo: string, args: string[], env = {}) {
@@ -8,4 +9,9 @@ export async function git(repo: string, args: string[], env = {}) {
       timeout: 15000,
     })
   ).stdout.trim()
+}
+
+export const memberEmail = 'member@pi-roam.invalid'
+export function commitTree(person: PersonId) {
+  return ['-c', `user.name=${person}`, '-c', `user.email=${memberEmail}`, 'commit-tree']
 }

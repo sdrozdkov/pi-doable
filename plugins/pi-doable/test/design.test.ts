@@ -55,6 +55,8 @@ it('only maintainers publish immutable packages with retrievable source', async 
       untrustedGuidance: 'Use an editorial voice. Give headlines room; reserve rust for actions.',
     })
   })
+  const adopter = await k.person('Adopter')
+  await k.role(project, project, { kind: 'person', person: adopter.person }, 'participant')
   const upgrade = { id: 'studio', from: pin, to: v2 }
   await assert.rejects(k.holding(reader, project, thing, (ref, c) => ref.adoptDesign!(upgrade, c)))
   await k.holding(creator, project, thing, async (ref, c) => {
@@ -62,12 +64,16 @@ it('only maintainers publish immutable packages with retrievable source', async 
       (await ref.find!({ query: '' }, c)).map((s) => s.designSystem),
       [pin, pin],
     )
-    await ref.adoptDesign!(upgrade, c)
+    await k.holding(adopter, project, thing, (ref, c) => ref.adoptDesign!(upgrade, c))
     await assert.rejects(ref.adoptDesign!(upgrade, c))
     assert.deepEqual(
       (await ref.find!({ query: '' }, c)).map((s) => s.designSystem),
       [pin, v2],
     )
+  })
+  await k.holding(reader, project, thing, async (ref, c) => {
+    const { history } = await ref.review!({ id: 'studio' }, c)
+    assert.deepEqual(history.map((change) => change.actor), [adopter.person, creator.person])
   })
   await k.holding(agent, project, thing, async (ref, c) => {
     await ref.select!({ name: 'Studio' }, c)

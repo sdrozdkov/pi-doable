@@ -1,10 +1,10 @@
-import { git } from './git.ts'
+import { commitTree, git } from './git.ts'
 export { git } from './git.ts'
 import { theme, validateDesignPin } from './designs.ts'
 import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { Static } from '@earendil-works/pi-roam/v1'
+import type { PersonId, Static } from '@earendil-works/pi-roam/v1'
 import type { Brief } from './contract.ts'
 
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
@@ -65,23 +65,13 @@ async function commitShared(
   tree: string,
   base: string,
   message: string,
+  person: PersonId,
 ) {
-  const sha = await run(
-    '-c',
-    'user.name=Landing sites',
-    '-c',
-    'user.email=sites@example.invalid',
-    'commit-tree',
-    tree,
-    '-p',
-    base,
-    '-m',
-    message,
-  )
+  const sha = await run(...commitTree(person), tree, '-p', base, '-m', message)
   await run('update-ref', 'HEAD', sha, base)
 }
 
-export async function createSite(repo: string, brief: Static<typeof Brief>) {
+export async function createSite(repo: string, brief: Static<typeof Brief>, person: PersonId) {
   const name = brief.name.trim()
   const id =
     brief.id?.trim() ||
@@ -149,7 +139,7 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
     const tree = await run('write-tree')
     if (!(await listSites(repo, tree)).some((site) => site.id === id))
       throw Error('Invalid scaffold')
-    await commitShared(run, tree, base, `Create ${id}`)
+    await commitShared(run, tree, base, `Create ${id}`, person)
     return card
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -161,6 +151,7 @@ export async function createSite(repo: string, brief: Static<typeof Brief>) {
 export async function adoptDesign(
   repo: string,
   { id, from, to }: { id: string; from: string; to: string },
+  person: PersonId,
 ) {
   const base = await git(repo, ['rev-parse', 'HEAD'])
   const current = (await listSites(repo, base)).find((s) => s.id === id)
@@ -190,7 +181,7 @@ export async function adoptDesign(
       const hash = await run('hash-object', '-w', '--no-filters', temp)
       await run('update-index', '--cacheinfo', '100644', hash, `${path}/${file}`)
     }
-    await commitShared(run, await run('write-tree'), base, `Adopt ${to} on ${id}`)
+    await commitShared(run, await run('write-tree'), base, `Adopt ${to} on ${id}`, person)
     return card
   } finally {
     await rm(root, { recursive: true, force: true })
