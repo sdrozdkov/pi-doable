@@ -170,7 +170,9 @@ function pool(limit: number, idle: number) {
       }
       if (!alive()) throw Error('Closed')
       touch()
-      return { route, alive, touch }
+      // Leave time for the browser to exchange the 30s code before idle teardown.
+      const linkUntil = Date.now() + Math.min(25_000, idle * 0.9)
+      return { route, alive, touch, linkUntil }
     },
     async close() {
       closed = true

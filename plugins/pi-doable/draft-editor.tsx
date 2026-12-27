@@ -14,7 +14,8 @@ export function DraftEditor({ held, id }: Props) {
   const [status, setStatus] = useState('')
   useEffect(() => {
     if (!ticket) return
-    const timeout = setTimeout(() => setTicket(undefined), 25000)
+    const remaining = (ticket.linkUntil ?? 0) - Date.now()
+    const timeout = setTimeout(() => setTicket(undefined), Math.max(0, remaining))
     return () => clearTimeout(timeout)
   }, [ticket])
   if (!edit) return null

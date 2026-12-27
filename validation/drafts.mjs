@@ -133,11 +133,13 @@ export async function draftFlow({
   }
   assert.equal(refs(), base)
   console.log('Isolated live edits; shared refs unchanged')
+  await a.page.getByRole('link', { name: 'Open draft in new tab' }).waitFor()
   const closed = b.ws.waitForEvent('close', { timeout: 5000 })
   await store.unsetRole({ workspace, party: { kind: 'person', person: b.person }, caller: by }, ctx)
   await closed
   assert.equal((await b.tab.reload()).status(), 403)
   await a.ws.waitForEvent('close', { timeout: 25000 })
+  await button(a, 'Resume preview').waitFor({ timeout: 2000 })
   for (let i = 0; i < 30 && projects().length; i++) await delay(500)
   for (const project of initial) assert.equal(containers(project), '')
   assert.equal((await a.tab.reload()).status(), 403)

@@ -1,6 +1,7 @@
 import {
   arr,
   opt,
+  num,
   editor,
   participant,
   admin,
@@ -28,7 +29,7 @@ export const messages = sites.messages({
   },
 })
 export const PreviewView = sites.view('preview')
-export const Ticket = obj({ origin: str(), code: str() })
+export const Ticket = obj({ origin: str(), code: str(), linkUntil: opt(num()) })
 export const Preview = sites.thing('preview', {
   version: 1,
   make: { atLeast: admin, for: 'people' },

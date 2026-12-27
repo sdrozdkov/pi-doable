@@ -52,3 +52,11 @@ it('retries failed idle teardown on resume without reviving the old route', asyn
   assert.ok((await launch()).alive())
   assert.equal(original.alive(), false)
 })
+
+it('bounds the launch link by the configured idle deadline', async (t) => {
+  const { docker, launch } = await fixture(t)
+  docker(false)
+  const { linkUntil } = await launch()
+  const remaining = linkUntil - Date.now()
+  assert.ok(remaining > 0 && remaining < 1000)
+})
