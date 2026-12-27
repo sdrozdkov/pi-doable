@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
 import type { Catalog } from './contract.ts'
+import { eventName, hookEvent } from './hook-event.ts'
 import styles from './catalog.module.css'
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
@@ -8,7 +9,7 @@ export function Integrations({ held, id }: Props) {
   const edit = held.can.editDraft
   const admin = held.can.manageHooks
   const action = useAction(held)
-  const [list, setList] = useState<{ bound: string[]; available: string[] }>()
+  const [list, setList] = useState<{ bound: string[]; inactive: string[]; available: string[] }>()
   const [event, setEvent] = useState('signup')
   const [status, setStatus] = useState('')
   async function allow() {
@@ -45,36 +46,55 @@ export function Integrations({ held, id }: Props) {
       <summary>Preview integrations</summary>
       <p>Only this draft. Reload the preview after changes. Remove bindings before release.</p>
       {list &&
-        [...new Set([...list.available, ...list.bound])].map((connection) => {
+        [...new Set([...list.available, ...list.inactive])].map((connection) => {
           const bound = list.bound.includes(connection)
-          const hook = connection.startsWith('hook-')
+          const inactive = list.inactive.includes(connection)
+          const hook = hookEvent(connection)
           const name =
             connection === 'mock-analytics'
               ? 'Client analytics'
               : connection === 'mock-crm'
                 ? 'Mock CRM'
                 : hook
-                  ? 'Webhook · ' + connection.slice(5)
+                  ? 'Webhook · ' + hook
                   : connection
           return (
             <div key={connection} className={styles.row} style={{ flexWrap: 'wrap' }}>
               <span>
                 {name}
-                {!list.available.includes(connection) ? ' · unavailable' : bound ? ' · bound' : ''}
+                {!list.available.includes(connection)
+                  ? ' · unavailable'
+                  : bound
+                    ? ' · bound'
+                    : inactive
+                      ? ' · inactive'
+                      : ''}
               </span>
-              <button
-                disabled={action.pending}
-                type="button"
-                aria-label={(bound ? 'Remove ' : 'Bind ') + name}
-                onClick={() => bind(connection, !bound)}
-              >
-                {bound ? 'Remove' : 'Bind'}
-              </button>
+              {!bound && list.available.includes(connection) && (
+                <button
+                  disabled={action.pending}
+                  type="button"
+                  aria-label={'Bind ' + name}
+                  onClick={() => bind(connection, true)}
+                >
+                  Bind
+                </button>
+              )}
+              {(bound || inactive) && (
+                <button
+                  disabled={action.pending}
+                  type="button"
+                  aria-label={'Remove ' + name}
+                  onClick={() => bind(connection, false)}
+                >
+                  Remove
+                </button>
+              )}
               {admin && hook && list.available.includes(connection) && (
                 <button
                   disabled={action.pending}
                   type="button"
-                  onClick={() => configure(connection.slice(5), false)}
+                  onClick={() => configure(hook, false)}
                 >
                   Revoke for site
                 </button>
@@ -101,7 +121,7 @@ export function Integrations({ held, id }: Props) {
           </label>
           <button
             type="button"
-            disabled={action.pending || !/^[a-z][a-z0-9-]{0,31}$/.test(event)}
+            disabled={action.pending || !eventName.test(event)}
             onClick={() => configure(event, true)}
           >
             Approve for site

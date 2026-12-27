@@ -2,7 +2,8 @@ import { current, stagingHost } from './staging.ts'
 import { release } from './publish.ts'
 import { randomBytes } from 'node:crypto'
 import { FeedbackLog, reviewRevision, reviewFailed } from './reviews.ts'
-import { eventName, connections, configureHook, previewIntegrations } from './integrations.ts'
+import { eventName } from './hook-event.ts'
+import { connections, configureHook, previewIntegrations } from './integrations.ts'
 import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
@@ -170,13 +171,14 @@ export default defineFacet((host) => {
             if (!site || workspace === project || !runtime.draftOrigin || !runtime.drafts)
               throw denied()
             const repo = process.env.PI_DOABLE_REPO!
-            const { key, src } = draftLocation(repo, workspace, person, site)
+            const scope = draftLocation(repo, workspace, person, site)
+            const { key, src } = scope
             const host = new URL(runtime.draftOrigin)
             host.hostname = 'd-' + key.slice(0, 40) + '.' + host.hostname
             if (host.hostname === new URL(origin).hostname) throw denied()
             await editDraft(repo, workspace, person, site)
             const { route, touch, alive, linkWindowMs } = await runtime.drafts.resolve(key, src)
-            const integration = previewIntegrations(repo, workspace, person, site)
+            const integration = previewIntegrations(scope)
             return {
               origin: host.origin,
               linkWindowMs,
@@ -332,10 +334,8 @@ export default defineFacet((host) => {
         if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
         try {
           await editDraft(repo, workspace, caller.person, id)
-          const { dir } = draftLocation(repo, workspace, caller.person, id)
-          return await withDraftLock(dir, () =>
-            connections(repo, workspace, caller.person, id, change),
-          )
+          const scope = draftLocation(repo, workspace, caller.person, id)
+          return await withDraftLock(scope.dir, () => connections(scope, change))
         } catch {
           throw invalid('args', 'Connection unavailable', {
             message: messages.message('integrationError'),

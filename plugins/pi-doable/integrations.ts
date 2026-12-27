@@ -1,18 +1,25 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, writeFile, appendFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import type { PersonId, WorkspaceId } from '@earendil-works/pi-roam/v1'
+import type { PersonId } from '@earendil-works/pi-roam/v1'
 import { validate, listSites } from './catalog.ts'
-import { draftLocation } from './drafts.ts'
+import { eventName, hookConnection } from './hook-event.ts'
+import type { draftLocation } from './drafts.ts'
 
 type Phase = 'client' | 'server' | 'hybrid' | 'build'
-// Only these three operation/phase/schema tuples are activatable in v1.
-type Integration = { version: 1; phase: Phase } & (
+export type Integration = {
+  version: 1
+  operation: string
+  phase: Phase
+  schema: 'visit' | 'contact' | 'empty'
+}
+// Only these three operation/phase/schema tuples are activatable in preview.
+type PreviewIntegration = Integration & (
   | { operation: 'track'; phase: 'client'; schema: 'visit' }
   | { operation: 'submit'; phase: 'server'; schema: 'contact' }
-  | { operation: 'send'; phase: 'server'; schema: 'empty' }
+  | { operation: 'send'; phase: 'server'; schema: 'empty'; event: string }
 )
-type Connection = { version: 1; provider: 'mock' | 'development'; integration: Integration }
+type Connection = { version: 1; provider: 'mock' | 'development'; integration: PreviewIntegration }
 type Binding = {
   version: 1
   site: string
@@ -26,7 +33,6 @@ function testPort() {
   return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : undefined
 }
 const policyPath = (repo: string, id: string) => join(storage(repo), id + '.json')
-export const eventName = /^[a-z][a-z0-9-]{0,31}$/
 async function policy(repo: string, id: string): Promise<string[]> {
   const raw = await readFile(policyPath(repo, id), 'utf8').catch((e) => {
     if (e.code !== 'ENOENT') throw e
@@ -44,6 +50,22 @@ async function audit(repo: string, person: PersonId, details: object) {
     JSON.stringify({ person, time: Date.now(), ...details }) + '\n',
     { mode: 0o600 },
   )
+}
+async function auditedChange(
+  repo: string,
+  person: PersonId,
+  details: object,
+  persist: () => Promise<void>,
+) {
+  const request = { ...details, requestId: randomUUID() }
+  await audit(repo, person, { ...request, status: 'requested' })
+  try {
+    await persist()
+  } catch (error) {
+    await audit(repo, person, { ...request, status: 'failed' })
+    throw error
+  }
+  await audit(repo, person, { ...request, status: 'committed' })
 }
 async function replace(file: string, value: unknown) {
   const temp = file + '.' + randomUUID()
@@ -68,8 +90,9 @@ export async function configureHook(
       if (!testPort() || events.size >= 16) throw Error('Unavailable')
       events.add(event)
     } else events.delete(event)
-    await audit(repo, person, { site: id, event, enabled })
-    await replace(policyPath(repo, id), [...events])
+    await auditedChange(repo, person, { site: id, event, enabled }, () =>
+      replace(policyPath(repo, id), [...events]),
+    )
   } finally {
     updating.delete(id)
   }
@@ -92,10 +115,10 @@ async function approved(repo: string, id: string) {
   })
   if (testPort())
     for (const event of await policy(repo, id))
-      registry.set('hook-' + event, {
+      registry.set(hookConnection(event), {
         version: 1,
         provider: 'development',
-        integration: { version: 1, operation: 'send', phase: 'server', schema: 'empty' },
+        integration: { version: 1, operation: 'send', phase: 'server', schema: 'empty', event },
       })
   return registry
 }
@@ -113,21 +136,49 @@ async function manifest(src: string, id: string) {
   return { file, value, refs: value.bindings as string[] }
 }
 const updating = new Set<string>()
+type DraftScope = ReturnType<typeof draftLocation>
+async function authorized(scope: DraftScope, refs: string[], registry: Map<string, Connection>) {
+  const { repo, key, id } = scope
+  const active = new Map<string, PreviewIntegration>()
+  for (const [name, config] of registry) {
+    if (!refs.includes(name)) continue
+    const data = await readFile(join(storage(repo), key + '-' + name + '.json'), 'utf8').catch(
+      () => 'null',
+    )
+    const binding: Binding | null = JSON.parse(data)
+    if (
+      binding?.version === config.version &&
+      binding.site === id &&
+      binding.draft === key &&
+      binding.target === 'preview' &&
+      binding.connection === name &&
+      binding.operation === config.integration.operation
+    )
+      active.set(name, config.integration)
+  }
+  return active
+}
+
 export async function connections(
-  repo: string,
-  workspace: WorkspaceId,
-  person: PersonId,
-  id: string,
+  scope: DraftScope,
   change?: { connection: string; enabled: boolean },
 ) {
-  const { key, src } = draftLocation(repo, workspace, person, id)
+  const { repo, key, src, person, id } = scope
   if (updating.has(key)) throw Error('Busy')
   updating.add(key)
   try {
     const { file, value, refs } = await manifest(src, id)
     const registry = await approved(repo, id)
     const available = [...registry.keys()]
-    if (!change) return { available, bound: refs }
+    async function listing(selected: string[]) {
+      const active = await authorized(scope, selected, registry)
+      return {
+        available,
+        bound: [...active.keys()],
+        inactive: selected.filter((name) => !active.has(name)),
+      }
+    }
+    if (!change) return await listing(refs)
     const { connection, enabled } = change
     const config = registry.get(connection)
     if (!config && (enabled || !refs.includes(connection))) throw Error('Not approved')
@@ -143,13 +194,14 @@ export async function connections(
       connection,
       operation: config?.integration.operation ?? 'remove',
     }
-    await audit(repo, person, { binding, enabled })
-    const permission = join(storage(repo), key + '-' + connection + '.json')
-    // A crash between writes can leave a reference without permission, never a new live grant.
-    if (enabled) await replace(file, value)
-    await replace(permission, enabled ? binding : null)
-    if (!enabled) await replace(file, value)
-    return { available, bound: value.bindings as string[] }
+    await auditedChange(repo, person, { binding, enabled }, async () => {
+      const permission = join(storage(repo), key + '-' + connection + '.json')
+      // A crash between writes can leave a reference without permission, never a new live grant.
+      if (enabled) await replace(file, value)
+      await replace(permission, enabled ? binding : null)
+      if (!enabled) await replace(file, value)
+    })
+    return await listing([...selected])
   } finally {
     updating.delete(key)
   }
@@ -179,13 +231,8 @@ async function webhook(site: string, event: string) {
 }
 
 // Grant closure, never a client-provided project, target, or file path.
-export function previewIntegrations(
-  repo: string,
-  workspace: WorkspaceId,
-  person: PersonId,
-  id: string,
-) {
-  const { key, src } = draftLocation(repo, workspace, person, id)
+export function previewIntegrations(scope: DraftScope) {
+  const { repo, src, id } = scope
   const contacts = new Set<string>()
   let requests = 0,
     resetAt = 0
@@ -197,23 +244,7 @@ export function previewIntegrations(
     if (++requests > 60) throw Error('Limit')
     const { refs } = await manifest(src, id)
     const registry = await approved(repo, id)
-    const active = new Map<string, Integration>()
-    for (const [name, config] of registry) {
-      if (!refs.includes(name)) continue
-      const data = await readFile(join(storage(repo), key + '-' + name + '.json'), 'utf8').catch(
-        () => 'null',
-      )
-      const binding: Binding | null = JSON.parse(data)
-      if (
-        binding?.version === config.version &&
-        binding.site === id &&
-        binding.draft === key &&
-        binding.target === 'preview' &&
-        binding.connection === name &&
-        binding.operation === config.integration.operation
-      )
-        active.set(name, config.integration)
-    }
+    const active = await authorized(scope, refs, registry)
     if (exact(body, ['version', 'operation']) && body.version === 1 && body.operation === 'list')
       return [...active.keys()]
     if (
@@ -243,7 +274,7 @@ export function previewIntegrations(
     }
     if (spec.phase === 'client') {
       if (!exact(input, ['event']) || input.event !== 'visit') throw Error('Invalid event')
-    } else if (spec.phase === 'server' && exact(input, [])) await webhook(id, connection.slice(5))
+    } else if (spec.phase === 'server' && exact(input, [])) await webhook(id, spec.event)
     else throw Error('Unexpected phase or input')
     return { ok: true }
   }

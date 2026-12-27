@@ -109,7 +109,7 @@ export const Feedback = obj({
   resolved: opt(obj({ by: PersonId, at: str() })),
 })
 export const Review = obj({ revision: str(), comments: arr(Feedback) })
-const ConnectionList = obj({ available: arr(str()), bound: arr(str()) })
+const ConnectionList = obj({ available: arr(str()), bound: arr(str()), inactive: arr(str()) })
 export const Catalog = sites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },

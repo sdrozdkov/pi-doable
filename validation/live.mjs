@@ -346,6 +346,7 @@ try {
     await (
       await import(process.env.PUBLISH_FLOW === '1' ? './publish.mjs' : integrations ? './integrations.mjs' : './drafts.mjs')
     ).draftFlow({
+      fixtureRoot: dir,
       previews,
       listen,
       listeners,

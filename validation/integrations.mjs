@@ -1,11 +1,38 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, readdirSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
+function previewLogs(root) {
+  const containers = execFileSync(
+    'docker',
+    [
+      'ps',
+      '--filter',
+      'label=com.docker.compose.project',
+      '--format',
+      '{{.ID}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project.working_dir"}}',
+    ],
+    { encoding: 'utf8' },
+  )
+    .split('\n')
+    .map((row) => row.split('\t'))
+  const roots = [root, realpathSync(root)]
+  const preview = containers.filter(([, , dir]) => roots.some((r) => dir?.startsWith(r + '/')))
+  for (const service of ['site', 'relay']) assert(preview.some(([, name]) => name === service))
+  return preview
+    .map(([id]) => {
+      const result = spawnSync('docker', ['logs', id], { encoding: 'utf8' })
+      assert.equal(result.status, 0)
+      return result.stdout + '\n' + result.stderr
+    })
+    .join('\n')
+}
+
 export async function draftFlow({
-  previews: [{ page, context, person }],
+  fixtureRoot,
+  previews: [{ page, context, person }, { page: admin, person: editor }],
   server,
   store,
   by,
@@ -171,13 +198,7 @@ export async function draftFlow({
     }),
     [403, ''],
   )
-  const projects = readdirSync(process.env.PI_DOABLE_REPO + '.runners')
-  assert.equal(projects.length, 1)
-  const logs = execFileSync('docker', ['compose', '-p', projects[0], 'logs'], {
-    cwd: process.env.PI_DOABLE_REPO + '.runners/' + projects[0],
-    encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, PI_DOABLE_RELAY_KEY: '0'.repeat(64) },
-  })
+  const logs = previewLogs(fixtureRoot)
   const observed = [...(await Promise.all(responses)), ...messages, logs].join('\n')
   for (const marker of [
     'private-response',
@@ -187,6 +208,36 @@ export async function draftFlow({
     assert(!observed.includes(marker))
   await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
   assert.deepEqual(await post({ version: 1, operation: 'list' }), [403, ''])
+  // Use a separate disposable person so the Participant flow never has Admin powers.
+  await store.setRole(
+    {
+      workspace,
+      party: { kind: 'person', person: editor },
+      role: 'admin',
+      source: by,
+      by,
+      caller: by,
+    },
+    ctx,
+  )
+  await admin.goto(path)
+  await button('Edit session draft', admin).click()
+  await admin.getByText('Preview integrations', { exact: true }).click()
+  await admin.getByText('Admin · Custom test webhook', { exact: true }).click()
+  const slug = admin.getByLabel('Public event slug')
+  const submit = button('Approve for site', admin)
+  await admin.getByRole('link', { name: 'Open draft in new tab' }).waitFor({ timeout: 90000 })
+  await button('Bind Client analytics', admin).waitFor()
+  for (const event of ['', '1test', 'Trial', 'https://invalid.test']) {
+    await slug.fill(event)
+    assert(await submit.isDisabled())
+  }
+  for (const event of ['a', 'a-' + '0'.repeat(30)]) {
+    await slug.fill(event)
+    assert(await submit.isEnabled())
+  }
+  await slug.press('a')
+  assert.equal((await slug.inputValue()).length, 32)
   console.log(
     'PASS: all three integrations, strict scope and input, no redirects, removal and revocation',
   )

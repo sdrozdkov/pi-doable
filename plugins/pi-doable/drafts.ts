@@ -13,7 +13,7 @@ export function draftLocation(repo: string, workspace: WorkspaceId, person: Pers
     JSON.stringify([resolve(repo), process.env.PI_DOABLE_PROJECT, workspace, person, id]),
   )
   const dir = join(resolve(repo) + '.drafts', key)
-  return { key, dir, src: join(dir, 'sites', id, 'src') }
+  return { repo, person, id, key, dir, src: join(dir, 'sites', id, 'src') }
 }
 
 const busy = new Map<string, Promise<unknown>>()
