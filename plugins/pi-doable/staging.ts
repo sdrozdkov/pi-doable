@@ -1,3 +1,4 @@
+import { Parser } from 'htmlparser2'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomBytes } from 'node:crypto'
@@ -153,16 +154,37 @@ async function launch(repo: string, artifact: string, revision: string) {
     throw error
   }
 }
+function destinations(html: string) {
+  const anchors = new Set<string>()
+  const hrefs = new Set<string>()
+  new Parser({
+    onopentag(tag, attrs) {
+      if (attrs.id) anchors.add(attrs.id)
+      if (tag !== 'a') return
+      if (attrs.name) anchors.add(attrs.name)
+      if (attrs.href) hrefs.add(attrs.href)
+    },
+  }).end(html)
+  return { anchors, hrefs }
+}
 export async function links(repo: string, artifact: string, revision: string) {
   const { live, html } = await launch(repo, artifact, revision)
   try {
-    const pages = new Map([['/', html]])
-    for (const [path, markup] of pages) {
-      for (const [, href] of markup.matchAll(/<a\s[^>]*?\bhref=["']([^"']+)["']/gi)) {
+    const pages = new Map([['/', destinations(html)]])
+    for (const [path, { hrefs }] of pages) {
+      for (const href of hrefs) {
         const link = new URL(href, new URL(path, 'http://site'))
-        if (link.origin !== 'http://site' || pages.has(link.pathname)) continue
-        if (pages.size >= 32) throw Error('Too many links')
-        pages.set(link.pathname, await probe(live, link.pathname))
+        if (link.origin !== 'http://site') continue
+        const key = link.pathname + link.search
+        let page = pages.get(key)
+        if (!page) {
+          if (pages.size >= 32) throw Error('Too many links')
+          page = destinations(await probe(live, key))
+          pages.set(key, page)
+        }
+        const fragment = decodeURIComponent(link.hash.slice(1))
+        if (fragment && fragment.toLowerCase() !== 'top' && !page.anchors.has(fragment))
+          throw Error('Missing fragment')
       }
     }
   } finally {

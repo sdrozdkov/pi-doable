@@ -12,6 +12,7 @@ import { Catalog } from '../contract.ts'
 import server from '../server.ts'
 import { createServer } from 'node:http'
 import { release } from '../publish.ts'
+import { links } from '../staging.ts'
 
 import type { TestContext } from 'node:test'
 async function fixture(t: TestContext) {
@@ -232,4 +233,25 @@ it('a project Viewer cannot publish a valid candidate even with a thing promotio
   await revoke()
   await assert.rejects(confirm(ready.candidate), { code: 'forbidden' })
   assert.equal(git('rev-parse', 'HEAD'), shared)
+})
+
+for (const href of ['/#missing', '/?missing=yes']) {
+  it(`staging rejects broken internal destination ${href}`, async (t) => {
+    const { repo } = await fixture(t)
+    await stagingFixture(t, `<html><a href="${href}">Broken</a></html>`)
+    await assert.rejects(
+      links(repo, 'sha256:' + 'a'.repeat(64), 'b'.repeat(40)),
+      /fragment|Unhealthy/,
+    )
+  })
+}
+
+it('publishes an unchanged draft with valid escaped fragments', async (t) => {
+  const { git, check, confirm } = await fixture(t)
+  await stagingFixture(t, '<html><a href="#a%26b">Read</a><p id="a&amp;b">OK</p></html>')
+  const ready = await check()
+  assert.equal(ready.state, 'ready', ready.message)
+  const result = await confirm(ready.candidate)
+  assert.equal(result.state, 'live', result.message)
+  assert.equal(git('rev-parse', 'HEAD'), ready.candidate)
 })
