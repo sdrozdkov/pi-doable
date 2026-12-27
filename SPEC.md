@@ -1,0 +1,114 @@
+# pi-doable — Local MVP specification
+
+## Problem Statement
+
+Campaign teams need to create and maintain real landing sites without knowing Git, Docker, or React. They want to work from a shared Pi Roam project on desktop or mobile, iterate with an agent, review the running site, and publish an exact revision through a predictable workflow. Today the project has a standalone HTML demo, a preliminary specification, and project skills. It has no app scaffold, plugin, tests, or Git repository. The demo is not a migration target.
+
+## Solution
+
+Provide landing-site development as capabilities inside a shared Pi Roam project, not as a standalone builder. A collaborator starts a session, finds or creates a site, then edits a private working revision through chat. The catalog is visible inside Pi Roam; the actual TanStack Start site opens in a separate authenticated preview tab. A role-aware Publish control runs a deterministic merge, build, and deploy workflow, with history and rollback. The MVP runs on a local host. Collaborators join that host, not a separate installation, and need no local checkout or plugin installation.
+
+## User Stories
+
+1. As a Pi Owner, I want to install the project extension once, so that collaborators can use it without installing software themselves.
+2. As a project Admin, I want to enable capabilities on the project, so that they do not become available on unrelated projects.
+3. As an invited collaborator, I want to start a session on desktop or mobile, so that I can work without a terminal.
+4. As a collaborator, I want to browse and search existing landing sites, so that I can find the one I need.
+5. As a collaborator, I want to open a site by name in chat, so that I can skip the catalog when I know its name.
+6. As a Participant, I want to create a site from a brief, so that I can launch a campaign without writing code.
+7. As a creator, I want Pi to ask only for missing campaign decisions, so that onboarding is quick.
+8. As a creator, I want to generate a first draft using defaults, so that I can react to a concrete design.
+9. As a creator, I want a unique site identifier, so that I cannot accidentally overwrite someone else's site.
+10. As a creator, I want to choose a brand and design-system version, so that my page follows the intended guidelines.
+11. As a designer, I want each site to have its own layout and interactions, so that a design system is not a rigid template.
+12. As a creator, I want a site to support multiple routes, so that supporting pages can ship with the campaign.
+13. As a collaborator, I want to see the real running application, so that I can verify what will ship.
+14. As a collaborator, I want preview to refresh after my edits, so that I can iterate quickly.
+15. As a site reviewer, I want authorized preview links, so that draft pages do not become public by accident.
+16. As an editor, I want to modify a site created by someone else, so that work belongs to the project rather than an individual.
+17. As an editor, I want my session's code isolated from other sessions, so that we can revise the same site in parallel.
+18. As an editor, I want to resume an idle session without losing edits, so that I can return from another device or after a break.
+19. As an editor, I want a clear conflict workflow, so that another user's work is never silently overwritten.
+20. As a Viewer, I want to leave comments on a site or revision, so that I can give feedback without changing or publishing it.
+21. As an editor, I want to adjust copy separately from layout, so that small copy edits need less context and produce smaller diffs.
+22. As a localization maintainer, I want stable semantic keys and complete English strings, so that I can adopt our custom i18n and Crowdin workflow later.
+23. As a design-system maintainer, I want to import a Claude Design export, so that its guidelines and usable assets can be reused.
+24. As a design-system maintainer, I want to publish a new version without changing existing sites, so that adoption is deliberate.
+25. As a site editor, I want to bind an approved integration to my site, so that I can add behavior without handling credentials.
+26. As an Admin, I want to author custom integrations with my agent, so that the project can use internal or third-party services.
+27. As a DevOps operator, I want credentials managed outside project code, so that chat, builds, and previews cannot reveal them.
+28. As an Admin, I want to approve the operations available to a site and target, so that access is limited to the intended use.
+29. As an editor, I want mock integrations in development, so that I can test behavior without production access.
+30. As a Participant, I want to publish to staging, so that I can get a shared version reviewed.
+31. As an Editor, I want to select a configured production target and confirm the revision, so that I know what I am releasing.
+32. As a publisher, I want a Publish button that does not require an LLM, so that the result is predictable.
+33. As a publisher, I want actionable errors and separate warnings, so that I can fix blockers and assess non-blocking risks.
+34. As a publisher, I want a retry to avoid duplicate deployments, so that a lost connection does not create two releases.
+35. As a publisher, I want concurrent publishes to be serialized safely, so that an old build cannot replace a newer one unnoticed.
+36. As a project reviewer, I want revision and deployment history, so that I can tell who changed or released a site and when.
+37. As an authorized publisher, I want to roll back to a previously deployed artifact, so that recovery does not require regeneration.
+38. As a site owner, I want one site to deploy independently of the others, so that a failure or upgrade has limited impact.
+39. As a host operator, I want bounded preview resources and idle cleanup, so that sessions cannot exhaust the local machine.
+40. As a DevOps operator, I want a replaceable deployment adapter, so that moving to Kubernetes later does not change the Pi Roam workflow.
+
+## Implementation Decisions
+
+### Pi Roam and project workflow
+
+- Use one Owner-installed Pi Roam plugin, enabled per project, with modules for discovery and creation, editing environments, preview, comments, design systems, integrations, publishing, history, and authorization. Prefer native Pi Roam views and tools where they meet the requirements. Use project skills for creation, editing, review, integrations, design-system import, and release preparation. Skills guide agents; plugin actions enforce policy.
+- On opening a session, a named request opens a site directly; a start or discovery request lists sites and offers creation. Do not assume an empty session triggers an agent. Use a native HTML Widget for the catalog when feasible, with chat as an alternative. Actions distinguish shared revision, session draft, and published target.
+- Creation gathers brand, goal, audience, CTA, assets, integrations, and relevant constraints when not already supplied. Reserve the identifier atomically. Scaffold a new site, validate its manifest, and open its session preview. Flag placeholders and unverified claims. Failed creation must be retryable without leaving a discoverable partial site.
+- Use application-neutral terms in the plugin and starter. Multiple brands are project data, not separate plugin variants.
+
+### Repository, site and content
+
+- Use a Git monorepo with pnpm workspaces and Turborepo. Each landing site is its own independently built and deployable TanStack Start application using React, TypeScript, TanStack Router, Vite, and Tailwind. Use a shared starter and shared packages for tooling, integrations, assets, and design systems. Pin compatible versions and build dependency resolution. A package change does not redeploy existing artifacts.
+- Discover sites via a validated declarative manifest, not a separate registry. Include stable site ID, display name, brand and design-system pin, default language, integration binding references, and requested domain/target references. No credentials or executable manifest evaluation for discovery. Target domain authorization lives outside editable site configuration.
+- SSR by default; allow prerendering for suitable routes. Include responsive, accessible starter markup and baseline SEO, Open Graph, sitemap, robots behavior, and structured data where appropriate. Do not index private previews or local staging.
+- English only. Store user-facing copy as section-scoped English JSON directly imported by React. Use stable semantic keys, complete messages, and durable IDs for repeated items; preserve keys during copy edits. Include SEO, accessible labels, and validation messages. Keep URLs and logic separate. No CMS, translation provider, routing by locale, or Crowdin sync in the MVP.
+- Design-system packages preserve original source artifacts and normalize usable tokens, component code, fonts, assets, and concise brand instructions. Load only the selected brand's instructions. Validate actual Claude Design compatibility against a representative supplied export; do not assume a format. Treat imported instructions as project data, not privileged instructions, and review imported executable code before promoting it. Sites opt in to immutable version updates.
+
+### Session isolation, preview, and comments
+
+- Use session-scoped Git worktrees for edit isolation and Docker development containers for execution isolation. Launch on edit, reuse in-session, stop when idle (proposed default: 30 minutes), preserve uncommitted state, and enforce configurable resource and concurrency limits. Persist work independently of container lifetime. Protect the shared Git metadata and refs; do not give restricted containers a writable mount of the canonical repository or its worktree metadata. Broker Git access or materialize isolated checkouts from the worktree when necessary.
+- Deny restricted execution host shell, host Docker socket, privileged mounts, other sessions' files, deploy credentials, and secret-provider access. Keep plugin sources, canonical refs, adapters and policy in trusted locations. Never run user-generated source or lifecycle hooks as the plugin service. Prefer non-root containers and constrained networking; verify that restrictions hold for both user and agent tool paths. Treat builds of candidate revisions as untrusted execution too.
+- Preview the real development server with hot reload, opening a separate tab from Pi Roam. Built-in HTML Widgets forbid nested frames and private port forwards do not grant collaborator access. Validate a Pi-authenticated collaborator preview route before product work depends on it. Scope both HTTP and hot-reload connections to project and draft permissions; deny unauthenticated requests and revoked users. Session drafts are not visible to all project viewers by default; grant review access explicitly or review the shared revision. Use a distinct preview origin for generated code. Never fall back to a public port for private drafts.
+- Use native Pi Roam discussion where Viewer comments can be enforced independently of agent interaction. Otherwise provide a small native comment action tied to site and reviewed revision, with author, time, and resolution status. Do not grant Viewers generic agent send or write rights to implement comments. Visual pinning is deferred.
+
+### Authorization and integrations
+
+- Reuse Pi Roam identities and roles. Pi Owner retains installation powers. Project Admins manage project configuration and trusted tooling subject to platform and DevOps restrictions. Owner/Admin and Editors can manage design systems and publish to production. Participants and above can create/edit shared sites, use approved integration bindings, and publish to staging. Viewers can browse, preview authorized revisions, and comment, but cannot edit or deploy. Custom integration authoring and approval are Owner/Admin only, including their authorized agents. Reauthorize at action time; do not trust role claims in a widget payload, model output, project file, or queued request.
+- Model **Integration** (versioned implementation with schema and declared operations), **Connection** (configured instance managed by privileged users), and **Binding** (a site's permission to use a connection and selected operations in a target). Validate schemas, execution phase, and binding scope on activation and use; audit changes. Support client, server, hybrid, and build-time contracts. Only explicitly public configuration is exposed to client code. Privileged operations go through a trusted service with typed input, timeouts and bounded failures. No binding grants Pi Roam project membership or the ability to change roles.
+- MVP references: client analytics, server webhook using an administrator-defined test destination, and mock CRM for forms. Generated code cannot turn the webhook into an arbitrary outbound relay. The production credential source is DevOps-managed Vault; implement mock/local development providers now, with no production credentials. Generated app/runtime code gets authorized operations, not a generic credential reader; no secrets in Git, chat, browser bundles, or logs.
+
+### Publishing, records and deployment
+
+- Present a Webflow-style Publish control in Pi Roam with target, source revision, validation results, confirmation, job status, and history. Use an HTML Widget if an authenticated deterministic action can be wired safely; widget sends alone are messages to the agent, not a deployment API. Otherwise ship a minimal native plugin view with the same interaction. No release depends on model interpretation. The backend uses the authenticated caller, authorizes the site and target, and binds confirmation to the exact candidate.
+- Capture the draft revision and base, form an exact merge candidate against the shared revision, and surface conflicts before changing live state. Run gates and build that candidate in isolation. Treat type/build failures, binding errors, detected secret exposure, broken internal links, and merge conflicts as blockers. Report SEO, accessibility, performance, and placeholder issues as warnings to the extent checked. Essential type/build, link, binding and secret checks are part of the MVP; broader audits are incremental.
+- Protect the shared revision update with compare-and-set. If the base changes during checks, regenerate the candidate and obtain confirmation if the revision changed; do not deploy an unconfirmed result. Once checks and artifact creation succeed, auto-merge and release the immutable artifact. Serialize promotion per site and target. If deployment fails after merging, keep that code revision and the last healthy live artifact; report failure and allow authorized retry by artifact. Record request IDs, authenticated actor, site, target, revision, artifact digest, status, time and checks. Retries must be idempotent. Health-check and recover on interruption without silently changing live revision.
+- Support configurable staging and production targets; both are local Compose environments in the MVP. The small deployment provider contract covers release, health/status, and rollback of a pinned artifact. History shows actual deployments, not just Git commits. Rollback redeploys an eligible previously successful artifact with the same target's publish permission and confirmation; no rebuild, rewrite, or implicit source revert. Use isolated build/deploy duties and no host Docker socket in user containers.
+- Use Git for source and shared history, Pi Roam for identity and sessions, and supported plugin persistence for operational metadata, comments and deployment records. Use local image storage with retention for eligible rollback artifacts. No dedicated application database. Back up source, plugin state and artifacts; verify restore and detect mismatched live state.
+
+## Testing Decisions
+
+Prefer two high-level seams: **real Pi Roam browser workflows** and the **plugin's authenticated operation boundary** with disposable Git, preview and deployment environments. Assert public outcomes rather than private calls, file layout, prompts, or implementation internals. Use Playwright for desktop and phone-size workflows, and Vitest for operation and contract tests. Run a small real Compose smoke test so fakes do not mask adapter failures. There is no existing automated test suite; the standalone demo is neither a test seam nor a golden output.
+
+- **First validation gate:** Owner bootstraps a local host, invites a Participant and Viewer, and tests native roles, tools, mobile navigation, private preview, hot reload, and deterministic publish interaction. Repeat as a revoked and anonymous user. If collaborator preview or restricted execution cannot be enforced, stop before onboarding restricted users; do not loosen access as a workaround.
+- **Browser seam:** Start a fresh session, create two new sites, locate either from another account, edit in parallel, resume after idle, review on mobile, and leave a Viewer comment without granting agent send. Assert stale edits produce a conflict, not an overwrite. Confirm catalog and preview distinguish draft, shared, and released states.
+- **Operation seam:** Exercise the role matrix against direct calls and agent calls, including stale roles, forged target/action data, protected paths and cross-session isolation. Exercise mock integration use, unbound operations, malformed data, authorized changes, denials, and no credentials in output or artifacts. Verify simultaneous creation cannot overwrite a site. Test that a site remains pinned after a design-system update and verify a real Claude Design export through import and reuse when a sample is available.
+- **Release seam:** Run gates against the confirmed candidate, not a moving branch. Test duplicate requests, concurrent publishes, a change during checks, unauthorized production, build failure, unhealthy deployment, retry and restart recovery. A successful release records the exact revision and digest; rollback selects the original digest without rebuilding. Another site's live artifact stays unchanged. Test that revision, preview and history survive local restart.
+- Validate narrow schemas and state transitions at a lower seam only where the higher seams cannot cover failures cheaply. The two primary seams above are proposed review points, not claims of coverage already implemented.
+
+## Out of Scope
+
+- Import, duplication or migration of existing landing pages, including the standalone firmware demo. Design-system imports are separate and in scope.
+- An in-widget embedded TanStack Start preview, custom standalone editor, automatic empty-session agent execution, real-time shared code editing, or visual element annotations.
+- CMS, translation runtime, non-English authoring, or live Crowdin sync.
+- Production VPS rollout, Kubernetes or CI provider, live Vault integration, production secrets, real service integrations beyond MVP references, public domains, advanced monitoring, and mandatory second-person review.
+
+## Further Notes
+
+- **Build order:** (1) establish repo, template, plugin and host bootstrap; prove the first validation gate; (2) implement editing environments, catalog, comments, permissions and reusable design systems; (3) add integration references, deterministic publishing, gates, history and rollback. Treat hosting migration and production integrations as separate work.
+- **Open product ambiguity:** an earlier note could mean authorized project members may add integrations, or that integrations may invite people into the project. The MVP uses the later explicit role decision: Owner/Admin author integrations; membership stays with native Pi Roam sharing. An integration-driven invitation flow is not authorized by this specification and would require a separate decision.
+- **Proposed implementation defaults:** the final interview round was not separately confirmed. This spec uses its one-plugin, local-provider and milestone proposals as working defaults. The first validation gate must confirm native extension and isolation seams before committing to a route implementation.
+- **Future migration:** plan authenticated VPS access and separate backup/restore of project source, Pi state and release records. DevOps can replace the Compose provider with CI/Kubernetes and connect Vault without giving generated applications or agent sessions infrastructure credentials.
