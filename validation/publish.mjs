@@ -133,16 +133,22 @@ async function run({
   await tab.getByRole('link', { name: /Find out more/ }).click()
   await tab.waitForURL(/\/details$/)
   await tab.goto(new URL('/', tab.url()).href)
-  await heading.fill('Only in my draft')
-  await button(a, 'Save draft').click()
-  await button(a, 'Save draft').waitFor()
-  await a.page.locator('fieldset:not([disabled])').first().waitFor({ timeout: 90000 })
-  const draftLink = a.page.getByRole('link', { name: 'Open draft in new tab' })
-  const [draft] = await Promise.all([
-    a.context.waitForEvent('page'),
-    draftLink.click({ timeout: 30000 }),
-  ])
-  await draft.getByRole('heading', { name: 'Only in my draft' }).waitFor({ timeout: 25000 })
+  // Exercise navigation while Vite is invalidating the previous JSON module.
+  // A 500 on first render leaves no HMR client to recover the page.
+  for (let i = 1; i <= 5; i++) {
+    const copy = `Only in my draft ${i}`
+    await heading.fill(copy)
+    await button(a, 'Save draft').click()
+    await a.page.getByText('Draft saved.').waitFor({ timeout: 90000 })
+    await a.page.locator('fieldset:not([disabled])').first().waitFor({ timeout: 90000 })
+    const draftLink = a.page.getByRole('link', { name: 'Open draft in new tab' })
+    const [draft] = await Promise.all([
+      a.context.waitForEvent('page'),
+      draftLink.click({ timeout: 30000 }),
+    ])
+    await draft.getByRole('heading', { name: copy, exact: true }).waitFor({ timeout: 25000 })
+    await draft.close()
+  }
   await tab.reload()
   await tab.getByRole('heading', { name: 'Saturday print club' }).waitFor()
   assert.equal(refs().split(' ')[0], revision)
