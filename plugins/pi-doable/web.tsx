@@ -1,3 +1,4 @@
+import { StagingLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
 import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
@@ -265,6 +266,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   {action.pending ? 'Preparing…' : 'Prepare preview'}
                 </button>
               )}
+              <StagingLink held={held} id={site.id} />
               <ReviewPanel
                 key={'review:' + workspace}
                 held={held}

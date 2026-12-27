@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync, copyFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { join } from 'node:path'
+import { Catalog } from '../plugins/pi-doable/contract.ts'
+
+async function run({
+  previews: [a, b, v],
+  server,
+  store,
+  by,
+  workspace,
+  thing,
+  pi,
+  ctx,
+  targetPath,
+  sessionOf,
+}) {
+  const refs = () =>
+    execFileSync('git', ['show-ref'], { cwd: process.env.PI_DOABLE_REPO, encoding: 'utf8' })
+  const shot = async (tab, name) => {
+    if (!process.env.EVIDENCE) return
+    mkdirSync('../evidence/7', { recursive: true })
+    await tab.screenshot({ path: `../evidence/7/${name}.png` })
+  }
+  for (const p of [a, b, v]) {
+    p.page.setDefaultTimeout(12000)
+    p.workspace = await store.makeWorkspace(
+      { workspace, kind: 'pi.sessions.session', name: 'Studio notes', input: { shared: true }, by },
+      ctx,
+    )
+    p.path =
+      pi +
+      targetPath([store.pi, workspace, p.workspace], {
+        kind: 'thing',
+        thing,
+        workspace: p.workspace,
+      })
+  }
+  const button = (p, name) => p.page.getByRole('button', { name, exact: true })
+  await a.page.goto(a.path)
+  await button(a, 'New site').click()
+  await a.page.getByLabel('Site name').fill('Open Studio')
+  await a.page
+    .getByLabel('Campaign brief')
+    .fill('A Saturday workshop in paper, ink and hand-bound books.')
+  await button(a, 'Create site').click()
+  await a.page.getByRole('heading', { name: 'Open Studio' }).waitFor()
+  const base = refs()
+  console.log('Site created')
+  await server.host.root(
+    async (c) => {
+      const ref = await c.get(Catalog.contract, { workspace: a.workspace, thing })
+      assert.equal(ref.publish, undefined)
+      assert.equal(ref.checkRelease, undefined)
+    },
+    ctx,
+    { principal: { kind: 'worker', session: sessionOf(a.workspace) } },
+  )
+  const edit = button(a, 'Edit session draft')
+  await edit.click()
+  const heading = a.page.getByLabel('Headline', { exact: true })
+  await heading.fill('Saturday print club', { timeout: 90000 })
+  await button(a, 'Save draft').click({ timeout: 90000 })
+  await a.page.getByText('Draft saved.').waitFor()
+  await a.page.getByRole('combobox', { name: 'Target' }).selectOption('staging')
+  await button(a, 'Check release').click({ timeout: 30000 })
+  const confirm = button(a, 'Confirm publish')
+
+  await confirm.waitFor({ timeout: 100000 })
+  assert.equal(refs(), base)
+  await confirm.scrollIntoViewIfNeeded()
+  await shot(a.page, 'confirm-phone')
+  await confirm.click()
+  await a.page.getByText('Published to staging.').waitFor({ timeout: 30000 })
+  assert.notEqual(refs(), base)
+  const revision = refs().split(' ')[0]
+  await a.page.getByText(revision, { exact: true }).first().waitFor()
+  await a.page.getByText('Published to staging.').scrollIntoViewIfNeeded()
+  await shot(a.page, 'released-phone')
+  await v.page.goto(v.path)
+  await button(v, 'Prepare staging').waitFor()
+  assert.equal(await button(v, 'Edit session draft').count(), 0)
+  assert.equal(await button(v, 'Check release').count(), 0)
+  await button(v, 'Prepare staging').click()
+  const link = v.page.getByRole('link', { name: 'Open staging in new tab' })
+  const [tab] = await Promise.all([v.context.waitForEvent('page'), link.click()])
+  await tab.getByRole('heading', { name: 'Saturday print club' }).waitFor()
+  await tab.waitForLoadState('networkidle')
+  assert.match(tab.url(), /https:\/\/s-/)
+  assert.equal((await b.page.goto(tab.url())).status(), 403)
+  await shot(tab, 'live-desktop')
+  await tab.getByRole('link', { name: /Find out more/ }).click()
+  await tab.waitForURL(/\/details$/)
+  await tab.goto(new URL('/', tab.url()).href)
+  await heading.fill('Only in my draft')
+  await button(a, 'Save draft').click()
+  await button(a, 'Save draft').waitFor()
+  await a.page.locator('fieldset:not([disabled])').first().waitFor({ timeout: 90000 })
+  const draftLink = a.page.getByRole('link', { name: 'Open draft in new tab' })
+  const [draft] = await Promise.all([
+    a.context.waitForEvent('page'),
+    draftLink.click({ timeout: 30000 }),
+  ])
+  await draft.getByRole('heading', { name: 'Only in my draft' }).waitFor({ timeout: 25000 })
+  await tab.reload()
+  await tab.getByRole('heading', { name: 'Saturday print club' }).waitFor()
+  assert.equal(refs().split(' ')[0], revision)
+  await a.page.getByRole('combobox', { name: 'Target' }).selectOption('staging')
+  await button(a, 'Check release').click()
+  await confirm.waitFor({ timeout: 100000 })
+  // Fault only the next rollout's relay, never the existing live project.
+  const failed = process.env.PI_DOABLE_REPO + '.failed'
+  mkdirSync(failed)
+  copyFileSync(join(process.env.PI_DOABLE_STARTER, 'compose.yaml'), join(failed, 'compose.yaml'))
+  writeFileSync(
+    join(failed, 'relay.mjs'),
+    `import {createServer} from 'node:http';createServer((_,res)=>res.writeHead(503).end()).listen(5174)`,
+  )
+  process.env.PI_DOABLE_STARTER = failed
+  await confirm.click()
+  await a.page.getByText(/staging health check failed/).waitFor({ timeout: 60000 })
+  await shot(a.page, 'health-phone')
+  assert.notEqual(refs().split(' ')[0], revision)
+  await tab.reload()
+  await tab.getByRole('heading', { name: 'Saturday print club' }).waitFor()
+  console.log('PASS: failed replacement preserved live staging')
+  console.log('PASS: confirmed exact Git revision, authenticated staging, separate live draft')
+}
+export async function draftFlow(input) {
+  try {
+    await run(input)
+  } catch (error) {
+    console.error(error.message.split('\n')[0])
+    throw error
+  } finally {
+    const { dispose } = await import('../plugins/pi-doable/test/dispose.ts')
+    dispose(process.env.PI_DOABLE_REPO)
+  }
+}

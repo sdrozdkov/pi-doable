@@ -126,6 +126,10 @@ export async function draftFlow({
   await button(a, 'Review suggestion').click()
   assert.equal(await heading(a).inputValue(), 'Ink on paper')
   await heading(b).fill('Bookbinding by hand')
+  for (const p of [a, b]) {
+    await p.page.getByRole('combobox', { name: 'Target', exact: true }).selectOption('staging')
+    assert.ok(await button(p, 'Check release').isDisabled())
+  }
   await Promise.all([a, b].map((p) => button(p, 'Save draft').click()))
   for (const [p, name] of [
     [a, 'Ink on paper'],

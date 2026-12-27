@@ -17,6 +17,16 @@ export function draftLocation(repo: string, workspace: WorkspaceId, person: Pers
 }
 
 const busy = new Map<string, Promise<unknown>>()
+export async function withDraftLock<T>(dir: string, run: () => Promise<T>) {
+  const pending = (busy.get(dir) ?? Promise.resolve()).catch(() => {}).then(run)
+  busy.set(dir, pending)
+  try {
+    return await pending
+  } finally {
+    if (busy.get(dir) === pending) busy.delete(dir)
+  }
+}
+
 export async function editDraft(
   repo: string,
   workspace: WorkspaceId,
@@ -25,43 +35,35 @@ export async function editDraft(
   save?: { change: Static<typeof DraftChange>; authorize: () => Promise<string> },
 ) {
   const { dir, src } = draftLocation(repo, workspace, person, id)
-  const pending = (busy.get(dir) ?? Promise.resolve())
-    .catch(() => {})
-    .then(async () => {
-      const shared = await git(repo, ['rev-parse', 'HEAD'])
-      if (!(await listSites(repo, shared)).some((s) => s.id === id)) throw Error('Unknown site')
-      if (!(await lstat(dir).catch(() => undefined))) {
-        await mkdir(join(dir, '..'), { recursive: true, mode: 0o700 })
-        await git(repo, ['worktree', 'add', '--detach', dir, shared])
+  return withDraftLock(dir, async () => {
+    const shared = await git(repo, ['rev-parse', 'HEAD'])
+    if (!(await listSites(repo, shared)).some((s) => s.id === id)) throw Error('Unknown site')
+    if (!(await lstat(dir).catch(() => undefined))) {
+      await mkdir(join(dir, '..'), { recursive: true, mode: 0o700 })
+      await git(repo, ['worktree', 'add', '--detach', dir, shared])
+    }
+    const base = await git(dir, ['rev-parse', 'HEAD'])
+    const file = join(src, 'hero.en.json')
+    for (const p of [dir, join(dir, 'sites'), join(dir, 'sites', id), src])
+      if (!(await lstat(p)).isDirectory()) throw Error('Unsafe directory')
+    if (!(await lstat(file)).isFile()) throw Error('Unsafe copy')
+    let raw = await readFile(file, 'utf8')
+    let copy = JSON.parse(raw)
+    if (save) {
+      const { change } = save
+      if (change.version !== digest(raw)) throw Error('Stale edit')
+      copy = { ...copy, ...change.copy }
+      raw = JSON.stringify(copy, null, 2) + '\n'
+      const temp = join(src, '.edit-' + randomUUID())
+      await writeFile(temp, raw, { flag: 'wx' })
+      try {
+        if ((await save.authorize()) !== repo) throw Error('Draft repository changed')
+        await rename(temp, file)
+      } catch (error) {
+        await rm(temp, { force: true })
+        throw error
       }
-      const base = await git(dir, ['rev-parse', 'HEAD'])
-      const file = join(src, 'hero.en.json')
-      for (const p of [dir, join(dir, 'sites'), join(dir, 'sites', id), src])
-        if (!(await lstat(p)).isDirectory()) throw Error('Unsafe directory')
-      if (!(await lstat(file)).isFile()) throw Error('Unsafe copy')
-      let raw = await readFile(file, 'utf8')
-      let copy = JSON.parse(raw)
-      if (save) {
-        const { change } = save
-        if (change.version !== digest(raw)) throw Error('Stale edit')
-        copy = { ...copy, ...change.copy }
-        raw = JSON.stringify(copy, null, 2) + '\n'
-        const temp = join(src, '.edit-' + randomUUID())
-        await writeFile(temp, raw, { flag: 'wx' })
-        try {
-          if ((await save.authorize()) !== repo) throw Error('Draft repository changed')
-          await rename(temp, file)
-        } catch (error) {
-          await rm(temp, { force: true })
-          throw error
-        }
-      }
-      return { base, shared, version: digest(raw), copy }
-    })
-  busy.set(dir, pending)
-  try {
-    return await pending
-  } finally {
-    if (busy.get(dir) === pending) busy.delete(dir)
-  }
+    }
+    return { base, shared, version: digest(raw), copy }
+  })
 }

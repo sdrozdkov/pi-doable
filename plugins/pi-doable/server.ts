@@ -1,7 +1,9 @@
+import { current, stagingHost } from './staging.ts'
+import { release } from './publish.ts'
 import { randomBytes } from 'node:crypto'
 import { FeedbackLog, reviewRevision, reviewFailed } from './reviews.ts'
 import { eventName, connections, configureHook, previewIntegrations } from './integrations.ts'
-import { draftLocation, editDraft } from './drafts.ts'
+import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
 import type { Context, Static } from '@earendil-works/pi-roam/v1'
@@ -49,6 +51,7 @@ const Gateway = sites.local('gateway', {
         thing: ThingId,
         site: opt(str()),
         draft: opt(bool()),
+        staging: opt(bool()),
       }),
       Ticket,
     ),
@@ -111,7 +114,7 @@ export default defineFacet((host) => {
       },
     )
     return {
-      issue: async ({ person, workspace, thing, site, draft }) => {
+      issue: async ({ person, workspace, thing, site, draft, staging }) => {
         const runtime = listener.value
         if (!runtime) throw denied()
         const { project, origin, service } = runtime
@@ -148,6 +151,21 @@ export default defineFacet((host) => {
         }
         if (!(await canRead())) throw denied()
         try {
+          if (staging) {
+            if (!site || !runtime.draftOrigin) throw denied()
+            const repo = process.env.PI_DOABLE_REPO!
+            const live = await current(repo, site)
+            if (!live) throw denied()
+            const host = stagingHost(runtime.draftOrigin, site)
+            if (host.hostname === new URL(origin).hostname) throw denied()
+            const active = async () =>
+              (await canRead()) && (await current(repo, site))?.project === live.project
+            const route = {
+              target: new URL('http://' + live.address),
+              authorization: `Bearer ${live.key}`,
+            }
+            return { origin: host.origin, code: service.issue(active, route, host.origin) }
+          }
           if (draft) {
             if (!site || workspace === project || !runtime.draftOrigin || !runtime.drafts)
               throw denied()
@@ -255,11 +273,7 @@ export default defineFacet((host) => {
               : tick === 'manageHooks'
                 ? 'admin'
                 : 'participant'
-        if (
-          placed?.depth !== 0 ||
-          !placed.ticks.includes(tick) ||
-          !projectRole(member, minimum)
-        )
+        if (placed?.depth !== 0 || !placed.ticks.includes(tick) || !projectRole(member, minimum))
           throw denied()
         return process.env.PI_DOABLE_REPO
       }
@@ -294,12 +308,34 @@ export default defineFacet((host) => {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
       }
+      async function staging({
+        id,
+        target,
+        candidate,
+      }: {
+        id: string
+        target: string
+        candidate?: string
+      }) {
+        if (
+          caller.kind !== 'person' ||
+          workspace === process.env.PI_DOABLE_PROJECT ||
+          target !== 'staging'
+        )
+          throw denied()
+        const authorize = () => access('publishStage')
+        const repo = await authorize()
+        return release({ repo, workspace, person: caller.person, id, target, authorize }, candidate)
+      }
       async function bindings(id: string, change?: { connection: string; enabled: boolean }) {
         const repo = await access('editDraft')
         if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
         try {
           await editDraft(repo, workspace, caller.person, id)
-          return await connections(repo, workspace, caller.person, id, change)
+          const { dir } = draftLocation(repo, workspace, caller.person, id)
+          return await withDraftLock(dir, () =>
+            connections(repo, workspace, caller.person, id, change),
+          )
         } catch {
           throw invalid('args', 'Connection unavailable', {
             message: messages.message('integrationError'),
@@ -307,6 +343,15 @@ export default defineFacet((host) => {
         }
       }
       return {
+        openStaging: async ({ id }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          return gateway.issue(
+            { person: caller.person, workspace, thing, site: id, staging: true },
+            ctx,
+          )
+        },
+        checkRelease: ({ id, target }) => staging({ id, target }),
+        publish: staging,
         resolveComment: async ({ id, revision, key }, ctx) => {
           if (caller.kind !== 'person') throw denied()
           await reviewRevision(await access('resolveFeedback'), id)

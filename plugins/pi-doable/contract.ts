@@ -16,6 +16,7 @@ import { sites } from './plugin.ts'
 
 export const messages = sites.messages({
   en: {
+    publish: 'Publish to staging',
     resolve: 'Resolve comments',
     review: 'Review shared revision',
     reviewFailed: 'Review unavailable. Check the comment and refresh the shared revision.',
@@ -89,6 +90,14 @@ export const DraftChange = obj({ id: str(), version: str(), copy: DraftCopy })
 export const Draft = obj({ base: str(), shared: str(), version: str(), copy: DraftCopy })
 export const Guidance = obj({ pin: str(), untrustedGuidance: str() })
 export const Design = obj({ pin: str(), brand: str(), paper: str(), ink: str(), accent: str() })
+export const Release = obj({
+  state: str(),
+  message: str(),
+  checks: arr(str()),
+  candidate: str(),
+  artifact: str(),
+  shared: str(),
+})
 export const Feedback = obj({
   id: str(),
   revision: str(),
@@ -106,6 +115,9 @@ export const Catalog = sites.thing('catalog', {
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
   methods: {
+    openStaging: method(obj({ id: str() }), Ticket),
+    checkRelease: method(obj({ id: str(), target: str() }), Release),
+    publish: method(obj({ id: str(), target: str(), candidate: str() }), Release),
     resolveComment: method(obj({ id: str(), revision: str(), key: str() }), obj({})),
     review: method(obj({ id: str() }), Review),
     comment: method(obj({ id: str(), revision: str(), text: str({ min: 1, max: 1500 }) }), obj({})),
@@ -134,6 +146,12 @@ export const Catalog = sites.thing('catalog', {
     guidance: method(undefined, Guidance),
   },
   ticks: {
+    publishStage: {
+      label: messages.message('publish'),
+      gives: ['checkRelease', 'publish'],
+      atLeast: participant,
+      for: 'people',
+    },
     resolveFeedback: {
       label: messages.message('resolve'),
       gives: ['resolveComment'],
@@ -160,7 +178,7 @@ export const Catalog = sites.thing('catalog', {
     },
     launchSite: {
       label: messages.message('prepare'),
-      gives: ['prepare'],
+      gives: ['prepare', 'openStaging'],
       atLeast: viewer,
       for: 'people',
     },

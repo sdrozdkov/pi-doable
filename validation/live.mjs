@@ -344,7 +344,7 @@ try {
   if (drafts) {
     stage = 'session drafts'
     await (
-      await import(integrations ? './integrations.mjs' : './drafts.mjs')
+      await import(process.env.PUBLISH_FLOW === '1' ? './publish.mjs' : integrations ? './integrations.mjs' : './drafts.mjs')
     ).draftFlow({
       previews,
       listen,
