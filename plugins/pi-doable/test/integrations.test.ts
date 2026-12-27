@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { it, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
 import { ids, kindServer, Place } from '@earendil-works/pi-roam/v1/testing'
@@ -70,7 +70,7 @@ async function setup(t: TestContext) {
     k.holding(who, where, thing, (ref, c) => ref.connections!({ id }, c))
   const bind = (connection: string, enabled = true) =>
     k.holding(alice, a, thing, (ref, c) => ref.bindPreview!({ id, connection, enabled }, c))
-  return { k, git, shared, project, thing, a, b, alice, bob, id, read, bind }
+  return { repo, k, git, shared, project, thing, a, b, alice, bob, id, read, bind }
 }
 
 it('preview bindings persist per editing draft without advancing shared refs', async (t) => {
@@ -125,4 +125,28 @@ it('only current project admins can approve and revoke site-specific test hooks'
     assert.equal(ref.configureHook, undefined)
     assert.equal(ref.bindPreview, undefined)
   })
+})
+
+// Leave the existing audit log writable, but simulate a store that cannot create files.
+async function rejectReplacement(repo: string, change: () => Promise<unknown>) {
+  const [log] = globSync('*/audit.jsonl', { cwd: repo + '.integrations' })
+  const file = join(repo + '.integrations', log!)
+  chmodSync(dirname(file), 0o500)
+  try {
+    await assert.rejects(change())
+  } finally {
+    chmodSync(dirname(file), 0o700)
+  }
+  return file
+}
+
+it('an interrupted binding is not reported as authorized and can be retried', async (t) => {
+  const { repo, bind, read, k } = await setup(t)
+  await bind('mock-analytics')
+  await rejectReplacement(repo, () => bind('mock-crm'))
+  await k.reload()
+  assert.deepEqual((await read()).bound, ['mock-analytics'])
+  assert.deepEqual((await read()).inactive, ['mock-crm'])
+  await bind('mock-crm')
+  assert.deepEqual((await read()).bound, ['mock-analytics', 'mock-crm'])
 })

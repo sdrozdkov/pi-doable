@@ -1,9 +1,9 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, writeFile, appendFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import type { PersonId, WorkspaceId } from '@earendil-works/pi-roam/v1'
+import type { PersonId } from '@earendil-works/pi-roam/v1'
 import { validate, listSites } from './catalog.ts'
-import { draftLocation } from './drafts.ts'
+import type { draftLocation } from './drafts.ts'
 
 type Phase = 'client' | 'server' | 'hybrid' | 'build'
 // Only these three operation/phase/schema tuples are activatable in v1.
@@ -113,21 +113,49 @@ async function manifest(src: string, id: string) {
   return { file, value, refs: value.bindings as string[] }
 }
 const updating = new Set<string>()
+type DraftScope = ReturnType<typeof draftLocation>
+async function authorized(scope: DraftScope, refs: string[], registry: Map<string, Connection>) {
+  const { repo, key, id } = scope
+  const active = new Map<string, Integration>()
+  for (const [name, config] of registry) {
+    if (!refs.includes(name)) continue
+    const data = await readFile(join(storage(repo), key + '-' + name + '.json'), 'utf8').catch(
+      () => 'null',
+    )
+    const binding: Binding | null = JSON.parse(data)
+    if (
+      binding?.version === config.version &&
+      binding.site === id &&
+      binding.draft === key &&
+      binding.target === 'preview' &&
+      binding.connection === name &&
+      binding.operation === config.integration.operation
+    )
+      active.set(name, config.integration)
+  }
+  return active
+}
+
 export async function connections(
-  repo: string,
-  workspace: WorkspaceId,
-  person: PersonId,
-  id: string,
+  scope: DraftScope,
   change?: { connection: string; enabled: boolean },
 ) {
-  const { key, src } = draftLocation(repo, workspace, person, id)
+  const { repo, key, src, person, id } = scope
   if (updating.has(key)) throw Error('Busy')
   updating.add(key)
   try {
     const { file, value, refs } = await manifest(src, id)
     const registry = await approved(repo, id)
     const available = [...registry.keys()]
-    if (!change) return { available, bound: refs }
+    async function listing(selected: string[]) {
+      const active = await authorized(scope, selected, registry)
+      return {
+        available,
+        bound: [...active.keys()],
+        inactive: selected.filter((name) => !active.has(name)),
+      }
+    }
+    if (!change) return await listing(refs)
     const { connection, enabled } = change
     const config = registry.get(connection)
     if (!config && (enabled || !refs.includes(connection))) throw Error('Not approved')
@@ -149,7 +177,7 @@ export async function connections(
     if (enabled) await replace(file, value)
     await replace(permission, enabled ? binding : null)
     if (!enabled) await replace(file, value)
-    return { available, bound: value.bindings as string[] }
+    return await listing([...selected])
   } finally {
     updating.delete(key)
   }
@@ -179,13 +207,8 @@ async function webhook(site: string, event: string) {
 }
 
 // Grant closure, never a client-provided project, target, or file path.
-export function previewIntegrations(
-  repo: string,
-  workspace: WorkspaceId,
-  person: PersonId,
-  id: string,
-) {
-  const { key, src } = draftLocation(repo, workspace, person, id)
+export function previewIntegrations(scope: DraftScope) {
+  const { repo, src, id } = scope
   const contacts = new Set<string>()
   let requests = 0,
     resetAt = 0
@@ -197,23 +220,7 @@ export function previewIntegrations(
     if (++requests > 60) throw Error('Limit')
     const { refs } = await manifest(src, id)
     const registry = await approved(repo, id)
-    const active = new Map<string, Integration>()
-    for (const [name, config] of registry) {
-      if (!refs.includes(name)) continue
-      const data = await readFile(join(storage(repo), key + '-' + name + '.json'), 'utf8').catch(
-        () => 'null',
-      )
-      const binding: Binding | null = JSON.parse(data)
-      if (
-        binding?.version === config.version &&
-        binding.site === id &&
-        binding.draft === key &&
-        binding.target === 'preview' &&
-        binding.connection === name &&
-        binding.operation === config.integration.operation
-      )
-        active.set(name, config.integration)
-    }
+    const active = await authorized(scope, refs, registry)
     if (exact(body, ['version', 'operation']) && body.version === 1 && body.operation === 'list')
       return [...active.keys()]
     if (
