@@ -33,7 +33,10 @@ export async function stageWorkspace(
   // own snapshot so a sibling change cannot alter a preview or release.
   const src = join(root, site, 'src')
   await mkdir(src)
-  for (const name of ['assets', 'design', 'integrations']) {
+  const { dependencies } = JSON.parse(await readFile(join(template, tooling, 'package.json'), 'utf8'))
+  for (const pkg of Object.keys(dependencies)) {
+    const name = /^@landing\/([a-z][a-z0-9-]*)$/.exec(pkg)?.[1]
+    if (!name) throw Error('Unsupported workspace package')
     const dir = join(root, 'packages', name)
     await mkdir(dir)
     const manifest = join(dir, 'package.json')
