@@ -365,13 +365,23 @@ export default defineFacet((host) => {
       ) {
         return release(await publisher(id, target, ctx), candidate, request)
       }
-      async function bindings(id: string, change?: { connection: string; enabled: boolean }) {
+      async function bindings(
+        id: string,
+        ctx: Context,
+        change?: { connection: string; enabled: boolean },
+      ) {
         const repo = await access('editDraft')
         if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
         try {
           await editDraft(repo, workspace, caller.person, id)
           const scope = draftLocation(repo, workspace, caller.person, id)
-          return await withDraftLock(scope.dir, () => connections(scope, change))
+          return await withDraftLock(scope.dir, async () => {
+            if (change) {
+              if ((await access('editDraft')) !== repo) throw denied()
+              ctx.abortSignal?.throwIfAborted()
+            }
+            return connections(scope, change)
+          })
         } catch {
           throw invalid('args', 'Connection unavailable', {
             message: messages.message('integrationError'),
@@ -489,8 +499,8 @@ export default defineFacet((host) => {
             })
           }
         },
-        connections: ({ id }) => bindings(id),
-        bindPreview: (change) => bindings(change.id, change),
+        connections: ({ id }, ctx) => bindings(id, ctx),
+        bindPreview: (change, ctx) => bindings(change.id, ctx, change),
         suggestEdit: async ({ id, copy }) => {
           if (
             workspace === process.env.PI_DOABLE_PROJECT ||

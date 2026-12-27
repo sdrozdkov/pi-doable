@@ -193,3 +193,33 @@ it('the site audit distinguishes a failed policy replacement from a committed ap
     ],
   )
 })
+
+it('a Participant downgraded while a binding is queued cannot change draft references', async (t) => {
+  const { repo, project, thing, alice, k, bind, read } = await setup(t)
+  await bind('mock-analytics')
+  const party = { kind: 'person', person: alice.person } as const
+  // Keep native admission stable so only the project role check can deny the change.
+  await k.role(project, thing, party, 'participant')
+  // Pause worktree setup under the draft lock, after the initial permission check.
+  const lstat = fs.lstat
+  let downgraded = false
+  const pause = mock.method(fs, 'lstat', async (path: string) => {
+    if (!downgraded && path.startsWith(repo + '.drafts' + sep)) {
+      await k.role(project, project, party, 'viewer')
+      downgraded = true
+    }
+    return lstat(path)
+  })
+  syncBuiltinESMExports()
+  try {
+    await assert.rejects(bind('mock-crm'), /Connection unavailable/)
+  } finally {
+    pause.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert(downgraded)
+  await k.role(project, project, party, 'participant')
+  const listing = await read()
+  assert.deepEqual(listing.bound, ['mock-analytics'])
+  assert.deepEqual(listing.inactive, [])
+})
