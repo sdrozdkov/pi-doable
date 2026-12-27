@@ -6,13 +6,19 @@ import { validate, listSites } from './catalog.ts'
 import type { draftLocation } from './drafts.ts'
 
 type Phase = 'client' | 'server' | 'hybrid' | 'build'
-// Only these three operation/phase/schema tuples are activatable in v1.
-type Integration = { version: 1; phase: Phase } & (
+export type Integration = {
+  version: 1
+  operation: string
+  phase: Phase
+  schema: 'visit' | 'contact' | 'empty'
+}
+// Only these three operation/phase/schema tuples are activatable in preview.
+type PreviewIntegration = Integration & (
   | { operation: 'track'; phase: 'client'; schema: 'visit' }
   | { operation: 'submit'; phase: 'server'; schema: 'contact' }
   | { operation: 'send'; phase: 'server'; schema: 'empty' }
 )
-type Connection = { version: 1; provider: 'mock' | 'development'; integration: Integration }
+type Connection = { version: 1; provider: 'mock' | 'development'; integration: PreviewIntegration }
 type Binding = {
   version: 1
   site: string
@@ -133,7 +139,7 @@ const updating = new Set<string>()
 type DraftScope = ReturnType<typeof draftLocation>
 async function authorized(scope: DraftScope, refs: string[], registry: Map<string, Connection>) {
   const { repo, key, id } = scope
-  const active = new Map<string, Integration>()
+  const active = new Map<string, PreviewIntegration>()
   for (const [name, config] of registry) {
     if (!refs.includes(name)) continue
     const data = await readFile(join(storage(repo), key + '-' + name + '.json'), 'utf8').catch(
