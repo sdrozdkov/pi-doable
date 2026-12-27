@@ -1,3 +1,5 @@
+import { projectRole } from './project-role.ts'
+import { eventName, connections, configureHook, previewIntegrations } from './integrations.ts'
 import { draftLocation, editDraft } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
@@ -128,7 +130,7 @@ export default defineFacet((host) => {
             BACKGROUND_CONTEXT,
           )
           return (
-            member?.ticks.includes('present') === true &&
+            projectRole(member, draft ? 'participant' : 'viewer') &&
             local?.depth === 0 &&
             local.ticks.includes(tick)
           )
@@ -145,9 +147,14 @@ export default defineFacet((host) => {
             if (host.hostname === new URL(origin).hostname) throw denied()
             await editDraft(repo, workspace, person, site)
             const { route, touch, alive } = await runtime.drafts.resolve(key, src)
+            const integration = previewIntegrations(repo, workspace, person, site)
             return {
               origin: host.origin,
-              code: service.issue(() => alive() && canRead(), { ...route, touch }, host.origin),
+              code: service.issue(
+                () => alive() && canRead(),
+                { ...route, touch, integration },
+                host.origin,
+              ),
             }
           }
           const route =
@@ -165,20 +172,21 @@ export default defineFacet((host) => {
   const edits = new Map<string, Static<typeof CopyPatch>>()
   const focus = new Map<string, string>()
   const proposals = new Map<string, Static<typeof Brief>>()
+  const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
   thingServer(host, Catalog, {
     implement: ({ self, caller, workspace, thing }) => {
       const things = self.get(Things, {})
       const gateway = self.get(Gateway, {})
-      async function access(tick: string) {
-        const callerKey = callerKeyOf(caller)
+      async function access(tick: string, principal = caller) {
+        const callerKey = callerKeyOf(principal)
         const local = await things.answerOf({ workspace, thing, callerKey }, BACKGROUND_CONTEXT)
         const project = process.env.PI_DOABLE_PROJECT
         // Agents have a native session role, not necessarily a project role.
         // Use the owner only to locate the inherited thing, never to supply
         // authorization. The worker can propose, not create or launch.
         if (
-          caller.kind === 'agent' &&
-          caller.session === workspace &&
+          principal.kind === 'agent' &&
+          principal.session === workspace &&
           local?.depth === 1 &&
           local.ticks.includes(tick) &&
           project &&
@@ -220,7 +228,10 @@ export default defineFacet((host) => {
         if (
           placed?.depth !== 0 ||
           !placed.ticks.includes(tick) ||
-          !member?.ticks.includes('present')
+          !projectRole(
+            member,
+            tick === 'manageHooks' ? 'admin' : tick === 'editDraft' ? 'participant' : 'viewer',
+          )
         )
           throw denied()
         return process.env.PI_DOABLE_REPO
@@ -248,7 +259,65 @@ export default defineFacet((host) => {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
       }
+      async function bindings(id: string, change?: { connection: string; enabled: boolean }) {
+        const repo = await access('editDraft')
+        if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
+        try {
+          await editDraft(repo, workspace, caller.person, id)
+          return await connections(repo, workspace, caller.person, id, change)
+        } catch {
+          throw invalid('args', 'Connection unavailable', {
+            message: messages.message('integrationError'),
+          })
+        }
+      }
       return {
+        allowHookProposal: async ({ id }) => {
+          if (
+            caller.kind !== 'person' ||
+            workspace === process.env.PI_DOABLE_PROJECT ||
+            !(await listSites(await access('manageHooks'))).some((site) => site.id === id)
+          )
+            throw denied()
+          if (hookProposals.size >= 128) hookProposals.delete(hookProposals.keys().next().value!)
+          hookProposals.set(key + ':' + id, { person: caller.person, expires: Date.now() + 600000 })
+          return {}
+        },
+        suggestHook: async ({ id, event }) => {
+          if (caller.kind !== 'agent' || caller.session !== workspace || !eventName.test(event))
+            throw denied()
+          await access('propose')
+          const slot = key + ':' + id
+          const grant = hookProposals.get(slot)
+          if (!grant) throw denied()
+          await access('manageHooks', { kind: 'person', person: grant.person })
+          if (grant !== hookProposals.get(slot) || grant.event || grant.expires <= Date.now())
+            throw denied()
+          grant.event = event
+          return {}
+        },
+        hookProposal: async ({ id }) => {
+          if (caller.kind !== 'person') throw denied()
+          await access('manageHooks')
+          const grant = hookProposals.get(key + ':' + id)
+          return grant?.person === caller.person && grant.expires > Date.now()
+            ? (grant.event ?? '')
+            : ''
+        },
+        configureHook: async (request) => {
+          if (caller.kind !== 'person') throw denied()
+          const repo = await access('manageHooks')
+          try {
+            await configureHook(repo, caller.person, request)
+            return {}
+          } catch {
+            throw invalid('args', 'Connection unavailable', {
+              message: messages.message('integrationError'),
+            })
+          }
+        },
+        connections: ({ id }) => bindings(id),
+        bindPreview: (change) => bindings(change.id, change),
         suggestEdit: async ({ id, copy }) => {
           if (
             workspace === process.env.PI_DOABLE_PROJECT ||

@@ -1,3 +1,4 @@
+import { Integrations } from './integration-ui.tsx'
 import { useEffect, useState } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
@@ -129,6 +130,7 @@ export function DraftEditor({ held, id }: Props) {
           <span role="status">{status}</span>
         </div>
       </fieldset>
+      <Integrations held={held} id={id} />
       <p>Saving updates your live preview, not the shared revision.</p>
     </form>
   )

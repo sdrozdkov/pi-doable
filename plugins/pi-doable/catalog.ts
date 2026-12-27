@@ -19,7 +19,7 @@ type Manifest = {
   domains: string[]
   targets: string[]
 }
-function validate(m: Manifest, id: string) {
+export function validate(m: Manifest, id: string) {
   const label = (v: unknown) =>
     typeof v === 'string' && v.length <= 80 && v.trim() && !/[\x00-\x1f]/.test(v)
   if (
