@@ -23,12 +23,15 @@ async function snapshot({ repo, workspace, person, id }: Scope, root: string) {
   const { dir, key } = draftLocation(repo, workspace, person, id)
   const base = await git(dir, ['rev-parse', 'HEAD'])
   const shared = await git(repo, ['rev-parse', 'HEAD'])
+  // A private index alone still writes blobs to the shared object store.
+  const isolated = join(root, 'candidate.git')
+  await git(root, ['clone', '--bare', '--shared', repo, isolated])
   const run = (...args: string[]) =>
-    git(repo, args, { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: dir })
+    git(isolated, args, { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: dir })
   await run('read-tree', base)
   await run('add', '-A', '--', `sites/${id}`)
   const tree = await run('write-tree')
-  return { shared, base, tree, key }
+  return { shared, base, tree, key, isolated }
 }
 const secret =
   /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[A-Z0-9]{16}|gh[pousr]_[\w]{20,}|sk-[\w-]{20,}|(?:api[_-]?key|secret|password|access[_-]?token)["']?\s*[:=]\s*["']?[^\s'",;]{8,})/i
@@ -114,7 +117,7 @@ export async function release(scope: Scope, candidate?: string) {
   try {
     result.message = 'Open a valid session draft first.'
     const snap = await snapshot(scope, root)
-    const { tree, shared, key } = snap
+    const { tree, shared, key, isolated } = snap
     result.shared = shared
     if (candidate !== undefined) {
       result.message = 'Confirmation expired. Run checks again.'
@@ -143,21 +146,26 @@ export async function release(scope: Scope, candidate?: string) {
         promoting.delete(lock)
       }
     }
+    // Check both parents' new content, even if the merge drops a draft change.
+    result.message =
+      'Possible secret or unsupported file. Remove credentials and check site files and dependencies.'
+    await materialize(isolated, id, tree, join(root, 'snapshot'))
     result.message =
       'Merge conflict. Compare your draft with the latest shared site before retrying.'
-    const revision = await merge(repo, id, snap)
+    const revision = await merge(isolated, id, snap)
     result.candidate = revision
     result.checks.push('Merge')
     result.message = 'Invalid manifest or binding. Remove unapproved staging bindings.'
     if (
-      !(await listSites(repo, revision)).some((s) => s.id === id) ||
-      JSON.parse(await git(repo, ['show', `${revision}:sites/${id}/landing.json`])).bindings.length
+      !(await listSites(isolated, revision)).some((s) => s.id === id) ||
+      JSON.parse(await git(isolated, ['show', `${revision}:sites/${id}/landing.json`])).bindings.length
     )
       return result
     result.checks.push('Bindings')
     result.message =
       'Possible secret or unsupported file. Remove credentials and check site files and dependencies.'
-    await materialize(repo, id, revision, root)
+    await materialize(isolated, id, revision, root)
+    await git(repo, ['fetch', '--no-write-fetch-head', '--no-tags', isolated, revision])
     result.checks.push('Secrets')
     result.message = 'Build failed. Check Vite source, dependencies and Docker.'
     result.artifact = await build(root, revision, (name) => {
