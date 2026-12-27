@@ -15,6 +15,8 @@ it('a Participant creates a shared site that another project member finds by nam
   const find = (query = '') =>
     k.holding(reader, project, thing, (ref, c) => ref.find!({ query }, c))
   await assert.rejects(create(reader))
+  await k.role(project, thing, { kind: 'person', person: reader.person }, 'participant')
+  await assert.rejects(create(reader), { code: 'forbidden' })
   await k.holding(creator, project, thing, async (ref, c) => {
     await assert.rejects(ref.create!({ ...brief, id: '../outside' }, c))
     await assert.rejects(ref.create!({ ...brief, designSystem: 'floating' }, c))

@@ -32,6 +32,7 @@ import {
 } from './contract.ts'
 import { startPreview } from './gateway.ts'
 import { sites } from './plugin.ts'
+import { projectRole } from './project-role.ts'
 
 // Server-only singleton: the listener and its permission reader must outlive a page hold.
 const Gateway = sites.local('gateway', {
@@ -232,7 +233,9 @@ export default defineFacet((host) => {
         if (
           placed?.depth !== 0 ||
           !placed.ticks.includes(tick) ||
-          !member?.ticks.includes('present')
+          !member?.ticks.includes('present') ||
+          (tick === 'createSite' && !projectRole(member, 'participant')) ||
+          (tick === 'manageDesigns' && !projectRole(member, 'editor'))
         )
           throw denied()
         return process.env.PI_DOABLE_REPO

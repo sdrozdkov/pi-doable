@@ -14,6 +14,8 @@ it('only maintainers publish immutable packages with retrievable source', async 
     k.holding(who, project, thing, (ref, c) => ref.publishDesign!({ source: input }, c))
   const pin = 'cove@1.0.0'
   await assert.rejects(publish(creator))
+  await k.role(project, thing, { kind: 'person', person: creator.person }, 'editor')
+  await assert.rejects(publish(creator), { code: 'forbidden' })
   await assert.rejects(publish(reader))
   await assert.rejects(publish(editor, source.replace('#352431', 'url(https://example.org)')))
   const custom = JSON.parse(source)
