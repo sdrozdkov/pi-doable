@@ -13,6 +13,7 @@ import { sites } from './plugin.ts'
 
 export const messages = sites.messages({
   en: {
+    publish: 'Publish to staging',
     draft: 'Edit session draft',
     draftFailed: 'Draft unavailable or changed. Reopen it in your session and try again.',
     title: 'Shared starter',
@@ -81,11 +82,22 @@ export const DraftChange = obj({ id: str(), version: str(), copy: DraftCopy })
 export const Draft = obj({ base: str(), shared: str(), version: str(), copy: DraftCopy })
 export const Guidance = obj({ pin: str(), untrustedGuidance: str() })
 export const Design = obj({ pin: str(), brand: str(), paper: str(), ink: str(), accent: str() })
+export const Release = obj({
+  state: str(),
+  message: str(),
+  checks: arr(str()),
+  candidate: str(),
+  artifact: str(),
+  shared: str(),
+})
 export const Catalog = sites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
   methods: {
+    openStaging: method(obj({ id: str() }), Ticket),
+    checkRelease: method(obj({ id: str(), target: str() }), Release),
+    publish: method(obj({ id: str(), target: str(), candidate: str() }), Release),
     suggestEdit: method(obj({ id: str(), copy: CopyPatch }), obj({})),
     suggestions: method(obj({ id: str() }), arr(CopyPatch)),
     previewDraft: method(obj({ id: str() }), Ticket),
@@ -105,6 +117,12 @@ export const Catalog = sites.thing('catalog', {
     guidance: method(undefined, Guidance),
   },
   ticks: {
+    publishStage: {
+      label: messages.message('publish'),
+      gives: ['checkRelease', 'publish'],
+      atLeast: participant,
+      for: 'people',
+    },
     editDraft: {
       label: messages.message('draft'),
       gives: ['draft', 'saveDraft', 'suggestions', 'previewDraft'],
@@ -113,7 +131,7 @@ export const Catalog = sites.thing('catalog', {
     },
     launchSite: {
       label: messages.message('prepare'),
-      gives: ['prepare'],
+      gives: ['prepare', 'openStaging'],
       atLeast: viewer,
       for: 'people',
     },

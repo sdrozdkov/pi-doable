@@ -1,3 +1,4 @@
+import { Publish } from './publish-ui.tsx'
 import { useEffect, useState } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
@@ -130,6 +131,12 @@ export function DraftEditor({ held, id }: Props) {
         </div>
       </fieldset>
       <p>Saving updates your live preview, not the shared revision.</p>
+      <Publish
+        key={draft.version}
+        held={held}
+        id={id}
+        disabled={action.pending || status.startsWith('Unsaved') || status.startsWith('Suggestion')}
+      />
     </form>
   )
 }

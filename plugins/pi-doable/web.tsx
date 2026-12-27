@@ -1,3 +1,4 @@
+import { StagingLink } from './publish-ui.tsx'
 import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
 import { Catalog, CatalogView, type Card, type Design, type Brief } from './contract.ts'
@@ -259,6 +260,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   {action.pending ? 'Preparing…' : 'Prepare preview'}
                 </button>
               )}
+              <StagingLink held={held} id={site.id} />
               <DraftEditor key={workspace} held={held} id={site.id} />
             </article>
           ))}

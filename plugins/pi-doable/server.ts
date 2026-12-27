@@ -1,3 +1,6 @@
+import { projectRole } from './project-role.ts'
+import { current } from './staging.ts'
+import { release } from './publish.ts'
 import { draftLocation, editDraft } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
@@ -44,6 +47,7 @@ const Gateway = sites.local('gateway', {
         thing: ThingId,
         site: opt(str()),
         draft: opt(bool()),
+        staging: opt(bool()),
       }),
       Ticket,
     ),
@@ -98,7 +102,7 @@ export default defineFacet((host) => {
       },
     )
     return {
-      issue: async ({ person, workspace, thing, site, draft }) => {
+      issue: async ({ person, workspace, thing, site, draft, staging }) => {
         const runtime = listener.value
         if (!runtime) throw denied()
         const { project, origin, service } = runtime
@@ -135,6 +139,22 @@ export default defineFacet((host) => {
         }
         if (!(await canRead())) throw denied()
         try {
+          if (staging) {
+            if (!site || !runtime.draftOrigin) throw denied()
+            const repo = process.env.PI_DOABLE_REPO!
+            const live = await current(repo, site)
+            if (!live) throw denied()
+            const host = new URL(runtime.draftOrigin)
+            host.hostname = 's-' + site + '.' + host.hostname
+            if (host.hostname === new URL(origin).hostname) throw denied()
+            const active = async () =>
+              (await canRead()) && (await current(repo, site))?.project === live.project
+            const route = {
+              target: new URL('http://' + live.address),
+              authorization: `Bearer ${live.key}`,
+            }
+            return { origin: host.origin, code: service.issue(active, route, host.origin) }
+          }
           if (draft) {
             if (!site || workspace === project || !runtime.draftOrigin || !runtime.drafts)
               throw denied()
@@ -220,6 +240,7 @@ export default defineFacet((host) => {
         if (
           placed?.depth !== 0 ||
           !placed.ticks.includes(tick) ||
+          (tick === 'publishStage' && !projectRole(member, 'participant')) ||
           !member?.ticks.includes('present')
         )
           throw denied()
@@ -248,7 +269,35 @@ export default defineFacet((host) => {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
       }
+      async function staging({
+        id,
+        target,
+        candidate,
+      }: {
+        id: string
+        target: string
+        candidate?: string
+      }) {
+        if (
+          caller.kind !== 'person' ||
+          workspace === process.env.PI_DOABLE_PROJECT ||
+          target !== 'staging'
+        )
+          throw denied()
+        const authorize = () => access('publishStage')
+        const repo = await authorize()
+        return release({ repo, workspace, person: caller.person, id, target, authorize }, candidate)
+      }
       return {
+        openStaging: async ({ id }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          return gateway.issue(
+            { person: caller.person, workspace, thing, site: id, staging: true },
+            ctx,
+          )
+        },
+        checkRelease: ({ id, target }) => staging({ id, target }),
+        publish: staging,
         suggestEdit: async ({ id, copy }) => {
           if (
             workspace === process.env.PI_DOABLE_PROJECT ||
