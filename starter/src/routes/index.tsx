@@ -1,9 +1,19 @@
+import { PreviewTests } from '../integrations'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import hero from '../hero.en.json'
 
 export const Route = createFileRoute('/')({ component: LandingPage })
 
 function LandingPage() {
+  return (
+    <>
+      <Hero />
+      {import.meta.env.DEV && <PreviewTests />}
+    </>
+  )
+}
+
+function Hero() {
   return (
     <main className="brand-surface grid min-h-dvh items-center gap-10 bg-[#102e28] px-[8vw] py-12 text-[#fffbea] lg:grid-cols-[1.1fr_1fr]">
       <div className="min-w-0 [overflow-wrap:anywhere]">
