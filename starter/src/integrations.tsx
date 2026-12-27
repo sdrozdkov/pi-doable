@@ -72,13 +72,13 @@ function Test({ connection }: { connection: string }) {
             name="email"
             autoComplete="off"
             placeholder={copy.example}
-            className="mt-2 mb-3 block w-full rounded-lg bg-white p-3 text-[#102e28]"
+            className="mt-2 mb-3 block w-full rounded-lg bg-white p-3 text-ink"
           />
         </label>
       )}
       <button
         disabled={busy}
-        className="cursor-pointer rounded-full bg-[#ffbf7c] px-5 py-3 font-semibold text-[#102e28] disabled:opacity-50"
+        className="cursor-pointer rounded-full bg-accent px-5 py-3 font-semibold text-ink disabled:opacity-50"
       >
         {crm
           ? copy.submit
@@ -102,7 +102,7 @@ export function PreviewTests() {
   }, [])
   if (!connections.length) return null
   return (
-    <section className="bg-[#102e28] px-[8vw] py-12 text-[#fffbea] [overflow-wrap:anywhere]">
+    <section className="bg-ink px-[8vw] py-12 text-paper [overflow-wrap:anywhere]">
       <div className="mx-auto max-w-lg">
         <h2 className="text-2xl font-medium">{copy.title}</h2>
         <p className="mt-2 text-sm">{copy.hint}</p>
