@@ -1,5 +1,6 @@
 import {
   arr,
+  PersonId,
   opt,
   num,
   editor,
@@ -14,6 +15,9 @@ import { sites } from './plugin.ts'
 
 export const messages = sites.messages({
   en: {
+    resolve: 'Resolve comments',
+    review: 'Review shared revision',
+    reviewFailed: 'Review unavailable. Check the comment and refresh the shared revision.',
     draft: 'Edit session draft',
     draftFailed: 'Draft unavailable or changed. Reopen it in your session and try again.',
     title: 'Shared starter',
@@ -29,7 +33,7 @@ export const messages = sites.messages({
   },
 })
 export const PreviewView = sites.view('preview')
-export const Ticket = obj({ origin: str(), code: str(), linkWindowMs: opt(num()) })
+export const Ticket = obj({ origin: str(), code: str(), revision: opt(str()), linkWindowMs: opt(num()) })
 export const Preview = sites.thing('preview', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
@@ -82,11 +86,25 @@ export const DraftChange = obj({ id: str(), version: str(), copy: DraftCopy })
 export const Draft = obj({ base: str(), shared: str(), version: str(), copy: DraftCopy })
 export const Guidance = obj({ pin: str(), untrustedGuidance: str() })
 export const Design = obj({ pin: str(), brand: str(), paper: str(), ink: str(), accent: str() })
+export const Feedback = obj({
+  id: str(),
+  revision: str(),
+  key: str(),
+  author: PersonId,
+  name: str(),
+  at: str(),
+  text: str(),
+  resolved: opt(obj({ by: PersonId, at: str() })),
+})
+export const Review = obj({ revision: str(), comments: arr(Feedback) })
 export const Catalog = sites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
   methods: {
+    resolveComment: method(obj({ id: str(), revision: str(), key: str() }), obj({})),
+    review: method(obj({ id: str() }), Review),
+    comment: method(obj({ id: str(), revision: str(), text: str({ min: 1, max: 1500 }) }), obj({})),
     suggestEdit: method(obj({ id: str(), copy: CopyPatch }), obj({})),
     suggestions: method(obj({ id: str() }), arr(CopyPatch)),
     previewDraft: method(obj({ id: str() }), Ticket),
@@ -106,6 +124,18 @@ export const Catalog = sites.thing('catalog', {
     guidance: method(undefined, Guidance),
   },
   ticks: {
+    resolveFeedback: {
+      label: messages.message('resolve'),
+      gives: ['resolveComment'],
+      atLeast: participant,
+      for: 'people',
+    },
+    reviewSite: {
+      label: messages.message('review'),
+      gives: ['review', 'comment'],
+      atLeast: viewer,
+      for: 'people',
+    },
     editDraft: {
       label: messages.message('draft'),
       gives: ['draft', 'saveDraft', 'suggestions', 'previewDraft'],

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { FeedbackLog, reviewRevision, reviewFailed } from './reviews.ts'
 import { draftLocation, editDraft } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
@@ -7,6 +8,7 @@ import { adoptDesign, createSite, listSites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
+  uuidv7,
   callerKeyOf,
   defineFacet,
   forbidden,
@@ -20,7 +22,7 @@ import {
   ThingId,
   WorkspaceId,
 } from '@earendil-works/pi-roam/v1'
-import { Things, thingServer } from '@earendil-works/pi-roam/v1/server'
+import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
   Catalog,
   type CopyPatch,
@@ -138,7 +140,7 @@ export default defineFacet((host) => {
             BACKGROUND_CONTEXT,
           )
           return (
-            member?.ticks.includes('present') === true &&
+            projectRole(member, draft ? 'participant' : 'viewer') &&
             local?.depth === 0 &&
             local.ticks.includes(tick)
           )
@@ -168,7 +170,11 @@ export default defineFacet((host) => {
           host.hostname = `s-${randomBytes(16).toString('hex')}.${parent}`
           if (host.hostname === parent) throw denied()
           const route = await runtime.shared.resolve(process.env.PI_DOABLE_REPO!, site)
-          return { origin: host.origin, code: service.issue(canRead, route, host.origin) }
+          return {
+            origin: host.origin,
+            code: service.issue(canRead, route, host.origin),
+            revision: route.revision,
+          }
         } catch {
           throw denied()
         }
@@ -180,9 +186,12 @@ export default defineFacet((host) => {
   const focus = new Map<string, string>()
   const proposals = new Map<string, Static<typeof Brief>>()
   thingServer(host, Catalog, {
+    values: [FeedbackLog],
     implement: ({ self, caller, workspace, thing }) => {
       const things = self.get(Things, {})
       const gateway = self.get(Gateway, {})
+      const people = self.get(People, {})
+      const log = FeedbackLog.at(self, thing)
       async function access(tick: string) {
         const callerKey = callerKeyOf(caller)
         const local = await things.answerOf({ workspace, thing, callerKey }, BACKGROUND_CONTEXT)
@@ -231,12 +240,16 @@ export default defineFacet((host) => {
           { workspace: root, thing: root, callerKey },
           BACKGROUND_CONTEXT,
         )
+        const minimum =
+          caller.kind !== 'person' || tick === 'browse' || tick === 'reviewSite'
+            ? 'viewer'
+            : tick === 'manageDesigns'
+              ? 'editor'
+              : 'participant'
         if (
           placed?.depth !== 0 ||
           !placed.ticks.includes(tick) ||
-          !member?.ticks.includes('present') ||
-          (tick === 'createSite' && !projectRole(member, 'participant')) ||
-          (tick === 'manageDesigns' && !projectRole(member, 'editor'))
+          !projectRole(member, minimum)
         )
           throw denied()
         return process.env.PI_DOABLE_REPO
@@ -273,6 +286,43 @@ export default defineFacet((host) => {
         }
       }
       return {
+        resolveComment: async ({ id, revision, key }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          await reviewRevision(await access('resolveFeedback'), id)
+          const resolved = { by: caller.person, at: new Date().toISOString() }
+          await log.update((notes) => {
+            const target = notes.find(
+              (n) => n.id === id && n.revision === revision && n.key === key,
+            )
+            if (!target) throw reviewFailed()
+            target.resolved ??= resolved
+            return notes
+          }, ctx)
+          return {}
+        },
+        review: async ({ id }) => {
+          if (caller.kind !== 'person') throw denied()
+          const revision = await reviewRevision(await access('reviewSite'), id)
+          return { revision, comments: log.value.value.filter((note) => note.id === id) }
+        },
+        comment: async ({ id, revision, text }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          if (revision !== (await reviewRevision(await access('reviewSite'), id)) || !text.trim())
+            throw reviewFailed()
+          const person = await people.named({ person: caller.person }, ctx)
+          if (!person) throw denied()
+          const note = {
+            id,
+            revision,
+            key: uuidv7(),
+            author: caller.person,
+            name: person.name,
+            at: new Date().toISOString(),
+            text: text.trim(),
+          }
+          await log.update((notes) => [note, ...notes], ctx)
+          return {}
+        },
         suggestEdit: async ({ id, copy }) => {
           if (
             workspace === process.env.PI_DOABLE_PROJECT ||
