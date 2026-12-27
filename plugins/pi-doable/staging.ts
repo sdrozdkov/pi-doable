@@ -222,14 +222,18 @@ export async function current(
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
   }
 }
+type DeploymentRequest = {
+  repo: string
+  id: string
+  target: Target
+  artifact: string
+  revision: string
+  request: string
+}
+
 export async function deploy(
-  repo: string,
-  id: string,
-  artifact: string,
-  revision: string,
+  { repo, id, target, artifact, revision, request }: DeploymentRequest,
   authorize: () => Promise<string>,
-  target: Target,
-  request: string,
 ) {
   let failure: 'route' | 'access' | 'startup' = 'route'
   let live: Deployment | undefined

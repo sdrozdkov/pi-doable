@@ -1,7 +1,7 @@
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { coordinated, record, recover, type Journal } from './releases.ts'
+import { coordinated, published, record, recover, type Journal } from './releases.ts'
 import { build, links, deploy, current, type Target } from './staging.ts'
 import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -107,7 +107,13 @@ async function merge(
 }
 const pending = new Map<
   string,
-  { previous?: string; result: Result; tree: string; bindingCheckIndex: number; expires: number }
+  {
+    previous?: string
+    result: Result & { request: string }
+    tree: string
+    bindingCheckIndex: number
+    expires: number
+  }
 >()
 export async function release(scope: Scope, candidate?: string, request?: string) {
   const result: Result = {
@@ -179,11 +185,13 @@ export async function release(scope: Scope, candidate?: string, request?: string
             return true
           })
           if (merged) {
-            const outcome = await deploy(repo, id, result.artifact, candidate, authorize, target, result.request!)
+            const { artifact, request } = job.result
+            const outcome = await deploy(
+              { repo, id, target, artifact, revision: candidate, request },
+              authorize,
+            )
             if (outcome === 'live') {
-              result.checks = [...result.checks, 'Health']
-              result.state = 'live'
-              result.message = `Published to ${target}.`
+              Object.assign(result, published(result, target))
             } else {
               result.message = {
                 route: `Merged, but the ${target} route could not be updated. Check server storage and permissions.`,

@@ -33,6 +33,15 @@ export async function record({ log, ctx }: Journal, row: Static<typeof ReleaseRe
   )
 }
 
+export function published(result: Static<typeof ReleaseRecord>['result'], target: Target) {
+  return {
+    ...result,
+    state: 'live',
+    message: `Published to ${target}.`,
+    checks: [...result.checks, 'Health'],
+  }
+}
+
 // Only under coordinated(). A durable intent precedes Git CAS. A descriptor
 // rename commits the switch even if Pi stopped before recording its receipt.
 export async function recover(journal: Journal, { repo, id, target }: Destination) {
@@ -41,16 +50,11 @@ export async function recover(journal: Journal, { repo, id, target }: Destinatio
   for (const row of rows) {
     if (row.result.state !== 'promoting') continue
     const live = await current(repo, id, target)
-    const { request, candidate, artifact, checks } = row.result
+    const { request, candidate, artifact } = row.result
     const switched =
       live && live.request === request && live.revision === candidate && live.artifact === artifact
     const result = switched
-      ? {
-          ...row.result,
-          state: 'live',
-          message: `Published to ${target}.`,
-          checks: [...checks, 'Health'],
-        }
+      ? published(row.result, target)
       : {
           ...row.result,
           state: 'blocked',
