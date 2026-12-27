@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
 import type { Catalog } from './contract.ts'
+import { eventName, hookEvent } from './hook-event.ts'
 import styles from './catalog.module.css'
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
@@ -48,14 +49,14 @@ export function Integrations({ held, id }: Props) {
         [...new Set([...list.available, ...list.inactive])].map((connection) => {
           const bound = list.bound.includes(connection)
           const inactive = list.inactive.includes(connection)
-          const hook = connection.startsWith('hook-')
+          const hook = hookEvent(connection)
           const name =
             connection === 'mock-analytics'
               ? 'Client analytics'
               : connection === 'mock-crm'
                 ? 'Mock CRM'
                 : hook
-                  ? 'Webhook · ' + connection.slice(5)
+                  ? 'Webhook · ' + hook
                   : connection
           return (
             <div key={connection} className={styles.row} style={{ flexWrap: 'wrap' }}>
@@ -93,7 +94,7 @@ export function Integrations({ held, id }: Props) {
                 <button
                   disabled={action.pending}
                   type="button"
-                  onClick={() => configure(connection.slice(5), false)}
+                  onClick={() => configure(hook, false)}
                 >
                   Revoke for site
                 </button>
@@ -120,7 +121,7 @@ export function Integrations({ held, id }: Props) {
           </label>
           <button
             type="button"
-            disabled={action.pending || !/^[a-z][a-z0-9-]{0,31}$/.test(event)}
+            disabled={action.pending || !eventName.test(event)}
             onClick={() => configure(event, true)}
           >
             Approve for site

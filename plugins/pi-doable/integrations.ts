@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, rename, writeFile, appendFile } from 'node:fs/p
 import { join, resolve } from 'node:path'
 import type { PersonId } from '@earendil-works/pi-roam/v1'
 import { validate, listSites } from './catalog.ts'
+import { eventName, hookConnection } from './hook-event.ts'
 import type { draftLocation } from './drafts.ts'
 
 type Phase = 'client' | 'server' | 'hybrid' | 'build'
@@ -16,7 +17,7 @@ export type Integration = {
 type PreviewIntegration = Integration & (
   | { operation: 'track'; phase: 'client'; schema: 'visit' }
   | { operation: 'submit'; phase: 'server'; schema: 'contact' }
-  | { operation: 'send'; phase: 'server'; schema: 'empty' }
+  | { operation: 'send'; phase: 'server'; schema: 'empty'; event: string }
 )
 type Connection = { version: 1; provider: 'mock' | 'development'; integration: PreviewIntegration }
 type Binding = {
@@ -32,7 +33,6 @@ function testPort() {
   return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : undefined
 }
 const policyPath = (repo: string, id: string) => join(storage(repo), id + '.json')
-export const eventName = /^[a-z][a-z0-9-]{0,31}$/
 async function policy(repo: string, id: string): Promise<string[]> {
   const raw = await readFile(policyPath(repo, id), 'utf8').catch((e) => {
     if (e.code !== 'ENOENT') throw e
@@ -115,10 +115,10 @@ async function approved(repo: string, id: string) {
   })
   if (testPort())
     for (const event of await policy(repo, id))
-      registry.set('hook-' + event, {
+      registry.set(hookConnection(event), {
         version: 1,
         provider: 'development',
-        integration: { version: 1, operation: 'send', phase: 'server', schema: 'empty' },
+        integration: { version: 1, operation: 'send', phase: 'server', schema: 'empty', event },
       })
   return registry
 }
@@ -274,7 +274,7 @@ export function previewIntegrations(scope: DraftScope) {
     }
     if (spec.phase === 'client') {
       if (!exact(input, ['event']) || input.event !== 'visit') throw Error('Invalid event')
-    } else if (spec.phase === 'server' && exact(input, [])) await webhook(id, connection.slice(5))
+    } else if (spec.phase === 'server' && exact(input, [])) await webhook(id, spec.event)
     else throw Error('Unexpected phase or input')
     return { ok: true }
   }

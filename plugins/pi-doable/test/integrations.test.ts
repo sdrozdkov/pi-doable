@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
 import { ids, kindServer, Place } from '@earendil-works/pi-roam/v1/testing'
 import { Catalog } from '../contract.ts'
+import { eventName } from '../hook-event.ts'
 import server from '../server.ts'
 
 async function setup(t: TestContext) {
@@ -102,7 +103,14 @@ it('only current project admins can approve and revoke site-specific test hooks'
   await k.role(project, thing, party, 'admin')
   await assert.rejects(approve('trial'))
   await k.role(project, project, party, 'admin')
-  await assert.rejects(approve('https://invalid.test'))
+  for (const event of ['', '1test', 'Trial', 'https://invalid.test', 'a'.repeat(33)]) {
+    assert.equal(eventName.test(event), false)
+    await assert.rejects(approve(event))
+  }
+  for (const event of ['a', 'a-' + '0'.repeat(30)]) {
+    assert.equal(eventName.test(event), true)
+    await approve(event)
+  }
   await approve('trial')
   await k.reload()
   await bind('hook-trial')

@@ -16,12 +16,18 @@ async function invoke(body: Request) {
   if (!result.ok) throw Error()
   return result.json()
 }
+// Only recognize v1 webhook identifiers from the preview list.
+function hookEvent(connection: string) {
+  return /^hook-([a-z][a-z0-9-]{0,31})$/.exec(connection)?.[1]
+}
 function Test({ connection }: { connection: string }) {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [visits, setVisits] = useState(0)
   const crm = connection === 'mock-crm'
   const analytics = connection === 'mock-analytics'
+  const event = hookEvent(connection)
+  if (!crm && !analytics && !event) return null
   async function exercise(form: FormData) {
     setBusy(true)
     setStatus('')
@@ -78,7 +84,7 @@ function Test({ connection }: { connection: string }) {
           ? copy.submit
           : analytics
             ? copy.track
-            : copy.send.replace('{event}', connection.slice(5))}
+            : copy.send.replace('{event}', event ?? '')}
       </button>
       <p role="status" className="mt-2 text-sm">
         {status}

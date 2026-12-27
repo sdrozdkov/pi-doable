@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { FeedbackLog, reviewRevision, reviewFailed } from './reviews.ts'
-import { eventName, connections, configureHook, previewIntegrations } from './integrations.ts'
+import { eventName } from './hook-event.ts'
+import { connections, configureHook, previewIntegrations } from './integrations.ts'
 import { draftLocation, editDraft } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
@@ -256,7 +257,11 @@ export default defineFacet((host) => {
               : tick === 'manageHooks'
                 ? 'admin'
                 : 'participant'
-        if (placed?.depth !== 0 || !placed.ticks.includes(tick) || !projectRole(member, minimum))
+        if (
+          placed?.depth !== 0 ||
+          !placed.ticks.includes(tick) ||
+          !projectRole(member, minimum)
+        )
           throw denied()
         return process.env.PI_DOABLE_REPO
       }
