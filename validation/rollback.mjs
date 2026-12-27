@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, copyFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
+import { recoveryDrill } from './restore.mjs'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
 
 function running(digest) {
@@ -107,7 +108,7 @@ export async function draftFlow({
     const other = 'Garden Club'
     const otherHeading = 'Community planting day'
     await create(other)
-    await publish(otherHeading)
+    const gardenRevision = await publish(otherHeading)
     const gardenRoute = async () => {
       const tab = await open(other, otherHeading)
       await tab.close()
@@ -125,9 +126,15 @@ export async function draftFlow({
       )
       return { digest, container: running(digest) }
     }
-    const garden = await gardenRoute()
+    let garden = await gardenRoute()
     await create(name)
     const first = await publish(heading)
+    const drill = process.env.RESTORE_SMOKE === '1' && recoveryDrill(fixtureRoot, server.dataDir)
+    if (drill) {
+      await server.stop(ctx)
+      drill.earlier()
+      server = await restart()
+    }
     await page.goto(editor.path)
     await selectSite(name)
     await button(page, 'Edit session draft').click()
@@ -136,7 +143,48 @@ export async function draftFlow({
     const before = await open(name, 'Sunday clay club')
     await before.waitForLoadState('networkidle')
     await shot(before, 'before')
+    if (drill) {
+      await server.stop(ctx)
+      drill.recover([gardenRevision, first, second])
+      server = await restart()
+      await page.goto(editor.path)
+      await selectSite(name)
+      await button(page, 'Production releases').click()
+      const warning = page.getByText('Live route mismatch: no matching release receipt.', {
+        exact: true,
+      })
+      await warning.waitFor()
+      await page.getByText(first, { exact: true }).waitFor()
+      assert.equal(await page.getByText(second, { exact: true }).count(), 0)
+      await warning.evaluate((e) => e.scrollIntoView({ block: 'start' }))
+      await shot(page, 'skew')
+      await server.stop(ctx)
+      drill.align()
+    }
     server = await restart()
+    if (drill) {
+      assert.equal(head(), second)
+      const reloaded = await gardenRoute()
+      assert.equal(reloaded.digest, garden.digest)
+      assert.notEqual(reloaded.container, garden.container)
+      garden = reloaded
+      await open(name, 'Sunday clay club')
+      await server.host.root(
+        async (c) => {
+          const ref = await c.get(Catalog.contract, { workspace: editor.workspace, thing })
+          const rows = await ref.releases({ id: 'open-studio', target: 'production' }, c)
+          assert.deepEqual(
+            rows.map((r) => r.result.candidate),
+            [second, first],
+          )
+          assert.ok(rows[0].routed && !rows.some((r) => r.mismatch))
+          running(rows[0].result.artifact)
+        },
+        ctx,
+        { principal: { kind: 'person', person: editor.person } },
+      )
+      console.log('PASS: older Pi warning, aligned history, running image and Viewer route')
+    }
     await page.goto(editor.path)
     await selectSite(name)
     await button(page, 'Production releases').click()
