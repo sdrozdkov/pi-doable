@@ -110,6 +110,7 @@ export const Release = obj({
 })
 export const ReleaseRecord = obj({
   routed: opt(bool()),
+  mismatch: opt(bool()),
   id: str(),
   target: str(),
   actor: PersonId,

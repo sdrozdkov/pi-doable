@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { it, type TestContext } from 'node:test'
 import { fixture, stagingFixture } from './publish-fixture.ts'
@@ -163,4 +164,21 @@ it('keeps the healthy route on probe failure and rejects a concurrent stale roll
     (await rows()).find((row) => row.routed)?.result.request,
     attempts.find((r) => r.state === 'live')!.request,
   )
+})
+
+it('reports a mismatched live digest and allows restoring the same request', async (t) => {
+  const { repo, first, restore, rows } = await setup(t)
+  const path = repo + '.staging/studio.json'
+  const live = JSON.parse(readFileSync(path, 'utf8'))
+  live.artifact = 'sha256:' + 'b'.repeat(64)
+  writeFileSync(path, JSON.stringify(live))
+  const [receipt] = await rows()
+  assert.ok(!receipt.routed)
+  assert.equal(receipt.mismatch, true)
+  const review = await restore(first.request!)
+  assert.equal(review.state, 'ready', review.message)
+  assert.match(review.message, /mismatch/i)
+  const restored = await restore(first.request!, review.request)
+  assert.equal(restored.state, 'live', restored.message)
+  assert.equal((await rows())[0].routed, true)
 })

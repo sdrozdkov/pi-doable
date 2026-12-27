@@ -87,7 +87,7 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
               {review.message}
             </p>
           )}
-          {rows.map(({ actor, at, result, routed }) => (
+          {rows.map(({ actor, at, result, routed, mismatch }) => (
             <div key={result.request} className={styles.note}>
               <div className={styles.row}>
                 <strong>
@@ -99,6 +99,7 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
                   · {result.state === 'live' ? 'Successful release' : 'Failed attempt'}
                 </strong>
                 {routed && <small>Current route</small>}
+                {mismatch && <strong>Live revision or image mismatches this receipt.</strong>}
               </div>
               <p>{result.message}</p>
               <p>

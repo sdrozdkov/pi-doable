@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import type { Release } from './contract.ts'
 import type { Scope } from './publish.ts'
-import { coordinated, published, record, recover, type Journal } from './releases.ts'
+import { coordinated, matches, published, record, recover, type Journal } from './releases.ts'
 import { current, deploy, retained } from './staging.ts'
 import { checkBindings } from './release-bindings.ts'
 
@@ -43,9 +43,12 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
         ...denied,
         message: 'Cannot read the target route. Check server storage before retrying.',
       }
-    if (request === undefined && live?.request === source)
+    if (request === undefined && matches(live, prior))
       return { ...denied, message: 'This release is already routed.' }
-    const previous = live?.project
+    const previous = live && JSON.stringify([live.project, live.request, live.revision, live.artifact])
+    const warning = live && !rows.some((row) => matches(live, row.result))
+      ? 'Live route mismatch: no matching release receipt. '
+      : ''
     const label = retry ? 'Retry' : 'Rollback'
     const { candidate, artifact, shared } = prior
     const result: Result = {
@@ -57,7 +60,7 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
       shared,
       state: 'ready',
       message: live
-        ? `Replace ${target} revision ${live.revision.slice(0, 10)} with this image?`
+        ? `${warning}Replace ${target} revision ${live.revision.slice(0, 10)} with this image?`
         : `Deploy this image to ${target}?`,
       checks: [],
     }

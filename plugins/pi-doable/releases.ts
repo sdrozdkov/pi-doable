@@ -42,7 +42,7 @@ export function published(result: Static<typeof ReleaseRecord>['result'], target
   }
 }
 
-function matches(
+export function matches(
   live: Awaited<ReturnType<typeof current>>,
   { request, candidate, artifact }: Static<typeof ReleaseRecord>['result'],
 ) {
@@ -60,7 +60,10 @@ export function history(journal: Journal, destination: Destination) {
     const rows = await recover(journal, destination)
     const { repo, id, target } = destination
     const live = await current(repo, id, target).catch(() => undefined)
-    return rows.map((row) => (matches(live, row.result) ? { ...row, routed: true } : row))
+    return rows.map((row) => {
+      if (!live?.request || live.request !== row.result.request) return row
+      return matches(live, row.result) ? { ...row, routed: true } : { ...row, mismatch: true }
+    })
   })
 }
 
