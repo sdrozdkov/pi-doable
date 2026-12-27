@@ -6,16 +6,17 @@ import styles from './catalog.module.css'
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & {
   id: string
+  pinned: string | undefined
+  pin: (revision: string) => void
   prepared: Static<typeof Ticket> | undefined
 }
 
-export function ReviewPanel({ held, id, prepared }: Props) {
+export function ReviewPanel({ held, id, prepared, pinned, pin }: Props) {
   const review = held.can.reviewSite
   const resolve = held.can.resolveFeedback
   const action = useAction(held)
   const [snapshot, setSnapshot] = useState<Static<typeof Review>>()
   const [text, setText] = useState('')
-  const [pinned, pin] = useState<string>()
   async function load() {
     if (!review) return
     const result = await action.run((ctx) => review.review({ id }, ctx))
@@ -73,7 +74,7 @@ export function ReviewPanel({ held, id, prepared }: Props) {
                 value={text}
                 placeholder="Share feedback with the project"
                 onChange={(e) => {
-                  pin(revision)
+                  if (!pinned) pin(revision)
                   setText(e.target.value)
                 }}
               />

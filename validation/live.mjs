@@ -324,7 +324,22 @@ try {
     stage = 'revision review'
     await (
       await import('./review.mjs')
-    ).reviewFlow({ previews, server, store, pi, path, session, thing, ctx, Things, callerKeyOf })
+    ).reviewFlow({
+      previews,
+      server,
+      store,
+      pi,
+      path,
+      session,
+      thing,
+      ctx,
+      workspace,
+      by,
+      sessionOf,
+      sessions: await import(
+        pathToFileURL(join(process.env.ROAM_ROOT, 'dist/plugins/sessions/contract.js'))
+      ),
+    })
   }
   if (drafts) {
     stage = 'session drafts'

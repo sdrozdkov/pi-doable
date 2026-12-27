@@ -90,6 +90,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const action = useAction(held)
   const browse = held.can.browse
   const create = held.can.createSite
+  // A search or the creation form can unmount a card while its preview stays open.
+  const [pins, setPins] = useState(new Map<string, string>())
   const [launch, setLaunch] = useState<{ id: string; ticket: Static<typeof Ticket> }>()
   useEffect(() => {
     if (launch) {
@@ -267,6 +269,10 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                 key={'review:' + workspace}
                 held={held}
                 id={site.id}
+                pinned={pins.get(`${workspace}:${site.id}`)}
+                pin={(revision) =>
+                  setPins((old) => new Map(old).set(`${workspace}:${site.id}`, revision))
+                }
                 prepared={launch?.id === site.id ? launch.ticket : undefined}
               />
               <DraftEditor key={workspace} held={held} id={site.id} />

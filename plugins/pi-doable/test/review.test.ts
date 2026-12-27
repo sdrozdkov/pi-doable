@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
 import { ids, kindServer, Place } from '@earendil-works/pi-roam/v1/testing'
 import { Catalog } from '../contract.ts'
+import { assertViewerCatalog } from './viewer.ts'
 import server from '../server.ts'
 
 it('a Viewer reviews a shared revision from another session; feedback survives restart', async (t) => {
@@ -93,18 +94,7 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
     ref.create!({ name: 'Concert', goal: 'Book seats' }, c),
   )
   await k.holding(bob, b, thing, async (ref, c) => {
-    for (const name of [
-      'draft',
-      'previewDraft',
-      'saveDraft',
-      'suggestEdit',
-      'create',
-      'publishDesign',
-      'checkRelease',
-      'publish',
-      'resolveComment',
-    ])
-      assert.equal(Reflect.get(ref, name), undefined, name)
+    assertViewerCatalog(ref)
     assert.deepEqual((await ref.review!({ id: other.id }, c)).comments, [])
     await assert.rejects(ref.comment!(feedback, c)) // shared ref advanced
     await assert.rejects(ref.comment!({ ...feedback, revision: 'HEAD' }, c))
