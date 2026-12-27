@@ -6,6 +6,13 @@ import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-ro
 import type { Catalog, Draft, CopyPatch, Ticket } from './contract.ts'
 import styles from './catalog.module.css'
 
+const messages = {
+  opened: '',
+  dirty: 'Unsaved changes',
+  suggestion: 'Suggestion loaded · not saved',
+  saved: 'Draft saved.',
+}
+
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
 export function DraftEditor({ held, id }: Props) {
   const edit = held.can.editDraft
@@ -13,7 +20,7 @@ export function DraftEditor({ held, id }: Props) {
   const [draft, setDraft] = useState<Static<typeof Draft>>()
   const [patch, setPatch] = useState<Static<typeof CopyPatch>>()
   const [ticket, setTicket] = useState<Static<typeof Ticket> & { expiresAt: number }>()
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState<keyof typeof messages>('opened')
   useEffect(() => {
     if (!ticket) return
     const remaining = ticket.expiresAt - performance.now()
@@ -32,7 +39,7 @@ export function DraftEditor({ held, id }: Props) {
     const result = await action.run((c) => edit!.draft({ id }, c))
     if (result.kind !== 'done') return
     setDraft(result.value)
-    setStatus('')
+    setStatus('opened')
     const suggestions = await action.run((c) => edit!.suggestions({ id }, c))
     setPatch(suggestions.kind === 'done' ? suggestions.value[0] : undefined)
     await prepare()
@@ -53,7 +60,7 @@ export function DraftEditor({ held, id }: Props) {
       maxLength,
       onChange: (e: { target: { value: string } }) => {
         setDraft({ ...draft, copy: { ...draft.copy, [key]: e.target.value } })
-        setStatus('Unsaved changes')
+        setStatus('dirty')
       },
     }
     return (
@@ -73,7 +80,7 @@ export function DraftEditor({ held, id }: Props) {
         )
         if (result.kind !== 'done') return
         setDraft(result.value)
-        setStatus('Draft saved.')
+        setStatus('saved')
         await prepare()
       }}
     >
@@ -116,7 +123,7 @@ export function DraftEditor({ held, id }: Props) {
             onClick={() => {
               setDraft({ ...draft, copy: { ...draft.copy, ...patch } })
               setPatch(undefined)
-              setStatus('Suggestion loaded · not saved')
+              setStatus('suggestion')
             }}
           >
             Review suggestion
@@ -124,7 +131,7 @@ export function DraftEditor({ held, id }: Props) {
         )}
         {field('heading', 'Headline', 120)}
         {field('description', 'Introduction', 500)}
-        <details open={status.startsWith('Suggestion')}>
+        <details open={status === 'suggestion'}>
           <summary>Brand, audience & button</summary>
           {field('brand', 'Brand', 80)}
           {field('audience', 'Audience message', 240)}
@@ -132,7 +139,7 @@ export function DraftEditor({ held, id }: Props) {
         </details>
         <div className={styles.row}>
           <button className={styles.primary}>Save draft</button>
-          <span role="status">{status}</span>
+          <span role="status">{messages[status]}</span>
         </div>
       </fieldset>
       <Integrations held={held} id={id} />
@@ -141,7 +148,7 @@ export function DraftEditor({ held, id }: Props) {
         key={draft.version}
         held={held}
         id={id}
-        disabled={action.pending || status.startsWith('Unsaved') || status.startsWith('Suggestion')}
+        disabled={action.pending || status === 'dirty' || status === 'suggestion'}
       />
     </form>
   )
