@@ -22,6 +22,10 @@ export CHROME_BIN=/absolute/path/to/chrome-headless-shell
 
 For the browser step alone: `EVIDENCE=1 sh validation/catalog.sh`. Omit EVIDENCE to avoid writing screenshots. The catalog fixture allocates loopback ports dynamically. The older standalone operation test uses port 49287. Do not enable the unrelated `COMPOSE_SMOKE` unless port 5174 is available.
 
+## Review replay update
+
+The original captures predate the overlapping-ID regression. In the updated replay, Field Notes has the ID `open-studio-summer`. Selecting Open Studio originally showed two cards; it now shows one. A spaces-only CTA originally exposed no named action; it now exposes “Find out more”. Opening Field Notes originally changed the Open Studio tab to Field Notes on reload. Both tabs now retain their own sites on reload and navigation in the same profile, with wildcard DNS simulated in Chromium.
+
 ## Assertions and limits
 
 - Operation test: Viewer creation denied, bad ID and invalid pin rejected, missing starter leaves no entry, retry and duplicate race yield exactly one site, malformed manifests skipped, worker selection, revoked access.

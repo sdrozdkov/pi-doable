@@ -1,14 +1,17 @@
-import { projectRole } from './project-role.ts'
 import { current } from './staging.ts'
 import { release } from './publish.ts'
-import { draftLocation, editDraft } from './drafts.ts'
+import { randomBytes } from 'node:crypto'
+import { FeedbackLog, reviewRevision, reviewFailed } from './reviews.ts'
+import { eventName, connections, configureHook, previewIntegrations } from './integrations.ts'
+import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
-import type { Static } from '@earendil-works/pi-roam/v1'
+import type { Context, Static } from '@earendil-works/pi-roam/v1'
 import { adoptDesign, createSite, listSites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
+  uuidv7,
   callerKeyOf,
   defineFacet,
   forbidden,
@@ -22,7 +25,7 @@ import {
   ThingId,
   WorkspaceId,
 } from '@earendil-works/pi-roam/v1'
-import { Things, thingServer } from '@earendil-works/pi-roam/v1/server'
+import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
   Catalog,
   type CopyPatch,
@@ -34,6 +37,7 @@ import {
 } from './contract.ts'
 import { startPreview } from './gateway.ts'
 import { sites } from './plugin.ts'
+import { projectRole } from './project-role.ts'
 
 // Server-only singleton: the listener and its permission reader must outlive a page hold.
 const Gateway = sites.local('gateway', {
@@ -88,7 +92,15 @@ export default defineFacet((host) => {
             draftOrigin && process.env.PI_DOABLE_REPO
               ? await draftPreviews(process.env.PI_DOABLE_REPO)
               : undefined
-          const config = { draftOrigin, origin, piOrigin, upstream, port, relayKey }
+          const config = {
+            sharedHosts: !!process.env.PI_DOABLE_REPO,
+            draftOrigin,
+            origin,
+            piOrigin,
+            upstream,
+            port,
+            relayKey,
+          }
           const service = startPreview(config)
           await service.ready
           return { drafts, draftOrigin, service, project, origin, shared: sharedPreviews() }
@@ -132,7 +144,7 @@ export default defineFacet((host) => {
             BACKGROUND_CONTEXT,
           )
           return (
-            member?.ticks.includes('present') === true &&
+            projectRole(member, draft ? 'participant' : 'viewer') &&
             local?.depth === 0 &&
             local.ticks.includes(tick)
           )
@@ -164,17 +176,30 @@ export default defineFacet((host) => {
             host.hostname = 'd-' + key.slice(0, 40) + '.' + host.hostname
             if (host.hostname === new URL(origin).hostname) throw denied()
             await editDraft(repo, workspace, person, site)
-            const { route, touch, alive } = await runtime.drafts.resolve(key, src)
+            const { route, touch, alive, linkWindowMs } = await runtime.drafts.resolve(key, src)
+            const integration = previewIntegrations(repo, workspace, person, site)
             return {
               origin: host.origin,
-              code: service.issue(() => alive() && canRead(), { ...route, touch }, host.origin),
+              linkWindowMs,
+              code: service.issue(
+                () => alive() && canRead(),
+                { ...route, touch, integration },
+                host.origin,
+              ),
             }
           }
-          const route =
-            site === undefined
-              ? undefined
-              : await runtime.shared.resolve(process.env.PI_DOABLE_REPO!, site)
-          return { origin, code: service.issue(canRead, route) }
+          if (site === undefined) return { origin, code: service.issue(canRead) }
+          // Root-relative links, assets and HMR must all retain this launch's cookie.
+          const host = new URL(origin)
+          const parent = host.hostname
+          host.hostname = `s-${randomBytes(16).toString('hex')}.${parent}`
+          if (host.hostname === parent) throw denied()
+          const route = await runtime.shared.resolve(process.env.PI_DOABLE_REPO!, site)
+          return {
+            origin: host.origin,
+            code: service.issue(canRead, route, host.origin),
+            revision: route.revision,
+          }
         } catch {
           throw denied()
         }
@@ -185,20 +210,24 @@ export default defineFacet((host) => {
   const edits = new Map<string, Static<typeof CopyPatch>>()
   const focus = new Map<string, string>()
   const proposals = new Map<string, Static<typeof Brief>>()
+  const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
   thingServer(host, Catalog, {
+    values: [FeedbackLog],
     implement: ({ self, caller, workspace, thing }) => {
       const things = self.get(Things, {})
       const gateway = self.get(Gateway, {})
-      async function access(tick: string) {
-        const callerKey = callerKeyOf(caller)
+      const people = self.get(People, {})
+      const log = FeedbackLog.at(self, thing)
+      async function access(tick: string, principal = caller) {
+        const callerKey = callerKeyOf(principal)
         const local = await things.answerOf({ workspace, thing, callerKey }, BACKGROUND_CONTEXT)
         const project = process.env.PI_DOABLE_PROJECT
         // Agents have a native session role, not necessarily a project role.
         // Use the owner only to locate the inherited thing, never to supply
         // authorization. The worker can propose, not create or launch.
         if (
-          caller.kind === 'agent' &&
-          caller.session === workspace &&
+          principal.kind === 'agent' &&
+          principal.session === workspace &&
           local?.depth === 1 &&
           local.ticks.includes(tick) &&
           project &&
@@ -237,12 +266,15 @@ export default defineFacet((host) => {
           { workspace: root, thing: root, callerKey },
           BACKGROUND_CONTEXT,
         )
-        if (
-          placed?.depth !== 0 ||
-          !placed.ticks.includes(tick) ||
-          (tick === 'publishStage' && !projectRole(member, 'participant')) ||
-          !member?.ticks.includes('present')
-        )
+        const minimum =
+          principal.kind !== 'person' || tick === 'browse' || tick === 'reviewSite'
+            ? 'viewer'
+            : tick === 'manageDesigns'
+              ? 'editor'
+              : tick === 'manageHooks'
+                ? 'admin'
+                : 'participant'
+        if (placed?.depth !== 0 || !placed.ticks.includes(tick) || !projectRole(member, minimum))
           throw denied()
         return process.env.PI_DOABLE_REPO
       }
@@ -260,11 +292,19 @@ export default defineFacet((host) => {
         if (focus.size >= 256) focus.delete(focus.keys().next().value!)
         focus.set(key, id)
       }
-      async function draft(id: string, change?: Static<typeof DraftChange>) {
+      async function draft(id: string, ctx: Context, change?: Static<typeof DraftChange>) {
         const repo = await access('editDraft')
         if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
         try {
-          return await editDraft(repo, workspace, caller.person, id, change)
+          const save = change && {
+            change,
+            authorize: async () => {
+              const current = await access('editDraft')
+              ctx.abortSignal?.throwIfAborted()
+              return current
+            },
+          }
+          return await editDraft(repo, workspace, caller.person, id, save)
         } catch {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
@@ -288,6 +328,21 @@ export default defineFacet((host) => {
         const repo = await authorize()
         return release({ repo, workspace, person: caller.person, id, target, authorize }, candidate)
       }
+      async function bindings(id: string, change?: { connection: string; enabled: boolean }) {
+        const repo = await access('editDraft')
+        if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
+        try {
+          await editDraft(repo, workspace, caller.person, id)
+          const { dir } = draftLocation(repo, workspace, caller.person, id)
+          return await withDraftLock(dir, () =>
+            connections(repo, workspace, caller.person, id, change),
+          )
+        } catch {
+          throw invalid('args', 'Connection unavailable', {
+            message: messages.message('integrationError'),
+          })
+        }
+      }
       return {
         openStaging: async ({ id }, ctx) => {
           if (caller.kind !== 'person') throw denied()
@@ -298,6 +353,89 @@ export default defineFacet((host) => {
         },
         checkRelease: ({ id, target }) => staging({ id, target }),
         publish: staging,
+        resolveComment: async ({ id, revision, key }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          await reviewRevision(await access('resolveFeedback'), id)
+          const resolved = { by: caller.person, at: new Date().toISOString() }
+          await log.update((notes) => {
+            const target = notes.find(
+              (n) => n.id === id && n.revision === revision && n.key === key,
+            )
+            if (!target) throw reviewFailed()
+            target.resolved ??= resolved
+            return notes
+          }, ctx)
+          return {}
+        },
+        review: async ({ id }) => {
+          if (caller.kind !== 'person') throw denied()
+          const revision = await reviewRevision(await access('reviewSite'), id)
+          return { revision, comments: log.value.value.filter((note) => note.id === id) }
+        },
+        comment: async ({ id, revision, text }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          if (revision !== (await reviewRevision(await access('reviewSite'), id)) || !text.trim())
+            throw reviewFailed()
+          const person = await people.named({ person: caller.person }, ctx)
+          if (!person) throw denied()
+          const note = {
+            id,
+            revision,
+            key: uuidv7(),
+            author: caller.person,
+            name: person.name,
+            at: new Date().toISOString(),
+            text: text.trim(),
+          }
+          await log.update((notes) => [note, ...notes], ctx)
+          return {}
+        },
+        allowHookProposal: async ({ id }) => {
+          if (
+            caller.kind !== 'person' ||
+            workspace === process.env.PI_DOABLE_PROJECT ||
+            !(await listSites(await access('manageHooks'))).some((site) => site.id === id)
+          )
+            throw denied()
+          if (hookProposals.size >= 128) hookProposals.delete(hookProposals.keys().next().value!)
+          hookProposals.set(key + ':' + id, { person: caller.person, expires: Date.now() + 600000 })
+          return {}
+        },
+        suggestHook: async ({ id, event }) => {
+          if (caller.kind !== 'agent' || caller.session !== workspace || !eventName.test(event))
+            throw denied()
+          await access('propose')
+          const slot = key + ':' + id
+          const grant = hookProposals.get(slot)
+          if (!grant) throw denied()
+          await access('manageHooks', { kind: 'person', person: grant.person })
+          if (grant !== hookProposals.get(slot) || grant.event || grant.expires <= Date.now())
+            throw denied()
+          grant.event = event
+          return {}
+        },
+        hookProposal: async ({ id }) => {
+          if (caller.kind !== 'person') throw denied()
+          await access('manageHooks')
+          const grant = hookProposals.get(key + ':' + id)
+          return grant?.person === caller.person && grant.expires > Date.now()
+            ? (grant.event ?? '')
+            : ''
+        },
+        configureHook: async (request) => {
+          if (caller.kind !== 'person') throw denied()
+          const repo = await access('manageHooks')
+          try {
+            await configureHook(repo, caller.person, request)
+            return {}
+          } catch {
+            throw invalid('args', 'Connection unavailable', {
+              message: messages.message('integrationError'),
+            })
+          }
+        },
+        connections: ({ id }) => bindings(id),
+        bindPreview: (change) => bindings(change.id, change),
         suggestEdit: async ({ id, copy }) => {
           if (
             workspace === process.env.PI_DOABLE_PROJECT ||
@@ -322,8 +460,8 @@ export default defineFacet((host) => {
             ctx,
           )
         },
-        draft: ({ id }) => draft(id),
-        saveDraft: (change) => draft(change.id, change),
+        draft: ({ id }, ctx) => draft(id, ctx),
+        saveDraft: (change, ctx) => draft(change.id, ctx, change),
         suggest: async (brief) => {
           await access('propose')
           if (proposals.size >= 128) proposals.delete(proposals.keys().next().value!)

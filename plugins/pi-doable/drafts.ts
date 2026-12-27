@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, lstat, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, lstat, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { PersonId, Static, WorkspaceId } from '@earendil-works/pi-roam/v1'
 import type { DraftChange } from './contract.ts'
@@ -32,7 +32,7 @@ export async function editDraft(
   workspace: WorkspaceId,
   person: PersonId,
   id: string,
-  change?: Static<typeof DraftChange>,
+  save?: { change: Static<typeof DraftChange>; authorize: () => Promise<string> },
 ) {
   const { dir, src } = draftLocation(repo, workspace, person, id)
   return withDraftLock(dir, async () => {
@@ -49,13 +49,20 @@ export async function editDraft(
     if (!(await lstat(file)).isFile()) throw Error('Unsafe copy')
     let raw = await readFile(file, 'utf8')
     let copy = JSON.parse(raw)
-    if (change) {
+    if (save) {
+      const { change } = save
       if (change.version !== digest(raw)) throw Error('Stale edit')
       copy = { ...copy, ...change.copy }
       raw = JSON.stringify(copy, null, 2) + '\n'
       const temp = join(src, '.edit-' + randomUUID())
       await writeFile(temp, raw, { flag: 'wx' })
-      await rename(temp, file)
+      try {
+        if ((await save.authorize()) !== repo) throw Error('Draft repository changed')
+        await rename(temp, file)
+      } catch (error) {
+        await rm(temp, { force: true })
+        throw error
+      }
     }
     return { base, shared, version: digest(raw), copy }
   })

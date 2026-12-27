@@ -24,6 +24,8 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const review = process.env.REVIEW_FLOW === '1'
+const integrations = process.env.INTEGRATIONS === '1'
 const drafts = process.env.DRAFTS === '1'
 const design = process.env.DESIGN_FLOW === '1'
 const catalog = process.env.CATALOG === '1'
@@ -79,7 +81,7 @@ try {
   const temp = tcp(),
     port = await listen(temp)
   temp.close()
-  const origin = `https://127.0.0.1:${await ingress(() => port)}`
+  const origin = `https://${catalog ? 'shared.test' : '127.0.0.1'}:${await ingress(() => port)}`
   const host = `pi.test:${await ingress(() => piPort)}`,
     pi = `https://${host}`
   stage = 'testServer'
@@ -116,7 +118,7 @@ try {
     PI_DOABLE_PORT: String(port),
     ...(drafts && {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
-      PI_DOABLE_IDLE_SECONDS: '16',
+      PI_DOABLE_IDLE_SECONDS: integrations ? '120' : '16',
       PI_DOABLE_DRAFT_LIMIT: '2',
       PI_DOABLE_CPUS: '1',
     }),
@@ -193,7 +195,7 @@ try {
     executablePath: process.env.CHROME_BIN,
     args: [
       '--no-proxy-server',
-      '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP *.drafts.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      '--host-resolver-rules=MAP pi.test 127.0.0.1, MAP *.shared.test 127.0.0.1, MAP *.drafts.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     ],
   })
   const previews = []
@@ -256,7 +258,7 @@ try {
       }
     }, ctx)
     stage = `${role} prepare`
-    if (drafts) {
+    if (drafts || review) {
       previews.push({ role, width, context, page, person: member.person })
       continue
     }
@@ -273,7 +275,11 @@ try {
             assert.equal(ref.create, undefined)
             if (role === 'participant')
               await ref.suggest(
-                { name: 'Field Notes', goal: 'A monthly journal of quiet places and wild trails.' },
+                {
+                  id: 'open-studio-summer',
+                  name: 'Field Notes',
+                  goal: 'A monthly journal of quiet places and wild trails.',
+                },
                 c,
               )
             else assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
@@ -287,14 +293,14 @@ try {
         thing,
         workspace: fresh,
       })
-      await (
+      const preview = await (
         await (design ? import('./design.mjs') : import('./catalog.mjs'))
       ).catalogFlow({ page, context, width, pi, path: url, origin, role })
       await store.unsetRole(
         { workspace, party: { kind: 'person', person: member.person }, caller: by },
         ctx,
       )
-      assert.equal((await context.request.get(origin)).status(), 403)
+      assert.equal((await preview.reload()).status(), 403)
       continue
     }
     await page.goto(pi + path)
@@ -314,12 +320,20 @@ try {
     assert(ws.url().startsWith(origin.replace('https', 'wss') + '/'))
     previews.push({ preview, ws, person: member.person })
   }
+  if (review) {
+    stage = 'revision review'
+    await (
+      await import('./review.mjs')
+    ).reviewFlow({ previews, server, store, pi, path, session, thing, ctx, Things, callerKeyOf })
+  }
   if (drafts) {
     stage = 'session drafts'
     await (
-      await (process.env.PUBLISH_FLOW === '1' ? import('./publish.mjs') : import('./drafts.mjs'))
+      await import(process.env.PUBLISH_FLOW === '1' ? './publish.mjs' : integrations ? './integrations.mjs' : './drafts.mjs')
     ).draftFlow({
       previews,
+      listen,
+      listeners,
       server,
       store,
       by,

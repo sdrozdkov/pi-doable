@@ -19,7 +19,7 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
     const [tab] = await Promise.all([context.waitForEvent('page'), open.click()])
     await tab.getByRole('heading', { name }).waitFor()
     await tab.waitForLoadState('networkidle')
-    assert.equal(tab.url(), origin + '/')
+    assert(new URL(tab.url()).host.endsWith('.' + new URL(origin).host))
     const action = tab.getByRole('link', { name: 'Find out more' })
     assert.equal(
       await action.evaluate((el) => getComputedStyle(el).backgroundColor),
@@ -27,8 +27,16 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
     )
     assert.equal(
       await action.evaluate((el) => getComputedStyle(el).borderTopLeftRadius),
-      next ? '999px' : '0px',
+      next ? '999px' : '6px',
     )
+    if (!next) {
+      assert.equal(await action.evaluate((el) => getComputedStyle(el).letterSpacing), '2px')
+      assert.equal(
+        await tab.evaluate(async () => (await document.fonts.load('16px BrandFont', 'i')).length),
+        1,
+      )
+      assert.match(await action.evaluate((el) => getComputedStyle(el).fontFamily), /BrandFont/)
+    }
     assert.match(
       await tab
         .locator('main span')
@@ -38,24 +46,30 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
     )
     assert(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await shot(tab, next ? 'updated' : 'pinned')
-    await tab.close()
+    return tab
   }
+  let last
   if (role === 'editor') {
     const source = readFileSync('fixtures/cove.json', 'utf8')
     const publish = async (input, pin) => {
       await systems.click()
       const json = page.getByLabel('Adaptation JSON')
       const { originals, ...reviewed } = JSON.parse(input)
-      await page
-        .getByLabel('Original files')
-        .setInputFiles(
-          Object.entries(originals).map(([name, text]) => ({
-            name,
-            mimeType: 'text/plain',
-            buffer: Buffer.from(text),
-          })),
-        )
-      await page.getByText('4 files attached. Review the adaptation before publishing.').waitFor()
+      if (pin === 'cove@1.0.0') {
+        reviewed.tokens.font = { woff2: 'dot.woff2', fallback: 'serif' }
+        const css = 'border-radius: 6px; letter-spacing: 2px;'
+        originals['theme.css'] += `\n.cta { ${css} }`
+        reviewed.components.button = { css }
+      }
+      await page.getByLabel('Original files').setInputFiles([
+        { name: 'dot.woff2', mimeType: 'font/woff2', buffer: readFileSync('fixtures/dot.woff2') },
+        ...Object.entries(originals).map(([name, text]) => ({
+          name,
+          mimeType: 'text/plain',
+          buffer: Buffer.from(text),
+        })),
+      ])
+      await page.getByText('5 files attached. Review the adaptation before publishing.').waitFor()
       const attached = JSON.parse(await json.inputValue()).originals
       assert.equal(
         Buffer.from(attached['button.jsx'].split(',')[1], 'base64').toString(),
@@ -93,11 +107,12 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
     await card('First Editions').getByText('Cove Press / cove@2.0.0').waitFor()
     await card('Print Club').getByText('Cove Press / cove@1.0.0').waitFor()
     await shot(page, 'adoption')
-    await preview('First Editions', true)
+    last = await preview('First Editions', true)
   } else {
     await card('Print Club').getByText('Cove Press / cove@1.0.0').waitFor()
     assert.equal(await systems.count(), 0)
-    await preview('Print Club')
+    last = await preview('Print Club')
   }
   console.log('PASS design previews', role)
+  return last
 }

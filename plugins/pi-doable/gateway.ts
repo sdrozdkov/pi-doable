@@ -1,11 +1,17 @@
 import { randomBytes } from 'node:crypto'
 import { createServer, request, type IncomingMessage } from 'node:http'
 
-type Route = { touch?: () => void; target: URL; authorization: string }
+type Route = {
+  integration?: (body: unknown) => Promise<unknown>
+  touch?: () => void
+  target: URL
+  authorization: string
+}
 type Grant = Route & { origin: string; expires: number; canRead: () => boolean | Promise<boolean> }
 type Config = {
   origin: string
   draftOrigin?: string
+  sharedHosts?: boolean
   piOrigin: string
   port: number
   upstream?: string
@@ -17,7 +23,15 @@ const token = () => randomBytes(32).toString('hex')
 
 // One trusted, loopback-only listener per configured preview. The HTTPS ingress
 // forwards only the dedicated preview hostname, never Pi's own origin.
-export function startPreview({ origin, piOrigin, port, draftOrigin, upstream, relayKey }: Config) {
+export function startPreview({
+  origin,
+  piOrigin,
+  port,
+  draftOrigin,
+  sharedHosts,
+  upstream,
+  relayKey,
+}: Config) {
   const target = upstream ? new URL(upstream) : undefined
   if (
     (relayKey !== undefined && !/^[a-f0-9]{64}$/.test(relayKey)) ||
@@ -39,11 +53,19 @@ export function startPreview({ origin, piOrigin, port, draftOrigin, upstream, re
   )
     throw Error('Invalid drafts host')
   function requestOrigin(req: IncomingMessage) {
-    return draftOrigin ? `https://${req.headers.host}` : origin
+    return draftOrigin || sharedHosts ? `https://${req.headers.host}` : origin
   }
   function allowed(value: string) {
     if (value === origin) return true
-    if (!draftOrigin || !value.startsWith('https://')) return false
+    if (!value.startsWith('https://')) return false
+    const sharedSuffix = '.' + new URL(origin).host
+    if (
+      sharedHosts &&
+      value.endsWith(sharedSuffix) &&
+      /^s-[a-f0-9]{32}$/.test(value.slice(8, -sharedSuffix.length))
+    )
+      return new URL(value).hostname !== new URL(piOrigin).hostname
+    if (!draftOrigin) return false
     const suffix = '.' + new URL(draftOrigin).host
     return (
       value.endsWith(suffix) &&
@@ -153,6 +175,29 @@ export function startPreview({ origin, piOrigin, port, draftOrigin, upstream, re
         .end()
     }
     const grant = session(req)
+    if (req.url === '/_preview/integrations') {
+      if (
+        !grant?.integration ||
+        req.method !== 'POST' ||
+        req.headers.origin !== grant.origin ||
+        req.headers['content-type'] !== 'application/json' ||
+        !Number(req.headers['content-length']) ||
+        Number(req.headers['content-length']) > 1024
+      )
+        return deny()
+      try {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk)
+        if (!(await permitted(grant))) return deny()
+        const result = await grant.integration(JSON.parse(Buffer.concat(chunks).toString()))
+        grant.touch?.()
+        return res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify(result))
+      } catch {
+        return deny()
+      }
+    }
     if (
       !req.url?.startsWith('/') ||
       !['GET', 'HEAD'].includes(req.method ?? '') ||

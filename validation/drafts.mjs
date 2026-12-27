@@ -88,7 +88,13 @@ export async function draftFlow({
     await tab.waitForLoadState('networkidle')
     p.tab = tab
   }
+  // Skew only this editor's wall clock; timers and the preview tab run normally.
+  const skewEditor = (offset) => a.page.evaluate((ms) => {
+    Date.now = () => new Date().getTime() + ms
+  }, offset)
+  await skewEditor(20_000)
   await Promise.all([launch(a, 'Open Studio'), launch(b, 'Open Studio')])
+  await skewEditor(-10_000)
   assert.notEqual(a.tab.url(), b.tab.url())
   assert.equal((await v.page.goto(a.tab.url())).status(), 403)
   const initial = projects()
@@ -133,11 +139,13 @@ export async function draftFlow({
   }
   assert.equal(refs(), base)
   console.log('Isolated live edits; shared refs unchanged')
+  await a.page.getByRole('link', { name: 'Open draft in new tab' }).waitFor()
   const closed = b.ws.waitForEvent('close', { timeout: 5000 })
   await store.unsetRole({ workspace, party: { kind: 'person', person: b.person }, caller: by }, ctx)
   await closed
   assert.equal((await b.tab.reload()).status(), 403)
   await a.ws.waitForEvent('close', { timeout: 25000 })
+  await button(a, 'Resume preview').waitFor({ timeout: 2000 })
   for (let i = 0; i < 30 && projects().length; i++) await delay(500)
   for (const project of initial) assert.equal(containers(project), '')
   assert.equal((await a.tab.reload()).status(), 403)
