@@ -24,6 +24,7 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const review = process.env.REVIEW_FLOW === '1'
 const drafts = process.env.DRAFTS === '1'
 const design = process.env.DESIGN_FLOW === '1'
 const catalog = process.env.CATALOG === '1'
@@ -256,7 +257,7 @@ try {
       }
     }, ctx)
     stage = `${role} prepare`
-    if (drafts) {
+    if (drafts || review) {
       previews.push({ role, width, context, page, person: member.person })
       continue
     }
@@ -313,6 +314,12 @@ try {
     assert.equal(preview.url(), origin + '/')
     assert(ws.url().startsWith(origin.replace('https', 'wss') + '/'))
     previews.push({ preview, ws, person: member.person })
+  }
+  if (review) {
+    stage = 'revision review'
+    await (
+      await import('./review.mjs')
+    ).reviewFlow({ previews, server, store, pi, path, session, thing, ctx, Things, callerKeyOf })
   }
   if (drafts) {
     stage = 'session drafts'

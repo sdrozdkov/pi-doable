@@ -172,7 +172,7 @@ export function sharedPreviews() {
       const rev = await git(repo, ['rev-parse', 'HEAD'])
       if (!(await listSites(repo, rev)).some((s) => s.id === id)) throw Error('Unknown site')
       const tree = await git(repo, ['rev-parse', `${rev}:sites/${id}`])
-      return (await shared.resolve(tree, { repo, tree })).route
+      return { ...(await shared.resolve(tree, { repo, tree })).route, revision: rev }
     },
     close: shared.close,
   }
