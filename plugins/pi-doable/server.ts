@@ -67,6 +67,11 @@ const Sessions = websites.thingValue(Catalog, 'sessions', {
   empty: [],
 })
 
+// Ownership only: capabilities and native worker scope are checked separately.
+function draftBelongsToSessionOrPerson(row: { sessionDraft?: boolean; owner?: PersonId }, person: PersonId) {
+  return row.sessionDraft || row.owner === person
+}
+
 // Server-only singleton: the listener and its permission reader must outlive a page hold.
 const Gateway = websites.local('gateway', {
   version: 1,
@@ -417,7 +422,7 @@ export default defineFacet((host) => {
             },
           }
           const row = association()
-          if (row?.checkpoint && ((!row.sessionDraft && row.owner !== caller.person) || save)) throw denied()
+          if (row?.checkpoint && (!draftBelongsToSessionOrPerson(row, caller.person) || save)) throw denied()
           return await editDraft(repo, workspace, row?.sessionDraft ? null : caller.person, id, save, row?.checkpoint)
         } catch {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
@@ -679,7 +684,7 @@ export default defineFacet((host) => {
           requireDraftSite(id)
           if (caller.kind !== 'person') throw denied()
           const row = association()
-          if (row?.checkpoint && !row.sessionDraft && row.owner !== caller.person) throw denied()
+          if (row?.checkpoint && !draftBelongsToSessionOrPerson(row, caller.person)) throw denied()
           return gateway.issue({
             person: caller.person, workspace, thing, site: id, draft: true,
             sessionDraft: row?.sessionDraft, checkpoint: row?.checkpoint,
@@ -693,7 +698,7 @@ export default defineFacet((host) => {
           return withDraftLock(repo, async () => {
             const authorize = async () => {
               const row = association()
-              if (!row || (!row.sessionDraft && row.owner !== caller.person) || row.id !== id || row.checkpoint !== checkpoint ||
+              if (!row || !draftBelongsToSessionOrPerson(row, caller.person) || row.id !== id || row.checkpoint !== checkpoint ||
                 await access('createSite') !== repo) throw denied()
               ctx.abortSignal?.throwIfAborted()
             }
@@ -769,7 +774,7 @@ export default defineFacet((host) => {
           return visible
         },
         privateReady: () => self.derive([sessions.value], ([rows]) =>
-          rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && (row.sessionDraft || row.owner === caller.person))),
+          rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && draftBelongsToSessionOrPerson(row, caller.person))),
         bound: () => self.derive([sessions.value], ([rows]) =>
           rows.some((row) => row.session === workspace && !!row.id && !row.checkpoint)),
         sessionInfo: async () => {
@@ -780,7 +785,7 @@ export default defineFacet((host) => {
             if (caller.kind === 'agent' && caller.session === workspace && row.sessionDraft) {
               await access('propose')
             } else {
-              if (caller.kind !== 'person' || (!row.sessionDraft && caller.person !== row.owner))
+              if (caller.kind !== 'person' || !draftBelongsToSessionOrPerson(row, caller.person))
                 return { project, creating: false }
               await access('createSite')
             }

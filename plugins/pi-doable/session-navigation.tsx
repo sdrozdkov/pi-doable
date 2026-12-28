@@ -32,6 +32,11 @@ function useGuardedLink() {
   }
 }
 
+export function SessionDisclosure() {
+  return <span>Current and future session readers and agents may see prompts, attachments, tool inputs,
+    generated content and retained versions. Don’t include secrets or private material.</span>
+}
+
 export function SessionHint({ workspace }: { workspace: WorkspaceId }) {
   const list = useThings(workspace, { kind: Catalog })
   const row = list.kind === 'ready' ? list.rows.at(-1) : undefined
@@ -39,7 +44,7 @@ export function SessionHint({ workspace }: { workspace: WorkspaceId }) {
   const hold = useThing(Catalog, workspace, thing, [])
   return hold.kind === 'ready' && thing ? (
     <Hint key={workspace} held={hold.held} workspace={workspace} thing={thing} />
-  ) : null
+  ) : list.kind === 'ready' && !row ? null : <SessionDisclosure />
 }
 
 function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, 'route'>) {
@@ -58,17 +63,20 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
     return () => { current = false }
   }, [!!held.can.browse, bound, ready, version])
   const project = useWorkspace(info?.checkpoint ? info.project : undefined, [])
-  if (info?.checkpoint) return info.id && held.can.createSite && held.can.editDraft &&
-    project.kind === 'ready' && project.held.can.request ? (
-    <FirstDraft held={held} id={info.id} key={workspace + info.id} info={info} />
-  ) : null
-  return (info?.creating || info?.id) && held.can.browse ? <div>
+  if (!info || !held.can.browse) return <SessionDisclosure />
+  if (info.checkpoint) return <div>
+    <SessionDisclosure />
+    {info.id && held.can.createSite && held.can.editDraft &&
+      project.kind === 'ready' && project.held.can.request ? (
+        <FirstDraft held={held} id={info.id} key={workspace + info.id} info={info} />
+      ) : null}
+  </div>
+  return info.creating || info.id ? <div>
     {info.creating && <span>{info.confirmedOnly
       ? 'This older session supports confirmed creation only. Choose Create from brief in Websites.'
       : <>Describe your website, attach references, or choose a design system.{' '}
           <strong>This draft is visible in this session, not in the shared catalog.</strong>{' '}
-          Current and future session readers and agents may see prompts, attachments, tool inputs,
-          generated content and retained versions. Don’t include secrets or private material.</>}
+          <SessionDisclosure /></>}
     </span>}{' '}
     <button onClick={() => open({ kind: 'thing', workspace, thing })}>
       {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
@@ -235,7 +243,10 @@ function RailSites({ model, workspace, thing, held }: CatalogLocation & { held: 
   }, [version])
   return <>
     <button onClick={() => open({ kind: 'thing', workspace, thing })}>All websites</button>
-    {navigation.canStart && <button disabled={navigation.pending} onClick={() => navigation.start()}>New website</button>}
+    {navigation.canStart && <>
+      <button disabled={navigation.pending} onClick={() => navigation.start()}>New website</button>
+      <small><SessionDisclosure /></small>
+    </>}
     {cards.map((site) => (
       <details key={site.id} onToggle={navigation.onToggle}>
         <summary>{site.name} · {site.id}</summary>
