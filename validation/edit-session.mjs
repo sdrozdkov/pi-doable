@@ -5,14 +5,14 @@ import { join } from 'node:path'
 const contract = (name) =>
   import(pathToFileURL(join(process.env.ROAM_ROOT, 'dist/plugins', name, 'contract.js')))
 
-export async function widgetVersions({ session, widget, worker, server, ctx }) {
+export async function widgetVersions({ session, widget, worker, server, ctx }, expected = 3) {
   const { WidgetKind } = await contract('html-widgets')
   await server().host.root(
     async (c) => {
       const ref = await c.get(WidgetKind.contract, { workspace: session, thing: widget })
-      assert.equal(ref.newest.value.version, 3, 'replay and retry must reuse version 3')
+      assert.equal(ref.newest.value.version, expected, 'unexpected Widget history length')
       let bytes = 0
-      for (const version of [1, 2, 3]) {
+      for (let version = 1; version <= expected; version++) {
         const { html } = await ref.readVersion({ version }, c)
         bytes += Buffer.byteLength(html)
         assert.equal(html.match(/<script>/g)?.length, 1)

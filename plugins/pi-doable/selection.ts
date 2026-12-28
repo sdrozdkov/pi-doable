@@ -53,3 +53,20 @@ export function resolveField(input: Model, route: string, key: string) {
   const matches = fields(input, index).filter(field => field.key === key)
   if (matches.length === 1) return matches[0]
 }
+
+// Snapshot only display coordinates. Never copy a review candidate to a new
+// checkpoint or depend on a retained frame's live state after refresh.
+export function restoredDisplay(input: Model, state: Record<string, unknown>, previous: string) {
+  const inherited = state[`display:${previous}`]
+  const view = state[`view:${previous}`] ?? inherited
+  const pick = state[`pick:${previous}`] ?? inherited // false explicitly clears selection
+  if (!view || typeof view !== 'object') return {}
+  const { route, size: width, top } = view as Record<string, unknown>
+  const size = width === '390' || width === '768' ? width : 'Fit'
+  if (typeof route !== 'string' || !routePaths(input).includes(route)) return { size }
+  const display = { route, size, top: typeof top === 'number' && Number.isFinite(top) ? top : 0 }
+  if (!pick || typeof pick !== 'object' || !('route' in pick) || pick.route !== route ||
+      !('key' in pick) || typeof pick.key !== 'string') return display
+  const field = resolveField(input, route, pick.key)
+  return field ? { ...display, key: field.key } : display
+}
