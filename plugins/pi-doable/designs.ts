@@ -46,6 +46,8 @@ function actionStyle(button: unknown) {
       )
     if (!match) throw Error('Unsupported button declaration')
     if (match[1] === 'border-radius') radius = `${match[2]}px`
+    // Reserve at least 60% of the containing block for the action label.
+    else if (match[1] === 'padding-inline') extra.push(`padding-inline: min(${match[2]}px, 20%);`)
     else extra.push(`${match[1]}: ${match[2]}px;`)
   }
   return { radius, extra: extra.join(' ') }

@@ -5,7 +5,7 @@ const cove = JSON.parse(readFileSync('fixtures/cove.json', 'utf8'))
 const night = {
   brand: cove.brand, pin: 'cove@2.0.0',
   tokens: { paper: '#102330', ink: '#fffbee', accent: '#87f6b2', font: 'monospace' },
-  components: { button: { css: 'border-radius: 24px; padding-inline: 23px; letter-spacing: 1px;' } },
+  components: { button: { css: 'border-radius: 24px; padding-inline: 200px; letter-spacing: 1px;' } },
   assets: { mark: 'M0 12L12 0L24 12L12 24Z' },
   guidance: 'Stack the heading over the action. Illustrate cards with orbits.',
   originals: { 'night.txt': 'Night edition: mint diamonds over midnight; monospaced display.' },
@@ -29,10 +29,9 @@ async function compare(page, name, heading, design) {
     if (route === 'agenda') await preview.getByRole('link', { name: 'Agenda', exact: true }).click()
     await preview.getByRole('heading', { name: route === 'home' ? heading : 'Agenda', exact: true }).waitFor()
     await preview.waitForFunction(() => getComputedStyle(document.body).margin === '0px')
-    for (const width of [1280, 390]) {
+    for (const width of [1280, 375, 390]) {
       await preview.setViewportSize({ width, height: 844 })
       await preview.waitForLoadState('networkidle')
-      assert(await preview.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       const css = (selector, key) => preview.locator(selector).evaluate((el, key) => getComputedStyle(el)[key], key)
       assert.equal(await css('main', 'backgroundColor'), paper)
       assert.equal(await css('main', 'color'), ink)
@@ -49,11 +48,19 @@ async function compare(page, name, heading, design) {
         assert.equal(await css('.brand-action', 'color'), design ? paper : 'rgb(255, 255, 255)')
         assert.equal(await css('.brand-action', 'borderRadius'), radius)
         if (name === 'night') {
-          assert.equal(await css('.brand-action', 'paddingInlineStart'), '23px')
+          const action = await preview.locator('.brand-action').evaluate(el => {
+            const rect = el.getBoundingClientRect()
+            return { left: rect.left, right: rect.right, padding: parseFloat(getComputedStyle(el).paddingInlineStart) }
+          })
+          console.log('Night action', width, action)
+          assert(action.left >= 0 && action.right <= width, 'Action must fit inside Preview')
+          if (width === 1280) assert.equal(action.padding, 200)
+          else assert(action.padding > 0 && action.padding < 200)
           assert.equal(await css('.brand-action', 'letterSpacing'), '1px')
           assert.ok(await preview.locator('article ellipse').count())
         }
       }
+      assert(await preview.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       await capture(preview, `${name}-${route}-${width}`)
       console.log('PASS authenticated Preview', name, route, width)
     }
@@ -207,6 +214,10 @@ export async function designSession({ call, workspace, maker, session, start, wo
     assert.deepEqual(await current(where), result)
     await assert.rejects(call(where, 'checkRelease', { id: result.id, target: 'staging' }))
     await compare(page, name, river.heading, design)
+    if (name === 'night') {
+      const edit = await call(where, 'editSession', { checkpoint: result.checkpoint }, worker(where))
+      assert.ok(edit.widget, edit.problem ?? 'Expected Widget for responsive Checkpoint')
+    }
   }
   assert.deepEqual(await current(session), first)
   assert.deepEqual(await cards(), before)
@@ -222,27 +233,28 @@ export async function upgradeDesign({ workspace, thing, ctx, previous, sessionOf
     const ref = await c.get(catalog.contract, { workspace: where, thing })
     return input === undefined ? ref[name](c) : ref[name](input, c)
   }, ctx, { principal: who })
-  await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(cove) })
+  const preMark = process.env.GENERATION === 'design-upgrade'
+  await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(night), ...(!preMark && { reviewedRights: true }) })
   // A previously allowed mapping must stay readable after validation tightens.
   const legacy = { ...cove, pin: 'legacy@1.0.0', assets: { mark: 'M0 0LZ' } }
-  await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(legacy) })
+  if (preMark) await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(legacy) })
   const session = await call(old.Catalog, workspace, 'startSession', {})
   const worker = { kind: 'worker', session: sessionOf(session) }
   await call(old.Catalog, session, 'generateSession', {
-    designSystem: cove.pin, heading: 'River', description: 'A gathering of researchers',
+    designSystem: night.pin, heading: 'River', description: 'A gathering of researchers',
     cta: 'Agenda', assumptions: 'Placeholder', pages: [{ slug: 'agenda', title: 'Agenda', sections: [
       { id: 'talks', kind: 'schedule', heading: 'Talks', items: [{ id: 'one', title: 'Morning', text: 'Talk' }] },
     ] }],
   }, worker)
   const before = await call(old.Catalog, session, 'sessionInfo', undefined, worker)
   assert.ok(before.checkpoint)
-  assert.equal(before.designSystem, cove.pin)
-  console.log('PASS generated pre-#27 pinned Checkpoint')
+  assert.equal(before.designSystem, night.pin)
+  console.log('PASS generated pinned Checkpoint', process.env.GENERATION)
   await restart()
   const { Catalog } = await import('../plugins/pi-doable/contract.ts')
-  assert.ok((await call(Catalog, workspace, 'designs')).some(d => d.pin === legacy.pin))
+  if (preMark) assert.ok((await call(Catalog, workspace, 'designs')).some(d => d.pin === legacy.pin))
   const result = await call(Catalog, session, 'editSession', { checkpoint: before.checkpoint }, worker)
   assert.ok(result.widget && result.created, result.problem ?? 'Expected new Widget for saved Checkpoint')
   assert.deepEqual(await call(Catalog, session, 'sessionInfo', undefined, worker), before)
-  console.log('PASS new Edit on pre-#27 CSS, unchanged pin and Checkpoint')
+  console.log('PASS new Edit on fixed padding CSS, unchanged pin and Checkpoint')
 }
