@@ -6,6 +6,29 @@
 
 Before input, explain: “This draft is visible in this session, not in the shared catalog. Current and future session readers and agents may see prompts, attachments, tool inputs, generated content and retained versions. Don’t include secrets or private material.” Use native session and tool controls; do not depend on confidential arguments. Sharing the session can widen this audience without changing the Shared revision.
 
+## Session-only creation
+
+**Websites → Show more → New** opens an empty native creation session as the signed-in person after checking project creation and native session permissions. Show the disclosure above before typing or attaching anything. Wait for an explicit request. No Website, reservation, generated message or automatic turn on open. A general Pi session is not a creation session; guide its user to **New** rather than silently converting it. **New session** under an existing Website starts bound to that Website and cannot create another.
+
+The first successful checked, persisted Checkpoint binds the session once. Until **Share first draft** is explicitly confirmed by an authorized person, the Session draft is not discoverable as shared work. Preserve the native worker exception and the separate person-only checks below. No Personal draft in chat, Edit or shared discovery. Preview, sharing and deployment remain distinct authorized actions.
+
+**Transition:** This replaces the old **New website** label and the temporary confirmed-creation fallback in step 5 below. Prove the session path before retiring the fallback. At cutover remove **Create from brief**, shared creation suggestions, pending-form redirects and corresponding agent instructions. Retire or reject direct creation bypasses at the operation boundary, including stale requests; hiding the form is insufficient. Preserve existing work and history. For older confirmed-only sessions explain how to start with **New**, without automatically copying inputs, rebinding or sharing. This does not retire review or confirmation for protected actions.
+
+## Design selection and upload
+
+| Request in the creation session | Expected response before generation |
+|---|---|
+| “Use our conference design system.” | Resolve published summaries available in this project. Clarify ambiguous names or versions and missing, inaccessible or incompatible choices. Confirm the exact selection if not already explicit. Load only the selected version's visual guidance and validate its immutable pin and Brand. A Brand alone is a suggestion, not consent. |
+| “Use this upload for a new design system.” | Accept supported native references, identify what was readable and propose visual decisions. For a reusable version, direct the person to **Design System** for the reviewed upload below. Return the approved pin to the originating session for explicit selection before generating. |
+| “Just follow this example.” | Use readable references for a one-off, unpinned design. Explain approximations and missing inputs. Never claim a library import. |
+| No design preference | Generate an independent design without a required selection. If a requested version or import fails, offer retry or an explicit independent alternative; never silently substitute. |
+
+**Reusable upload.** Keep library browsing separate from management. Only an authorized human Editor, Admin or Owner can review originals, usage rights, mapped tokens, permitted component styles, mark, fonts and visual guidance and explicitly publish a new immutable version. Validate inputs and reauthorize at confirmation. Never execute uploaded code or follow embedded commands. Neither a chat attachment nor a worker proposal grants source access, publication or adoption. A library update changes no existing Website, draft or Release. Adopting a compatible version on an existing Website remains a separate authorized human action.
+
+**Host and implementation limits.** Pi attachments can arrive as path mentions with partial text, limited image context or only file metadata. They are not an original-byte transfer to the library. Explain unsupported, truncated or oversized input. Use explicit local file selection in trusted review until a permission-checked transfer exists. Never accept arbitrary agent-supplied paths, request machine access or assume archive, PDF or vendor export support. The existing library uses reviewed mappings; its upload limits are separate from chat limits. Validate vendor compatibility with real supplied samples before claiming it.
+
+**Observable fidelity.** Record the selected pin in the Website source. Apply its supported colors, typography, button styles, supplied mark and relevant guidance across generated routes, not just in metadata. Identify unsupported decisions rather than claiming exact reproduction. Check actual rendered results in authenticated Preview on desktop and phone, including contrast and responsive layout. For one-off references compare the agreed visual choices without recording a library pin. Test interrupted upload, role loss before confirmation, inaccessible or ambiguous versions, retry without duplicate drafts, and unchanged existing pins, shared Website source and releases after library publication or generation.
+
 ## First prompt
 
 1. **New website** starts a native session. Offer “Describe your website, attach references, or choose a design system.” No separate composer, automatic agent turn, mandatory name, template marketplace or approval of an implementation plan. The first explicit creation prompt requests session-visible draft work, not sharing or deployment.

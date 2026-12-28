@@ -18,6 +18,12 @@ Marketing teams need to turn an idea into a working website, revise it visually 
 | Preview | Test the running TanStack Start website in its separate authenticated tab on the Pi host. | Preserve existing isolation and integration controls |
 | [Deployment](docs/specs/deployment.md) | Keep existing confirmed Publish, history and rollback. Later introduce interchangeable providers inside pi-doable. | No release changes during core redesign |
 
+### Revised creation contract
+
+Use **Sessions**, **Websites** and **Design System** in the project sidebar. Expand **Websites** for the latest five shared Websites. Expand one for **Website** and its **Sessions**, or choose **Show more** for the main-area Catalog grid. **New** opens a new native creation session directly. Create Websites only through these sessions, never a form. In chat, request an existing Design system version or upload references for a new one. Generate to the selected design without silently publishing or adopting anything.
+
+The [navigation flow and host limits](docs/specs/websites-ux.md#revised-project-navigation) and [creation and design rules](docs/specs/ai-website-generation.md#session-only-creation) supersede earlier entry points, labels and confirmed brief creation wherever they differ. This is a target revision, not a change to completed milestones, access policy or release controls.
+
 ## User Stories
 
 1. As a Pi Owner, I want to install the project extension once, so that collaborators can use it without installing software themselves.
