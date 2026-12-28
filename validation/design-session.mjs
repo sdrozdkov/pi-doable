@@ -5,7 +5,7 @@ const cove = JSON.parse(readFileSync('fixtures/cove.json', 'utf8'))
 const night = {
   brand: cove.brand, pin: 'cove@2.0.0',
   tokens: { paper: '#102330', ink: '#fffbee', accent: '#87f6b2', font: 'monospace' },
-  components: { button: { css: 'border-radius: 24px; padding-inline: 23px; letter-spacing: 1px;' } },
+  components: { button: { css: 'border-radius: 24px; padding-inline: 200px; letter-spacing: 1px;' } },
   assets: { mark: 'M0 12L12 0L24 12L12 24Z' },
   guidance: 'Stack the heading over the action. Illustrate cards with orbits.',
   originals: { 'night.txt': 'Night edition: mint diamonds over midnight; monospaced display.' },
@@ -29,10 +29,9 @@ async function compare(page, name, heading, design) {
     if (route === 'agenda') await preview.getByRole('link', { name: 'Agenda', exact: true }).click()
     await preview.getByRole('heading', { name: route === 'home' ? heading : 'Agenda', exact: true }).waitFor()
     await preview.waitForFunction(() => getComputedStyle(document.body).margin === '0px')
-    for (const width of [1280, 390]) {
+    for (const width of [1280, 375, 390]) {
       await preview.setViewportSize({ width, height: 844 })
       await preview.waitForLoadState('networkidle')
-      assert(await preview.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       const css = (selector, key) => preview.locator(selector).evaluate((el, key) => getComputedStyle(el)[key], key)
       assert.equal(await css('main', 'backgroundColor'), paper)
       assert.equal(await css('main', 'color'), ink)
@@ -49,11 +48,19 @@ async function compare(page, name, heading, design) {
         assert.equal(await css('.brand-action', 'color'), design ? paper : 'rgb(255, 255, 255)')
         assert.equal(await css('.brand-action', 'borderRadius'), radius)
         if (name === 'night') {
-          assert.equal(await css('.brand-action', 'paddingInlineStart'), '23px')
+          const action = await preview.locator('.brand-action').evaluate(el => {
+            const rect = el.getBoundingClientRect()
+            return { left: rect.left, right: rect.right, padding: parseFloat(getComputedStyle(el).paddingInlineStart) }
+          })
+          console.log('Night action', width, action)
+          assert(action.left >= 0 && action.right <= width, 'Action must fit inside Preview')
+          if (width === 1280) assert.equal(action.padding, 200)
+          else assert(action.padding > 0 && action.padding < 200)
           assert.equal(await css('.brand-action', 'letterSpacing'), '1px')
           assert.ok(await preview.locator('article ellipse').count())
         }
       }
+      assert(await preview.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       await capture(preview, `${name}-${route}-${width}`)
       console.log('PASS authenticated Preview', name, route, width)
     }
@@ -173,6 +180,10 @@ export async function designSession({ call, workspace, maker, session, start, wo
     assert.deepEqual(await current(where), result)
     await assert.rejects(call(where, 'checkRelease', { id: result.id, target: 'staging' }))
     await compare(page, name, river.heading, design)
+    if (name === 'night') {
+      const edit = await call(where, 'editSession', { checkpoint: result.checkpoint }, worker(where))
+      assert.ok(edit.widget, edit.problem ?? 'Expected Widget for responsive Checkpoint')
+    }
   }
   assert.deepEqual(await current(session), first)
   assert.deepEqual(await cards(), before)
