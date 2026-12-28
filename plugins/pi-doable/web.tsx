@@ -291,6 +291,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     void load(true)
   }, [!!browse])
   if (!browse) return null
+  const creating = editing && !!create
   const filtered = new Set(cards.filter((s) =>
     exact
       ? s.id === query
@@ -313,7 +314,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
           </button>
         )}
       </div>
-      {editing && create ? (
+      {creating ? (
         <form
           onSubmit={async (e) => {
             e.preventDefault()
@@ -386,7 +387,10 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               aria-label="Search websites"
               placeholder="Search websites"
               value={query}
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) => {
+                setOrigin(undefined)
+                search(e.target.value)
+              }}
             />
             <button onClick={() => load(true)}>Refresh</button>
           </div>
@@ -403,6 +407,10 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               }}>All websites</button>
             )}
           </div>
+        </>
+      )}
+      {cards.length > 0 && (
+        <div hidden={creating}>
           {cards.map((website) => (
             <article key={website.id} hidden={!filtered.has(website)}>
               <header className={styles.row}>
@@ -489,7 +497,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               )}
             </article>
           ))}
-        </>
+        </div>
       )}
       <ErrorLine text={action.error} />
     </section>
