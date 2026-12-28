@@ -568,17 +568,19 @@ export default defineFacet((host) => {
           const brief = proposals.get(key)
           return brief ? [brief] : []
         },
-        select: async ({ name }) => {
+        select: async ({ name, id }) => {
+          if ((id === undefined) === (name === undefined))
+            throw invalid('args', 'Specify either an ID or a name.')
           const cards = await listWebsites(await access('propose'))
-          const matches = cards.filter(
-            (s) => s.id === name || s.name.toLowerCase() === name.trim().toLowerCase(),
+          const title = name?.trim().toLowerCase()
+          const matches = cards.filter((s) =>
+            id !== undefined ? s.id === id : s.name.toLowerCase() === title,
           )
-          const selected =
-            matches.find((s) => s.id === name) ?? (matches.length === 1 ? matches[0] : undefined)
-          if (!selected && matches.length > 1)
+          if (matches.length > 1)
             throw invalid('args', 'Multiple websites match. Use find and ask which ID to open.', {
               message: messages.message('ambiguous'),
             })
+          const [selected] = matches
           if (!selected) throw denied()
           proposals.delete(key)
           choose(selected.id)
@@ -599,6 +601,8 @@ export default defineFacet((host) => {
           }
           return visible
         },
+        bound: () => self.derive([sessions.value], ([rows]) =>
+          rows.some((row) => row.session === workspace && !!row.id)),
         sessionInfo: async () => {
           const repo = await access('browse')
           const row = association()
@@ -627,7 +631,9 @@ export default defineFacet((host) => {
         },
         focus: async () => {
           await access('browse')
-          return focus.get(key) ?? association()?.id ?? ''
+          // A bound conversation always resumes its website. Temporary selection
+          // still drives agent guidance and unbound catalog navigation.
+          return association()?.id ?? focus.get(key) ?? ''
         },
         prepare: async ({ id }, ctx) => {
           if (caller.kind !== 'person') throw denied()

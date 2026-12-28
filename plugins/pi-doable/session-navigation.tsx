@@ -1,13 +1,35 @@
+import { type RailModel, RailRowView } from '@earendil-works/pi-roam/v1/web/coding'
 import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { idOf, type WorkspaceId } from '@earendil-works/pi-roam/v1'
 import { useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
-import { usePageView, useAction, ErrorLine, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
+import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
 import { Catalog, type WebsiteSession, type SessionInfo, type Card } from './contract.ts'
 import { mayLeaveDraft } from './draft-editor.tsx'
 import styles from './catalog.module.css'
+
+// The rail and catalog mount independently. Invalidate their lookups
+// together, never share an answer (each hold rechecks its own permissions).
+let revision = 0
+const changes = new EventTarget()
+export function refreshWebsites() {
+  revision++
+  changes.dispatchEvent(new Event('refresh'))
+}
+function subscribe(refresh: () => void) {
+  changes.addEventListener('refresh', refresh)
+  return () => changes.removeEventListener('refresh', refresh)
+}
+const useRevision = () => useSyncExternalStore(subscribe, () => revision)
+
+function useGuardedLink() {
+  const links = useLinks()
+  return (target: Target) => {
+    if (mayLeaveDraft()) links.open(target)
+  }
+}
 
 export function SessionHint({ workspace }: { workspace: WorkspaceId }) {
   const list = useThings(workspace, { kind: Catalog })
@@ -20,18 +42,21 @@ export function SessionHint({ workspace }: { workspace: WorkspaceId }) {
 }
 
 function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, 'route'>) {
-  const links = useLinks()
+  const open = useGuardedLink()
   const action = useAction(held)
+  const bound = useWatch(held.can.browse?.bound)
   const [info, setInfo] = useState<Static<typeof SessionInfo>>()
   useEffect(() => {
     if (!held.can.browse) return
-    void action.run((ctx) => held.can.browse!.sessionInfo(ctx)).then((result) => {
-      if (result.kind === 'done') setInfo(result.value)
+    let current = true
+    void action.overlap((ctx) => held.can.browse!.sessionInfo(ctx)).then((result) => {
+      if (current) setInfo(result.kind === 'done' ? result.value : undefined)
     })
-  }, [!!held.can.browse])
+    return () => { current = false }
+  }, [!!held.can.browse, bound])
   return (info?.creating || info?.id) && held.can.browse ? <div>
     {info.creating && <span>Describe your website, attach references, or choose a design system.</span>}{' '}
-    <button onClick={() => mayLeaveDraft() && links.open({ kind: 'thing', workspace, thing })}>
+    <button onClick={() => open({ kind: 'thing', workspace, thing })}>
       {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
     </button>
   </div> : null
@@ -43,6 +68,11 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
   const place = useWorkspace(project, ['children'])
   const rows = place.kind === 'ready' ? place.held.data.children.rows : undefined
   const action = useAction(held)
+  const version = useRevision()
+  const [expanded, setExpanded] = useState(0)
+  const onToggle = ({ currentTarget }: { currentTarget: HTMLDetailsElement }) => {
+    if (currentTarget.open) setExpanded(n => n + 1)
+  }
   const [bindings, setBindings] = useState<Static<typeof WebsiteSession>[]>([])
   useEffect(() => {
     if (!rows || !held.can.browse) return
@@ -51,11 +81,11 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
       if (current) setBindings(result.kind === 'done' ? result.value : [])
     })
     return () => { current = false }
-  }, [rows, !!held.can.browse])
+  }, [rows, !!held.can.browse, version, expanded])
   const sites = new Map(bindings.map(({ session, id }) => [session, id]))
   const sessions = (rows ?? []).flatMap(({ workspace, name, presence }) => {
     const id = sites.get(workspace)
-    return id && presence.kind === 'present' ? [{ id, workspace, name, touched: presence.touchedAt }] : []
+    return id && presence.kind === 'present' ? [{ id, workspace, name, presence, touched: presence.touchedAt }] : []
   }).sort((a, b) => b.touched - a.touched)
   const make = useAction(held)
   const links = useLinks()
@@ -67,33 +97,47 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
     if (result.kind === 'done') links.open({ kind: 'workspace', workspace: result.value })
   }
   const canStart = create && makes?.includes(SessionWorkspace.name)
-  return { sessions, canStart, start, pending: make.pending, error: make.error || action.error }
+  return { onToggle, sessions, canStart, start, pending: make.pending, error: make.error || action.error }
 }
 
-export function SessionButtons({ navigation, id }: {
+export function SessionButtons({ navigation, id, rail }: {
+  rail?: { model: RailModel; project: WorkspaceId }
   navigation: ReturnType<typeof useWebsiteSessions>
   id: string
 }) {
-  const links = useLinks()
+  const open = useGuardedLink()
   const { canStart, start, pending, sessions } = navigation
   return <>
     {canStart && <button disabled={pending} onClick={() => start(id)}>New session</button>}
-    {sessions.filter((row) => row.id === id).map(({ workspace, name }) => (
-      <button key={workspace} onClick={() => mayLeaveDraft() && links.open({ kind: 'workspace', workspace })}>
+    {sessions.filter((row) => row.id === id).map(({ workspace, name, presence }) => rail ? (
+      <div key={workspace} onClickCapture={(event) => {
+        // Keep the native menu and link behavior, but allow Cancel before navigation.
+        if (event.target instanceof Element && event.target.closest('a') && !mayLeaveDraft()) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+      }}>
+        <RailRowView model={rail.model} row={{
+          kind: 'workspace', workspace, name, workspaceKind: SessionWorkspace.name,
+          path: [rail.project, workspace], presence, access: presence.access,
+        }} />
+      </div>
+    ) : (
+      <button key={workspace} onClick={() => open({ kind: 'workspace', workspace })}>
         {name}
       </button>
     ))}
   </>
 }
 
-export function WebsiteRail() {
+export function WebsiteRail({ model }: { model: RailModel }) {
   const page = usePageView()
   const path = page.kind === 'app' ? page.path : []
   const project = [...path].reverse().find((row) => row.kind === Project.name && row.present)
-  return project ? <ProjectWebsites key={project.workspace} {...project} /> : null
+  return project ? <ProjectWebsites model={model} key={project.workspace} {...project} /> : null
 }
 
-function ProjectWebsites({ workspace, name }: { workspace: WorkspaceId; name: string }) {
+function ProjectWebsites({ model, workspace, name }: { model: RailModel; workspace: WorkspaceId; name: string }) {
   const listed = useThings(workspace, { kind: Catalog, from: 'here' })
   const [open, setOpen] = useState(false)
   if (listed.kind !== 'ready' || !listed.rows.length) return null
@@ -102,38 +146,41 @@ function ProjectWebsites({ workspace, name }: { workspace: WorkspaceId; name: st
       <details onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary>Websites</summary>
         {open && listed.rows.map((row) => (
-          <RailCatalog key={row.thing} workspace={workspace} thing={idOf(Catalog, row)!} />
+          <RailCatalog model={model} key={row.thing} workspace={workspace} thing={idOf(Catalog, row)!} />
         ))}
       </details>
     </nav>
   )
 }
 
-type CatalogLocation = Pick<ThingViewProps<typeof Catalog>, 'workspace' | 'thing'>
-function RailCatalog({ workspace, thing }: CatalogLocation) {
+type CatalogLocation = Pick<ThingViewProps<typeof Catalog>, 'workspace' | 'thing'> & { model: RailModel }
+function RailCatalog({ model, workspace, thing }: CatalogLocation) {
   const hold = useThing(Catalog, workspace, thing, [])
   return hold.kind === 'ready' && hold.held.can.browse ? (
-    <RailSites workspace={workspace} thing={thing} held={hold.held} />
+    <RailSites model={model} workspace={workspace} thing={thing} held={hold.held} />
   ) : null
 }
 
-function RailSites({ workspace, thing, held }: CatalogLocation & { held: CatalogHold }) {
+function RailSites({ model, workspace, thing, held }: CatalogLocation & { held: CatalogHold }) {
+  const version = useRevision()
   const [cards, setCards] = useState<Static<typeof Card>[]>([])
-  const links = useLinks()
+  const open = useGuardedLink()
   const action = useAction(held)
   const navigation = useWebsiteSessions(held, workspace)
   useEffect(() => {
-    void action.run((ctx) => held.can.browse!.find({ query: '' }, ctx)).then((result) => {
-      if (result.kind === 'done') setCards(result.value)
+    let current = true
+    void action.overlap((ctx) => held.can.browse!.find({ query: '' }, ctx)).then((result) => {
+      if (current && result.kind === 'done') setCards(result.value)
     })
-  }, [])
+    return () => { current = false }
+  }, [version])
   return <>
-    <button onClick={() => mayLeaveDraft() && links.open({ kind: 'thing', workspace, thing })}>All websites</button>
+    <button onClick={() => open({ kind: 'thing', workspace, thing })}>All websites</button>
     {navigation.canStart && <button disabled={navigation.pending} onClick={() => navigation.start()}>New website</button>}
     {cards.map((site) => (
-      <details key={site.id}>
+      <details key={site.id} onToggle={navigation.onToggle}>
         <summary>{site.name} · {site.id}</summary>
-        <SessionButtons navigation={navigation} id={site.id} />
+        <SessionButtons rail={{ model, project: workspace }} navigation={navigation} id={site.id} />
       </details>
     ))}
     <ErrorLine text={action.error || navigation.error} />

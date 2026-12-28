@@ -243,7 +243,7 @@
 .sessions { padding-block: 8px; }
 .sessions summary { cursor: pointer; }
 .rail { padding-inline: 12px; min-width: 0; overflow-wrap: anywhere; }
-.rail summary, .rail button {
+.rail summary, .rail details > button {
   color: inherit;
   background: none;
   border: 0;
@@ -253,6 +253,6 @@
   font: inherit;
   white-space: normal;
 }
-.rail button { display: block; width: 100%; }
+.rail details > button { display: block; width: 100%; }
 .rail details > :not(summary) { padding-inline-start: 12px; }
-.rail button:hover, .rail summary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.rail details > button:hover, .rail summary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
