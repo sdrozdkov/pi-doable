@@ -27,7 +27,7 @@ const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
-const generation = attachments || ((iteration || ['1', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || ((iteration || ['1', 'edit', 'edit-limits', 'edit-content', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -136,7 +136,8 @@ scenario: try {
     ...((generation || drafts || upgrade) && {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
       PI_DOABLE_IDLE_SECONDS: iteration ? '40' : integrations || generation ? '120' : '16',
-      PI_DOABLE_DRAFT_LIMIT: iteration ? '2' : generation ? '1' : '2',
+      ...(process.env.GENERATION === 'edit-limits' && {PI_DOABLE_EDIT_LIMIT:'2'}),
+      PI_DOABLE_DRAFT_LIMIT: iteration || process.env.GENERATION?.startsWith('edit') ? '2' : generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {
@@ -309,19 +310,23 @@ scenario: try {
       if (generation) {
         if (role === 'editor') { editorPage = page; continue }
         const editor = (await store.persons(ctx)).find(p => p.name === 'editor')
-        await (await import('./generation.mjs')).generateFlow({ editor, editorPage, page, catalogUrl: url, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
+        await (await import('./generation.mjs')).generateFlow({ widgetURL: (workspaceId,widget) => pi + targetPath([store.pi,workspace,workspaceId],{kind:'thing',workspace:workspaceId,thing:widget}), editor, editorPage, page, catalogUrl: url, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
           script: (input, name = 'Faux') => testModelProvider(server, { workspace, name, by, script: [
             ...(input.designSystem ? [callAnswer('codemode', {
               code: `return tools.doable__sites__catalog__creation_guidance(${JSON.stringify({ catalog: thing, pin: input.designSystem })})`,
             })] : []),
             callAnswer('codemode', { code: `return tools.doable__sites__catalog__current(${JSON.stringify({ catalog: thing })})` }),
-            callAnswer('codemode', { code: `return tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})` }),
-            input.designSystem ? 'Waitlist draft checked.' : 'Conference draft checked.',
             callAnswer('codemode', { code: `
+              const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
+              ${process.env.GENERATION === 'edit' ? 'if(result.edit?.widget) await tools.pi__things__workspace__open({thing:result.edit.widget})' : ''}
+              return result
+            ` }),
+            input.designSystem ? 'Waitlist draft checked.' : 'Conference draft checked.',
+            ...(process.env.GENERATION === 'edit' ? [] : [callAnswer('codemode', { code: `
               const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
               return 'Retried checkpoint: ' + result.checkpoint
             ` }),
-            'Retry checked.',
+            'Retry checked.']),
             callAnswer('codemode', { code: `
               const catalog = ${JSON.stringify(thing)}
               const {id, checkpoint: base} = await tools.doable__sites__catalog__current({catalog})
@@ -339,6 +344,10 @@ scenario: try {
               return tools.doable__sites__catalog__restore({catalog,id,base,request:'bring-back',restore:history[0].checkpoint})
             ` }),
             'Restore checked.',
+            ...(process.env.GENERATION === 'edit' ? [callAnswer('codemode', {code:`
+              const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
+              return tools.pi__things__workspace__open({thing:result.widget})
+            `}), 'Open checked.'] : []),
             callAnswer('codemode', { code: `
               const catalog = ${JSON.stringify(thing)}
               const {id, sharedBase} = await tools.doable__sites__catalog__current({catalog})
