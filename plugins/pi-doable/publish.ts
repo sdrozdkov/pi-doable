@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import {
   unresolved,
   switchRoute,
+  replayReceipt,
   uncertain,
   coordinated,
   published,
@@ -145,10 +146,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
               row.result.candidate === candidate &&
               (request === undefined || request === row.result.request),
           )
-          if (receipt)
-            return receipt.result.state === 'promoting'
-              ? uncertain(receipt.result, blocker)
-              : receipt.result
+          if (receipt) return replayReceipt(receipt, blocker)
           if (rows.some((row) => row.result.state === 'promoting'))
             return { ...result, message: blocker ?? unresolved }
         }
