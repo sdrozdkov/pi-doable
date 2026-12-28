@@ -38,7 +38,7 @@ const websiteSessions = generation || process.env.WEBSITE_SESSIONS === '1' && pr
 const baseline = process.env.EDIT_BASELINE === '1'
 const review = process.env.REVIEW_FLOW === '1'
 const integrations = process.env.INTEGRATIONS === '1'
-const drafts = process.env.DRAFTS === '1'
+const drafts = ['1', 'apply'].includes(process.env.DRAFTS)
 const design = process.env.DESIGN_FLOW === '1'
 const catalog = process.env.CATALOG === '1'
 const hero = join(root, 'starter/src/hero.en.json'),
@@ -525,7 +525,7 @@ scenario: try {
   }
   if (drafts) {
     stage = 'session drafts'
-    const flow = process.env.PUBLISH_FLOW === 'rollback'
+    const flow = process.env.DRAFTS === 'apply' ? './apply.mjs' : process.env.PUBLISH_FLOW === 'rollback'
       ? './rollback.mjs'
       : process.env.PUBLISH_FLOW === 'production'
         ? './production.mjs'
@@ -589,7 +589,7 @@ scenario: try {
     console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
   }
 } catch (err) {
-  if (discovery || websiteSessions) console.error(err.stack?.split('\n').filter(line => !line.includes('https:')).join('\n'))
+  if (discovery || websiteSessions || process.env.DRAFTS === 'apply') console.error(err.stack?.split('\n').filter(line => !line.includes('https:')).join('\n'))
   console.error(stage, err.name, err.code ?? 'failed')
   process.exitCode = 1
 } finally {

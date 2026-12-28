@@ -1,11 +1,12 @@
+import { Apply } from './apply-ui.tsx'
 import { useLeaveGuard } from './leave-guard.ts'
 import { useDraftPreview } from './draft-preview.tsx'
 import { Publish } from './publish-ui.tsx'
 import { Integrations } from './integration-ui.tsx'
 import { useEffect, useState } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
-import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
-import type { Card, Catalog, Draft, CopyPatch } from './contract.ts'
+import { ErrorLine, type ThingViewProps, useAction, useWatch } from '@earendil-works/pi-roam/v1/web'
+import type { Checkpoint, Card, Catalog, Draft, CopyPatch } from './contract.ts'
 import styles from './catalog.module.css'
 
 const messages = {
@@ -16,6 +17,33 @@ const messages = {
 }
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { website: Static<typeof Card> }
+function SessionChanges({ held, website: { id }, applied }: Props & { applied: (revision: string) => void }) {
+  const version = useWatch(held.can.browse?.draftVersion)
+  const load = useAction(held)
+  const [changes, setChanges] = useState<Static<typeof Checkpoint>[]>([])
+  useEffect(() => {
+    const edit = held.can.editDraft
+    if (!edit || !version) return
+    let current = true
+    void load.overlap(c => edit.sessionChanges({ id }, c)).then(result => {
+      if (current) setChanges(result.kind === 'done' ? result.value : [])
+    })
+    return () => { current = false }
+  }, [version, id])
+  const latest = changes.at(-1)
+  if (changes.length.toString() !== version || !latest || !held.can.createSite || !held.can.editDraft) return null
+  return <section aria-label="Session draft">
+    <strong>Session draft</strong> · {latest.checkpoint.slice(0, 10)}
+    <details>
+      <summary>Session changes</summary>
+      {changes.slice().reverse().map(({ checkpoint, summary }) => <p key={checkpoint}>
+        <code title={checkpoint}>{checkpoint.slice(0, 10)}</code> · {summary}
+      </p>)}
+    </details>
+    <Apply held={held} id={id} sessionDraft key={version} onApplied={applied} />
+  </section>
+}
+
 export function DraftEditor({ held, website, production }: Props & { production: boolean }) {
   const { id } = website
   const edit = held.can.editDraft
@@ -48,11 +76,14 @@ export function DraftEditor({ held, website, production }: Props & { production:
     setPatch(suggestions.kind === 'done' ? suggestions.value[0] : undefined)
     await prepare()
   }
+  const applied = (shared: string) => setDraft(old => old && { ...old, shared })
+  const session = held.can.createSite && <SessionChanges held={held} website={website} applied={applied} />
   if (!draft)
     return (
       <div className={styles.draft}>
-        <strong>Session draft</strong>
-        <p>Changes stay in this session until published.</p>
+        {session}
+        <strong>Personal draft</strong>
+        <p>Only you can see your copy until you apply or publish it.</p>
         <button className={styles.primary} disabled={action.pending} onClick={open}>
           Edit session draft
         </button>
@@ -90,8 +121,9 @@ export function DraftEditor({ held, website, production }: Props & { production:
         await prepare()
       }}
     >
+      {session}
       <div className={styles.row}>
-        <strong>My session draft</strong>
+        <strong>Personal draft</strong>
         <button
           type="button"
           disabled={action.pending}
@@ -139,6 +171,8 @@ export function DraftEditor({ held, website, production }: Props & { production:
       </fieldset>
       <Integrations held={held} id={id} sessionBindings={draft.sessionBindings} />
       <p>Saving updates your live preview, not the shared revision.</p>
+      {held.can.createSite && <Apply held={held} id={id} sessionDraft={false} key={`${draft.version}:${dirty}`} disabled={action.pending || dirty}
+        onApplied={applied} />}
       <Publish
         production={production}
         key={draft.version}

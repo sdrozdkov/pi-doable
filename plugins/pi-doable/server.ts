@@ -1,3 +1,4 @@
+import { applyChanges } from './apply.ts'
 import { lstat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { matchesWebsite } from './search.ts'
@@ -64,6 +65,12 @@ const Identities = websites.thingValue(Catalog, 'identities', {
   version: 1,
   schema: arr(obj({ id: str(), name: str(), version: str(), archived: bool() })),
   empty: [],
+})
+
+// Indexed by exact Git site tree. A prepared record cannot authorize a
+// composition until its tree is actually present at the Shared revision.
+const AppliedModels = websites.thingValue(Catalog, 'applied-models', {
+  version: 1, schema: arr(obj({ id: str(), tree: str(), input: Generation })), empty: [],
 })
 
 const Sessions = websites.thingValue(Catalog, 'sessions', {
@@ -302,12 +309,13 @@ export default defineFacet((host) => {
   const proposals = new Map<string, Static<typeof Brief>>()
   const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
   thingServer(host, Catalog, {
-    values: [FeedbackLog, ReleaseLog, Sessions, Identities],
+    values: [FeedbackLog, ReleaseLog, Sessions, Identities, AppliedModels],
     implement: ({ self, caller, workspace, thing }) => {
       const things = self.get(Things, {})
       const gateway = self.get(Gateway, {})
       const people = self.get(People, {})
       const log = FeedbackLog.at(self, thing)
+      const applied = AppliedModels.at(self, thing)
       const sessions = Sessions.at(self, thing)
       const identities = Identities.at(self, thing)
       async function catalogCards(repo: string) {
@@ -461,12 +469,39 @@ export default defineFacet((host) => {
         if (sessionDraft && !row?.sessionDraft) throw denied()
         return hasSharedWebsite(row) && !sessionDraft ? undefined : row
       }
+      async function apply({ id, sessionDraft, candidate }: { id: string; sessionDraft: boolean; candidate?: string }, ctx: Parameters<typeof sessions.update>[1]) {
+        if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
+        const authorize = async () => {
+          requireDraftSite(id)
+          const row = association()
+          if (row && (!hasSharedWebsite(row) || (row.project && row.project !== process.env.PI_DOABLE_PROJECT))) throw denied()
+          await access('createSite')
+          ctx.abortSignal?.throwIfAborted()
+          return access('editDraft')
+        }
+        const repo = await authorize()
+        try {
+          return await withDraftLock(repo, () => applyChanges({
+            repo, thing, workspace, person: caller.person, id, sessionDraft, candidate, authorize,
+            session: association(), model: rev => modelAt(repo, id, rev),
+            remember: async (rev, input) => {
+              const tree = await git(repo, ['rev-parse', `${rev}:sites/${id}`])
+              await applied.update(rows => [...rows.filter(row => row.id !== id || row.tree !== tree), { id, tree, input }], ctx)
+            },
+          }))
+        } catch {
+          throw invalid('args', 'Draft or shared version changed or unavailable. Review changes again.')
+        }
+      }
+      async function modelAt(repo: string, id: string, rev: string) {
+        const tree = await git(repo, ['rev-parse', `${rev}:sites/${id}`])
+        return applied.value.value.find(r => r.id === id && r.tree === tree)?.input ??
+          sessions.value.value.find(r => r.id === id && r.sharedModel?.tree === tree)?.sharedModel?.input
+      }
       async function sharedComposition(repo: string, id: string) {
-        const model = sessions.value.value.find(r => r.id === id && r.sharedModel)?.sharedModel
-        if (!model) return
         const base = await sharedCardRevision(repo, id)
-        if (await git(repo, ['rev-parse', `${base}:sites/${id}`]) !== model.tree) return
-        return { base, input: model.input }
+        const input = await modelAt(repo, id, base)
+        if (input) return { base, input }
       }
       async function revise(change: Static<typeof Revision> | Static<typeof Restoration>, ctx: Parameters<typeof sessions.update>[1]) {
         const { id, base, request } = change
@@ -851,6 +886,16 @@ export default defineFacet((host) => {
           }, ctx)
         },
         draft: ({ id, sessionDraft }, ctx) => draft(id, ctx, undefined, sessionDraft),
+        sessionChanges: async ({ id }) => {
+          if (caller.kind !== 'person') throw denied()
+          await access('editDraft')
+          await access('createSite')
+          const row = association()
+          if (row?.id !== id || !row.sessionDraft || !row.sharedBase) throw denied()
+          return row.revisions?.map(r => r.record) ?? []
+        },
+        planApply: ({ id, sessionDraft }, ctx) => apply({ id, sessionDraft }, ctx),
+        confirmApply: apply,
         saveDraft: (change, ctx) => draft(change.id, ctx, change),
         shareFirst: async ({ id, checkpoint }, ctx) => {
           if (caller.kind !== 'person') throw denied()

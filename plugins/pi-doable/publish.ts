@@ -40,7 +40,7 @@ async function snapshot({ repo, workspace, person, id }: Scope, root: string) {
 }
 const materializationFailure =
   'Possible secret or unsupported file. Remove credentials and check website files and dependencies.'
-const secret =
+export const secret =
   /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[A-Z0-9]{16}|gh[pousr]_[\w]{20,}|sk-[\w-]{20,}|(?:api[_-]?key|secret|password|access[_-]?token)["']?\s*[:=]\s*["']?[^\s'",;]{8,})/i
 // Websites scaffolded before b958490 retain starter/vite.config.ts from 40315e7.
 const priorViteSha256 = '27ed66b58da642359b8a7f3500002ec3b04a131cf643dc455a859f4c1dab2aa7'
@@ -100,6 +100,7 @@ async function merge(
     '--format=%H',
     '--fixed-strings',
     '--grep=' + label,
+    '--grep=Apply ' + id + ' from ' + key,
   ])
   const draft = await commit(tree, '-p', last ? last + '^2' : base, '-m', `Snapshot ${id}`)
   const merged = await git(repo, ['merge-tree', '--write-tree', shared, draft])

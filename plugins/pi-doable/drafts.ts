@@ -35,6 +35,15 @@ export async function withDraftLock<T>(dir: string, run: () => Promise<T>) {
   }
 }
 
+// Read only the supported copy file. Apply must never create or refresh a checkout.
+export async function readDraftCopy({ dir, id, src }: { dir: string; id: string; src: string }) {
+  const file = join(src, 'hero.en.json')
+  for (const p of [dir, join(dir, 'sites'), join(dir, 'sites', id), src])
+    if (!(await lstat(p)).isDirectory()) throw Error('Unsafe directory')
+  if (!(await lstat(file)).isFile()) throw Error('Unsafe copy')
+  return { file, raw: await readFile(file, 'utf8') }
+}
+
 export async function editDraft(
   repo: string,
   workspace: WorkspaceId,
@@ -60,11 +69,7 @@ export async function editDraft(
       await git(dir, ['update-ref', 'HEAD', checkpoint, base])
       base = checkpoint
     }
-    const file = join(src, 'hero.en.json')
-    for (const p of [dir, join(dir, 'sites'), join(dir, 'sites', id), src])
-      if (!(await lstat(p)).isDirectory()) throw Error('Unsafe directory')
-    if (!(await lstat(file)).isFile()) throw Error('Unsafe copy')
-    let raw = await readFile(file, 'utf8')
+    let { file, raw } = await readDraftCopy({ dir, id, src })
     let copy = JSON.parse(raw)
     if (save) {
       const { change } = save
