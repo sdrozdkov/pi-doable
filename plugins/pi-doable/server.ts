@@ -1,3 +1,4 @@
+import { generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
 import { current, stagingHost, healthy } from './staging.ts'
 import { ReleaseLog, history } from './releases.ts'
@@ -10,7 +11,7 @@ import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
 import type { Context, Static } from '@earendil-works/pi-roam/v1'
-import { adoptDesign, createWebsite, listWebsites } from './catalog.ts'
+import { adoptDesign, createWebsite, identifier, listWebsites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
@@ -47,7 +48,8 @@ import { projectRole } from './project-role.ts'
 
 const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
-  schema: arr(obj({ session: WorkspaceId, id: opt(str()) })),
+  schema: arr(obj({ session: WorkspaceId, id: opt(str()), owner: opt(PersonId),
+    checkpoint: opt(str()), assumptions: opt(str()) })),
   empty: [],
 })
 
@@ -56,6 +58,7 @@ const Gateway = websites.local('gateway', {
   version: 1,
   params: {},
   members: {
+    validate: method(obj({ tree: str(), paths: arr(str()) }), obj({})),
     issue: method(
       obj({
         person: PersonId,
@@ -63,6 +66,7 @@ const Gateway = websites.local('gateway', {
         thing: ThingId,
         site: opt(str()),
         draft: opt(bool()),
+        checkpoint: opt(str()),
         target: opt(str()),
       }),
       Ticket,
@@ -126,7 +130,13 @@ export default defineFacet((host) => {
       },
     )
     return {
-      issue: async ({ person, workspace, thing, site, draft, target }) => {
+      validate: async ({ tree, paths }) => {
+        const drafts = listener.value?.drafts
+        if (!drafts) throw denied()
+        await drafts.validate(tree, paths)
+        return {}
+      },
+      issue: async ({ person, workspace, thing, site, draft, checkpoint, target }) => {
         const runtime = listener.value
         if (!runtime) throw denied()
         const { project, origin, service } = runtime
@@ -192,7 +202,7 @@ export default defineFacet((host) => {
             const host = new URL(runtime.draftOrigin)
             host.hostname = 'd-' + key.slice(0, 40) + '.' + host.hostname
             if (host.hostname === new URL(origin).hostname) throw denied()
-            await editDraft(repo, workspace, person, site)
+            await editDraft(repo, workspace, person, site, undefined, checkpoint)
             const { route, touch, alive, linkWindowMs } = await runtime.drafts.resolve(key, src)
             const integration = previewIntegrations(scope)
             return {
@@ -226,7 +236,6 @@ export default defineFacet((host) => {
   // Ephemeral selection only. Never a grant, a route or a source of discovery.
   const edits = new Map<string, Static<typeof CopyPatch>>()
   const focus = new Map<string, string>()
-  const creating = new Set<string>()
   const proposals = new Map<string, Static<typeof Brief>>()
   const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
   thingServer(host, Catalog, {
@@ -337,7 +346,9 @@ export default defineFacet((host) => {
               return current
             },
           }
-          return await editDraft(repo, workspace, caller.person, id, save)
+          const row = association()
+          if (row?.checkpoint && (row.owner !== caller.person || save)) throw denied()
+          return await editDraft(repo, workspace, caller.person, id, save, row?.checkpoint)
         } catch {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
@@ -348,6 +359,7 @@ export default defineFacet((host) => {
         ctx: Parameters<typeof receipts.update>[1],
       ) {
         if (
+          association()?.checkpoint ||
           caller.kind !== 'person' ||
           workspace === process.env.PI_DOABLE_PROJECT ||
           (target !== 'staging' && target !== 'production')
@@ -548,13 +560,70 @@ export default defineFacet((host) => {
         previewDraft: async ({ id }, ctx) => {
           requireDraftSite(id)
           if (caller.kind !== 'person') throw denied()
+          const row = association()
+          if (row?.checkpoint && row.owner !== caller.person) throw denied()
           return gateway.issue(
-            { person: caller.person, workspace, thing, site: id, draft: true },
+            { person: caller.person, workspace, thing, site: id, draft: true, checkpoint: row?.checkpoint },
             ctx,
           )
         },
         draft: ({ id }, ctx) => draft(id, ctx),
         saveDraft: (change, ctx) => draft(change.id, ctx, change),
+        shareFirst: async ({ id, checkpoint }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          const repo = await access('createSite')
+          return withDraftLock(repo, async () => {
+            const authorize = async () => {
+              const row = association()
+              if (!row || row.owner !== caller.person || row.id !== id || row.checkpoint !== checkpoint ||
+                await access('createSite') !== repo) throw denied()
+              ctx.abortSignal?.throwIfAborted()
+            }
+            await authorize()
+            try {
+              await shareFirst(repo, workspace, caller.person, id, checkpoint, authorize)
+              await sessions.update(rows => {
+                const current = rows.find(r => r.session === workspace)
+                if (current?.checkpoint !== checkpoint) throw denied()
+                delete current.checkpoint
+                delete current.assumptions
+                return rows
+              }, ctx)
+              return {}
+            } catch {
+              throw invalid('args', 'Cannot share. Reopen the private draft and retry.')
+            }
+          })
+        },
+        generate: async (input, ctx) => {
+          if (caller.kind !== 'agent' || caller.session !== workspace) throw denied()
+          const repo = await access('propose')
+          // The configured repository has one Pi writer. Serialize allocation
+          // through binding (including legacy creates); failed work reserves nothing.
+          return withDraftLock(repo, async () => {
+            const row = association()
+            if (!row?.owner || (row.id && !row.checkpoint)) throw denied()
+            const owner = { kind: 'person', person: row.owner } as const
+            await access('createSite', owner)
+            if (row.checkpoint) return {}
+            try {
+              const reserved = new Set(sessions.value.value.flatMap(r => r.id ? [r.id] : []))
+              const first = await generate(repo, workspace, owner.person, input, reserved,
+                async (tree, paths) => { await gateway.validate({ tree, paths }, ctx) })
+              await access('createSite', owner)
+              await access('propose')
+              await sessions.update(rows => {
+                const current = rows.find(r => r.session === workspace)
+                if (!current || current.id || rows.some(r => r.id === first.id)) throw denied()
+                Object.assign(current, first)
+                return rows
+              }, ctx)
+              return {}
+            } catch {
+              throw invalid('args', 'Could not check the website. Check page data, design pin and Preview capacity, then retry.')
+            }
+          })
+        },
         suggest: async (brief) => {
           await access('propose')
           if (association()?.id) throw invalid('args', 'Start a new website session first.')
@@ -591,8 +660,8 @@ export default defineFacet((host) => {
           await access('browse')
           const callerKey = callerKeyOf(caller)
           const visible = []
-          for (const { session, id } of sessions.value.value) {
-            if (!id) continue
+          for (const { session, id, checkpoint } of sessions.value.value) {
+            if (checkpoint || !id) continue
             const child = await things.answerOf({ workspace: session, thing: session, callerKey }, ctx)
             if (!child?.ticks.includes('present') ||
               !child.above?.some((id) => id === process.env.PI_DOABLE_PROJECT)) continue
@@ -601,11 +670,22 @@ export default defineFacet((host) => {
           }
           return visible
         },
+        privateReady: () => self.derive([sessions.value], ([rows]) =>
+          rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && row.owner === caller.person)),
         bound: () => self.derive([sessions.value], ([rows]) =>
-          rows.some((row) => row.session === workspace && !!row.id)),
+          rows.some((row) => row.session === workspace && !!row.id && !row.checkpoint)),
         sessionInfo: async () => {
           const repo = await access('browse')
           const row = association()
+          if (row?.checkpoint) {
+            const project = process.env.PI_DOABLE_PROJECT as WorkspaceId
+            if (caller.kind !== 'person' || caller.person !== row.owner) return { project, creating: false }
+            await access('createSite')
+            const site = (await listWebsites(repo, row.checkpoint)).find(s => s.id === row.id)
+            if (!site) throw denied()
+            return { project, creating: false, id: site.id, name: site.name,
+              checkpoint: row.checkpoint, assumptions: row.assumptions }
+          }
           const cards = row?.id ? await listWebsites(repo) : []
           const card = cards.find((s) => s.id === row?.id)
           const selected = focus.get(key)
@@ -629,14 +709,15 @@ export default defineFacet((host) => {
             name: site?.name ?? 'Website idea',
             input: { nameFromFirstMessage: true },
           }, ctx)
-          await sessions.update((rows) => [...rows, { session, ...(id && { id }) }], ctx)
+          const owner = caller.person
+          await sessions.update((rows) => [...rows, { session, ...(id ? { id } : { owner }) }], ctx)
           return session
         },
         focus: async () => {
           await access('browse')
           // A bound conversation always resumes its website. Temporary selection
           // still drives agent guidance and unbound catalog navigation.
-          return association()?.id ?? focus.get(key) ?? ''
+          return association()?.checkpoint ? '' : association()?.id ?? focus.get(key) ?? ''
         },
         prepare: async ({ id }, ctx) => {
           if (caller.kind !== 'person') throw denied()
@@ -649,27 +730,28 @@ export default defineFacet((host) => {
         create: async (brief, ctx) => {
           if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')
-          const row = association()
-          if (row?.id || creating.has(key)) throw denied()
-          if (row) creating.add(key)
-          try {
-            const website = await createWebsite(repo, brief, caller.person)
-            if (row) {
-              await sessions.update((rows) => {
-                const current = rows.find((r) => r.session === workspace)
-                if (!current || current.id) throw denied()
-                current.id = website.id
-                return rows
-              }, ctx)
-              focus.delete(key)
+          return withDraftLock(repo, async () => {
+            await access('createSite')
+            const row = association()
+            if (row?.id || sessions.value.value.some(r => r.checkpoint && r.id === identifier(brief)))
+              throw denied()
+            try {
+              const website = await createWebsite(repo, brief, caller.person)
+              if (row) {
+                await sessions.update((rows) => {
+                  const current = rows.find((r) => r.session === workspace)
+                  if (!current || current.id) throw denied()
+                  current.id = website.id
+                  return rows
+                }, ctx)
+                focus.delete(key)
+              }
+              proposals.delete(key)
+              return website
+            } catch {
+              throw invalid('args', 'Cannot create website', { message: messages.message('failed') })
             }
-            proposals.delete(key)
-            return website
-          } catch {
-            throw invalid('args', 'Cannot create website', { message: messages.message('failed') })
-          } finally {
-            if (row) creating.delete(key)
-          }
+          })
         },
         publishDesign: async ({ source }) =>
           designAction('manageDesigns', (repo) => publishDesign(repo, source)),
@@ -683,7 +765,7 @@ export default defineFacet((host) => {
           const selected = (await listWebsites(repo)).find((website) => website.id === focus.get(key))
           if (!selected) throw denied()
           const pin = selected.designSystem
-          if (pin === 'starter@1.0.0') return { pin, untrustedGuidance: '' }
+          if (pin === 'starter@1.0.0' || pin === 'Independent') return { pin, untrustedGuidance: '' }
           const design = await theme(repo, pin)
           if (design.brand !== selected.brand) throw denied()
           return { pin, untrustedGuidance: design.guidance }

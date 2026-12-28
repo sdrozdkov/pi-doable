@@ -177,6 +177,10 @@ function pool(limit: number, idle: number) {
       const linkWindowMs = startupMs + Math.min(25_000, idle * 0.9)
       return { route, alive, touch, linkWindowMs }
     },
+    async release(key: string) {
+      const entry = active.get(key)
+      if (entry) await stop(key, entry)
+    },
     async close() {
       closed = true
       await Promise.allSettled([...active].map(([key, entry]) => stop(key, entry)))
@@ -217,6 +221,26 @@ export async function draftPreviews(repo: string) {
     else await rm(dir, { recursive: true, force: true })
   }
   return {
+    // One-shot generation gate: check the exact staged site, not a mutable
+    // worktree. Use the same constrained pool and never issue a launch grant.
+    async validate(tree: string, paths: string[]) {
+      const dir = await mkdtemp(join(root, 'check-'))
+      try {
+        await source(repo, tree, dir)
+        const { route, touch } = await drafts.resolve(dir, { src: join(dir, 'src'), root, cpus, memory })
+        for (const path of paths) {
+          touch()
+          const reply = await fetch(new URL(path, route.target), {
+            headers: { authorization: route.authorization, accept: 'text/html' },
+            redirect: 'error', signal: AbortSignal.timeout(10000),
+          })
+          if (!reply.ok || !(await reply.text()).includes('<h1')) throw Error('Page failed validation')
+        }
+      } finally {
+        await drafts.release(dir)
+        await rm(dir, { recursive: true, force: true })
+      }
+    },
     resolve: (key: string, src: string) => drafts.resolve(key, { src, root, cpus, memory }),
     close: drafts.close,
   }

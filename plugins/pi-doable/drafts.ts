@@ -33,14 +33,15 @@ export async function editDraft(
   person: PersonId,
   id: string,
   save?: { change: Static<typeof DraftChange>; authorize: () => Promise<string> },
+  checkpoint?: string,
 ) {
   const { dir, src } = draftLocation(repo, workspace, person, id)
   return withDraftLock(dir, async () => {
     const shared = await git(repo, ['rev-parse', 'HEAD'])
-    if (!(await listWebsites(repo, shared)).some((s) => s.id === id)) throw Error('Unknown website')
+    if (!(await listWebsites(repo, checkpoint ?? shared)).some((s) => s.id === id)) throw Error('Unknown website')
     if (!(await lstat(dir).catch(() => undefined))) {
       await mkdir(join(dir, '..'), { recursive: true, mode: 0o700 })
-      await git(repo, ['worktree', 'add', '--detach', dir, shared])
+      await git(repo, ['worktree', 'add', '--detach', dir, checkpoint ?? shared])
     }
     const base = await git(dir, ['rev-parse', 'HEAD'])
     const file = join(src, 'hero.en.json')

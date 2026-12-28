@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 const api = (file) =>
   import(pathToFileURL(join(process.env.ROAM_ROOT, 'dist/src/api/v1', file + '.js')))
-const { testServer, thingsStore, owner, targetPath } = await api('testing')
+const { TEST_MODEL_PROVIDER, testModelProvider, callAnswer, testServer, thingsStore, owner, targetPath } = await api('testing')
 const {
   BACKGROUND_CONTEXT: ctx,
   defineFacet,
@@ -25,7 +25,8 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
-const websiteSessions = process.env.WEBSITE_SESSIONS === '1' && process.env.CATALOG === '1'
+const generation = process.env.GENERATION === '1' && process.env.CATALOG === '1'
+const websiteSessions = generation || process.env.WEBSITE_SESSIONS === '1' && process.env.CATALOG === '1'
 const baseline = process.env.EDIT_BASELINE === '1'
 const review = process.env.REVIEW_FLOW === '1'
 const integrations = process.env.INTEGRATIONS === '1'
@@ -92,7 +93,7 @@ try {
   const previous = upgrade ? upgrade.previousVersion(dir) : undefined
   server = await testServer(
     {
-      plugins: [previous?.plugin ?? resolve('../plugins/pi-doable')],
+      plugins: [previous?.plugin ?? resolve('../plugins/pi-doable'), ...(generation ? [TEST_MODEL_PROVIDER] : [])],
       facets: [
         {
           name: 'test.admission',
@@ -124,10 +125,10 @@ try {
     PI_DOABLE_PI_ORIGIN: pi,
     PI_DOABLE_ORIGIN: origin,
     PI_DOABLE_PORT: String(port),
-    ...((drafts || upgrade) && {
+    ...((generation || drafts || upgrade) && {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
-      PI_DOABLE_IDLE_SECONDS: integrations ? '120' : '16',
-      PI_DOABLE_DRAFT_LIMIT: '2',
+      PI_DOABLE_IDLE_SECONDS: integrations || generation ? '120' : '16',
+      PI_DOABLE_DRAFT_LIMIT: generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {
@@ -250,6 +251,21 @@ try {
     )
     if (websiteSessions) {
       const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
+      if (generation) {
+        await (await import('./generation.mjs')).generateFlow({ page, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
+          script: website => testModelProvider(server, { workspace, by, script: [
+            callAnswer('codemode', { code: `return tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, website })})` }),
+            'Generation request finished.',
+          ] }, ctx),
+          changeRole: role => store.setRole({ workspace, party: { kind: 'person', person: member.person },
+            role, source: by, by, caller: by }, ctx),
+          server: () => server, restart: async () => {
+            server = await server.restart(ctx)
+            piPort = server.port
+            store = await thingsStore(server.host, ctx)
+          } })
+        break
+      }
       const flow = await import('./sessions.mjs')
       if (role === 'participant') {
         const editor = (await store.persons(ctx)).find((p) => p.name === 'editor')

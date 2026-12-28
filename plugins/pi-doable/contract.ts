@@ -137,14 +137,28 @@ export const Review = obj({
 })
 const ConnectionList = obj({ available: arr(str()), bound: arr(str()), inactive: arr(str()) })
 export const WebsiteSession = obj({ session: WorkspaceId, id: str() })
+const title = str({ min: 1, max: 80 })
+const paragraph = str({ min: 1, max: 320 })
+const Section = obj({
+  id: title, kind: title, heading: title,
+  items: arr(obj({ id: title, title, text: paragraph })),
+})
+export const Generation = obj({
+  name: opt(title), heading: title, description: paragraph, cta: title, assumptions: paragraph,
+  designSystem: opt(title), brand: opt(title), accent: opt(title),
+  home: opt(arr(Section)),
+  signup: opt(obj({ label: title, confirmation: paragraph })),
+  pages: arr(obj({ slug: title, title, sections: arr(Section) })),
+})
 export const SessionInfo = obj({
+  checkpoint: opt(str()), assumptions: opt(str()),
   project: WorkspaceId, creating: bool(), id: opt(str()), name: opt(str()), selected: opt(str()),
 })
 export const Catalog = websites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
-  state: { bound: bool() },
+  state: { bound: bool(), privateReady: bool() },
   methods: {
     productionEnabled: method(undefined, bool()),
     openProduction: method(obj({ id: str() }), Ticket),
@@ -173,6 +187,8 @@ export const Catalog = websites.thing('catalog', {
     previewDraft: method(obj({ id: str() }), Ticket),
     draft: method(obj({ id: str() }), Draft),
     saveDraft: method(DraftChange, Draft),
+    shareFirst: method(obj({ id: str(), checkpoint: str() }), obj({})),
+    generate: method(Generation, obj({})),
     suggest: method(Brief, obj({})),
     pending: method(undefined, arr(Brief)),
     select: method(obj({ name: opt(str()), id: opt(str()) }), Card),
@@ -234,17 +250,17 @@ export const Catalog = websites.thing('catalog', {
     },
     browse: {
       label: messages.message('preview'),
-      gives: ['find', 'bound', 'websiteSessions', 'sessionInfo', 'focus', 'designs'],
+      gives: ['find', 'bound', 'privateReady', 'websiteSessions', 'sessionInfo', 'focus', 'designs'],
       atLeast: viewer,
     },
     propose: {
       label: messages.message('catalog'),
-      gives: ['browse', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
+      gives: ['browse', 'generate', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
       atLeast: participant,
     },
     createSite: {
       label: messages.message('createSite'),
-      gives: ['propose', 'startSession', 'pending', 'create', 'adoptDesign'],
+      gives: ['propose', 'startSession', 'pending', 'create', 'shareFirst', 'adoptDesign'],
       atLeast: participant,
       for: 'people',
     },
