@@ -138,7 +138,7 @@ function FirstDraft({ held, id, info }: { held: CatalogHold; id: string; info: S
   </div>
 }
 
-export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
+export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId, watch = false) {
   const place = useWorkspace(project, ['children'])
   const rows = place.kind === 'ready' ? place.held.data.children.rows : undefined
   const action = useAction(held)
@@ -147,6 +147,11 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
   const onToggle = ({ currentTarget }: { currentTarget: HTMLDetailsElement }) => {
     if (currentTarget.open) setExpanded(n => n + 1)
   }
+  useEffect(() => {
+    if (!watch) return
+    const timer = window.setInterval(() => setExpanded(n => n + 1), 4000)
+    return () => clearInterval(timer)
+  }, [watch])
   const [bindings, setBindings] = useState<Static<typeof WebsiteSession>[]>([])
   useEffect(() => {
     if (!rows || !held.can.browse) return
@@ -166,12 +171,23 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
   const makes = useWatch(place.kind === 'ready' ? place.held.can.present?.makes : undefined)
   const create = held.can.createSite
   async function start(id?: string) {
-    if (!create || !mayLeave()) return
+    if (!create || make.pending || !mayLeave()) return
     const result = await make.run((ctx) => create.startSession(id ? { id } : {}, ctx))
     if (result.kind === 'done') links.open({ kind: 'workspace', workspace: result.value })
   }
+  async function resume(id: string, workspace: WorkspaceId) {
+    if (!held.can.browse || !mayLeave()) return
+    // Native links check workspace access, but a still-visible conversation
+    // may no longer inherit this Catalog. Check the association on activation.
+    const result = await action.overlap(ctx => held.can.browse!.websiteSessions(ctx))
+    const visible = result.kind === 'done' ? result.value : []
+    setBindings(visible)
+    if (visible.some(row => row.id === id && row.session === workspace))
+      links.open({ kind: 'workspace', workspace })
+  }
   const canStart = create && makes?.includes(SessionWorkspace.name)
-  return { onToggle, sessions, canStart, start, pending: make.pending, error: make.error || action.error }
+  const error = make.error ? 'Could not start a session. Check your project access and try again.' : action.error
+  return { onToggle, sessions, canStart, start, resume, pending: make.pending, error }
 }
 
 export function SessionButtons({ navigation, id, rail }: {
@@ -179,15 +195,14 @@ export function SessionButtons({ navigation, id, rail }: {
   navigation: ReturnType<typeof useWebsiteSessions>
   id: string
 }) {
-  const open = useGuardedLink()
-  const { canStart, start, pending, sessions } = navigation
+  const { canStart, start, resume, pending, sessions } = navigation
   return <>
     {sessions.filter((row) => row.id === id).map(({ workspace, name, presence }) => rail ? (
       <div key={workspace} onClickCapture={(event) => {
-        // Keep the native menu and link behavior, but allow Cancel before navigation.
-        if (event.target instanceof Element && event.target.closest('a') && !mayLeave()) {
+        if (event.target instanceof Element && event.target.closest('a')) {
           event.preventDefault()
           event.stopPropagation()
+          void resume(id, workspace)
         }
       }}>
         <RailRowView model={rail.model} row={{
@@ -196,7 +211,7 @@ export function SessionButtons({ navigation, id, rail }: {
         }} />
       </div>
     ) : (
-      <button key={workspace} onClick={() => open({ kind: 'workspace', workspace })}>
+      <button key={workspace} onClick={() => resume(id, workspace)}>
         {name}
       </button>
     ))}
@@ -293,7 +308,7 @@ function RailSites({ model, workspace, thing, held }: CatalogLocation & { held: 
   const [cards, setCards] = useState<Static<typeof Card>[]>([])
   const open = useGuardedLink()
   const action = useAction(held)
-  const navigation = useWebsiteSessions(held, workspace)
+  const navigation = useWebsiteSessions(held, workspace, true)
   useEffect(() => {
     let current = true
     // Git can advance outside this client. Only poll while expanded; the
