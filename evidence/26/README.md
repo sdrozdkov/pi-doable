@@ -39,3 +39,9 @@ The normal **Sessions** tree in Places is not replaced; the additional shortcuts
 ### Refresh regression (#26)
 
 The `rail` replay without `REDESIGN_EVIDENCE` was rerun on `642b1a5` plus the visit-scoped Refresh fix (Node 26.15.1, disposable Team project). Keyboard **Website → Studio → All websites → Refresh** previously reopened Studio. The grid now stays visible. Re-entering Studio through the rail opens detail again; **Switch website → Field guide → Refresh** keeps Field guide. The full rail replay passed. Captures above are historical, not from this run.
+
+### Existing Website replay follow-up
+
+On `642b1a5`, the Participant worker tried to select Open Studio before either fixture existed (`forbidden`). The #17 operations and #23 Apply replays also called the retired direct creation method. With `f820e19`, the Participant run prepared both shared fixtures before Viewer selection; `sh validation/catalog.sh` passed at 375 and 1280 CSS px, and `DRAFTS=apply sh validation/catalog.sh` passed all four browser checks. Apply and operations seed pre-existing Websites in disposable Git; generation, sharing and reconciliation still use public operations.
+
+After merging `31dc4a0` (`f49767e`), `GENERATION=operations sh validation/catalog.sh` passed (22 markers, default order cases, fixture relay). With local Compose and Chromium, `(cd validation && CATALOG_SMOKE=1 npm test -- catalog.test.ts)` passed (one test, both roles, one focused Website, separate Preview tabs and revocation). Node 26.15.1 for live Pi; Vitest alone used nvm Node 26.15.0 because the bundled runtime rejected the native Rolldown binding. No new captures or deployment.
