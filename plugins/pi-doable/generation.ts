@@ -71,6 +71,19 @@ export async function shareFirst(repo: string, session: WorkspaceId, person: Per
   }
 }
 
+// A retained checkpoint can predate other Websites and workspace changes.
+export async function restoreSite(repo: string, id: string, base: string, checkpoint: string) {
+  const root = await mkdtemp(join(tmpdir(), 'restore-'))
+  try {
+    const run = (...args: string[]) => git(repo, args, { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root })
+    await run('read-tree', base)
+    await run('restore', '--staged', `--source=${checkpoint}`, '--', `sites/${id}`)
+    return await run('write-tree')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
 // Recompose only generated files in a disposable index. Retain the exact
 // manifest, pin, package snapshots and workspace of the parent checkpoint.
 export async function recompose(repo: string, id: string, base: string, input: Static<typeof Generation>) {

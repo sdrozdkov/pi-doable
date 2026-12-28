@@ -26,7 +26,8 @@ for (const name of Object.keys(process.env))
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
-const generation = attachments || (['1', 'iterate'].includes(process.env.GENERATION) && process.env.CATALOG === '1')
+const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
+const generation = attachments || ((iteration || ['1', 'operations'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -69,7 +70,7 @@ function ingress(port) {
   listeners.push(s)
   return listen(s)
 }
-try {
+scenario: try {
   execFileSync(
     'openssl',
     [
@@ -134,8 +135,8 @@ try {
     PI_DOABLE_PORT: String(port),
     ...((generation || drafts || upgrade) && {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
-      PI_DOABLE_IDLE_SECONDS: process.env.GENERATION === 'iterate' ? '40' : integrations || generation ? '120' : '16',
-      PI_DOABLE_DRAFT_LIMIT: process.env.GENERATION === 'iterate' ? '2' : generation ? '1' : '2',
+      PI_DOABLE_IDLE_SECONDS: iteration ? '40' : integrations || generation ? '120' : '16',
+      PI_DOABLE_DRAFT_LIMIT: iteration ? '2' : generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {
@@ -171,6 +172,24 @@ try {
       PI_DOABLE_REPO: repo,
       PI_DOABLE_STARTER: previous?.starter ?? resolve(root, 'starter'),
     })
+  }
+  if (catalog && process.env.GENERATION === 'reconnect') {
+    // Model the observed dev-server exit during a route change. Only this
+    // disposable fixture is modified; no Docker control from generated code.
+    const { cpSync } = await import('node:fs')
+    const fixture = join(dir, 'interrupted-starter')
+    cpSync(process.env.PI_DOABLE_STARTER, fixture, { recursive: true, filter: path => !path.endsWith('/node_modules') })
+    const config = join(fixture, 'vite.config.ts')
+    writeFileSync(config, readFileSync(config, 'utf8').replace('  plugins: [', `  plugins: [{
+      name: 'synthetic-interruption',
+      apply: 'serve',
+      configureServer(server) {
+        server.watcher.on('add', file => {
+          if (file.endsWith('/visit.tsx')) process.exit(1)
+        })
+      },
+    },`))
+    process.env.PI_DOABLE_STARTER = fixture
   }
   server = await server.restart(ctx)
   piPort = server.port
@@ -217,6 +236,12 @@ try {
     thing,
     workspace: session,
   })
+  if (catalog && process.env.GENERATION === 'operations') {
+    stage = 'Session draft operations'
+    await (await import('./iteration-operations.mjs')).operations({ server, ctx, workspace, thing,
+      principal: await owner(server, ctx), dir, listen, sessionOf })
+    break scenario
+  }
   stage = 'browser'
   browser = await chromium.launch({
     executablePath: process.env.CHROME_BIN,

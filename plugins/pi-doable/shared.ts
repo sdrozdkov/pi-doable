@@ -68,7 +68,7 @@ async function copyStarter(dir: string) {
 
 type Source =
   | { repo: string; tree: string }
-  | { root: string; src: string; cpus: number; memory: number }
+  | { root: string; src: string; cpus: number; memory: number; sessionDraft?: boolean }
 type Cleanup = { close?: () => Promise<void> }
 async function start(input: Source, cleanup: Cleanup) {
   const project = ('tree' in input ? 'shared-' : 'draft-') + randomBytes(10).toString('hex')
@@ -86,6 +86,18 @@ async function start(input: Source, cleanup: Cleanup) {
         !['source: ./src', 'cpus: 2', 'mem_limit: 1g'].every((s) => template.includes(s))
       )
         throw Error('Invalid draft template')
+      // A route deleted during HMR can terminate Vite with an unhandled
+      // ENOENT stream error. Recover the renderer in its existing slot so
+      // the authenticated Vite socket can reconnect. Never restart the
+      // relay, immutable checks, Personal previews or release containers.
+      if (input.sessionDraft) {
+        if (!template.includes('  site:\n')) throw Error('Invalid draft template')
+        template = template.replace('  site:\n', `  site:
+    restart: on-failure:2
+    environment:
+      VITE_SESSION_PREVIEW: '1'
+`)
+      }
       template = template
         .replace('source: ./src', 'source: ' + JSON.stringify(input.src))
         .replace('cpus: 2', `cpus: ${input.cpus}`)
@@ -268,7 +280,7 @@ export async function draftPreviews(repo: string) {
         await rm(dir, { recursive: true, force: true })
       }
     },
-    resolve: (key: string, src: string) => drafts.resolve(key, { src, root, cpus, memory }),
+    resolve: (key: string, src: string, sessionDraft = false) => drafts.resolve(key, { src, root, cpus, memory, sessionDraft }),
     close: drafts.close,
   }
 }

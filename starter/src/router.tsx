@@ -1,3 +1,4 @@
+import './preview-recovery'
 import { createRouter } from '@tanstack/react-router'
 import { routeTree } from '../.tanstack/routeTree.gen'
 
