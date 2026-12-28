@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
+import { seedWebsite } from '../plugins/pi-doable/test/seed.ts'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
 export async function applyOperations(call, workspace, id, sessionOf, publishedSource) {
@@ -268,7 +269,7 @@ export async function draftFlow({ previews: [a, b, v], server, store, workspace,
   }, ctx, { principal: { kind: 'person', person: who.person } })
   const site = { id: 'summer-school' }
   const name = 'Summer School'
-  await call(b, workspace, 'create', { name, goal: 'A week of open-air drawing workshops.' })
+  await seedWebsite(process.env.PI_DOABLE_REPO, b.person, { name, goal: 'A week of open-air drawing workshops.' })
   const button = (p, name) => p.page.getByRole('button', { name, exact: true })
   const shot = async (p, file) => {
     assert(await p.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

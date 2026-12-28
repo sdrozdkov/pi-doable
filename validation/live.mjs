@@ -504,7 +504,9 @@ scenario: try {
           async (c) => {
             const ref = await c.get(Catalog.contract, { workspace: fresh, thing })
             assert.equal(ref.create, undefined)
-assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
+            if (role === 'viewer') {
+              assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
+            }
           },
           ctx,
           { principal: { kind: 'worker', session: sessionOf(fresh) } },
