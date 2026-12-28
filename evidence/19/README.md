@@ -26,7 +26,7 @@ One local sample per change, not a latency guarantee. [selection.mjs](../../vali
 
 ## Replay
 
-Use a disposable checkout prepared as for [#18](../18/README.md) with the trusted installed Pi package, plugin and validation dependencies, starter, local Compose v2, Chrome and `timeout` supporting `-k`. Run serially from the repository root. `validation/live.sh` supplies temporary HOME, synthetic local Git and authenticated Preview origins. Only use `REDESIGN_EVIDENCE=19` to replace these images; omit it to verify without capturing.
+Use a disposable checkout of `5680f2c` for seven versions, or `4e5eb66` for the original three. Start with the checkout prepared as for [#18](../18/README.md) with the trusted installed Pi package, plugin and validation dependencies, starter, local Compose v2, Chrome and `timeout` supporting `-k`. Run serially from the repository root. `validation/live.sh` supplies temporary HOME, synthetic local Git and authenticated Preview origins. Only use `REDESIGN_EVIDENCE=19` to replace these images; omit it to verify without capturing.
 
 ```sh
 set -e
@@ -35,10 +35,19 @@ export CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 export PI_ROAM_ROOT=$(cd plugins/pi-doable/node_modules/@earendil-works/pi-roam && pwd -P)
 timeout 50 npm --prefix plugins/pi-doable run check
 timeout 50 npm --prefix validation run typecheck
-REDESIGN_EVIDENCE=19 GENERATION=edit-selection timeout -k 8 420 sh validation/catalog.sh
+GENERATION=edit-selection timeout -k 8 420 sh validation/catalog.sh
 GENERATION=edit timeout -k 8 420 sh validation/catalog.sh
 GENERATION=edit-content timeout -k 8 420 sh validation/catalog.sh
 GENERATION=edit-limits timeout -k 8 420 sh validation/catalog.sh
+```
+
+[Independent QA](https://github.com/sdrozdkov/pi-doable/pull/25#issuecomment-8155458622) used `3860102`, identical in tree to integration at `5680f2c`. The eight-version extension was a disposable variant, not part of `edit-selection`. To replay the independent plugin suite (63 passed, 3 skipped), use the Chrome path above and configure the renderer. Without `PI_DOABLE_CAPTURE` the Catalog screenshot test skips.
+
+```sh
+(cd renderer && npm ci --ignore-scripts)
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+renderer="$PWD/renderer/render.mjs"
+env -i HOME="$tmp" PATH="$PATH" PI_DOABLE_CHROME="$CHROME_BIN" PI_DOABLE_CAPTURE="$renderer" npm_config_offline=true timeout -k 8 420 npm --prefix plugins/pi-doable test
 ```
 
 ## Results and boundaries
