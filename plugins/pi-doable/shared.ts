@@ -66,6 +66,15 @@ async function copyStarter(dir: string) {
   return starter
 }
 
+async function available({ target, authorization }: { target: URL; authorization: string }) {
+  const response = await fetch(target, {
+    headers: { authorization }, redirect: 'error', signal: AbortSignal.timeout(5000),
+  }).catch(() => null)
+  await response?.body?.cancel().catch(() => {})
+  // Relay failures lack the app marker. A broken page still has recovery controls.
+  return response?.ok || response?.headers.get('x-preview-source') === 'app'
+}
+
 type Source =
   | { repo: string; tree: string }
   | { root: string; src: string; cpus: number; memory: number; sessionDraft?: boolean }
@@ -116,16 +125,7 @@ async function start(input: Source, cleanup: Cleanup) {
     const target = new URL('http://' + address),
       authorization = `Bearer ${key}`
     for (let i = 0; i < 40; i++) {
-      const response = await fetch(target, {
-        headers: { authorization },
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-      }).catch(() => null)
-      await response?.body?.cancel()
-      // Relay startup failures have no app marker. Even a broken page is
-      // ready for authenticated Preview and its recovery controls.
-      if (response?.ok || response?.headers.get('x-preview-source') === 'app')
-        return { target, authorization }
+      if (await available({ target, authorization })) return { target, authorization }
       await delay(350)
     }
     throw Error('Preview not ready')
@@ -176,6 +176,16 @@ function pool(limit: number, idle: number) {
       const started = performance.now()
       if (closed) throw Error('Closed')
       let entry = active.get(key)
+      // The relay can outlive all renderer restart attempts. On explicit
+      // Session reopen only, check it before extending idle or minting a link.
+      if (entry && !entry.retired && 'src' in input && input.sessionDraft) {
+        const route = await entry.pending.catch(() => undefined)
+        if (entry.retired || !route || !(await available(route))) {
+          await stop(key, entry)
+          if (closed) throw Error('Closed')
+          entry = active.get(key)
+        }
+      }
       while (entry?.retired) {
         await stop(key, entry)
         if (closed) throw Error('Closed')

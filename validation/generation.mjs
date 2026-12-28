@@ -92,6 +92,19 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   await editorPage.goto('about:blank')
   const original = await current()
   assert(original.checkpoint)
+  if (process.env.GENERATION === 'bindings') {
+    const { id, checkpoint } = original
+    const binding = { id, connection: 'mock-analytics', enabled: true }
+    await call(session, 'bindPreview', binding)
+    await call(session, 'shareFirst', { id, checkpoint })
+    const personal = await call(session, 'bindPreview', binding)
+    await page.getByRole('button', { name: `Website: River Assembly · ${id}` }).click()
+    await (await import('./session-bindings.mjs')).removeSessionBinding(page)
+    assert.deepEqual((await call(session, 'connections', { id, sessionDraft: true })).bound, [])
+    assert.deepEqual(await call(session, 'connections', { id }), personal)
+    console.log('PASS Participant removes Session binding immediately after sharing; Personal untouched')
+    return
+  }
   await checkRevoked(original)
   if (iteration) {
     await page.goto('about:blank')
@@ -174,7 +187,7 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   assert.equal(await cta.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(39, 62, 127)')
   await capture(tab, 'conference')
   if (iteration) return (await import('./iteration.mjs')).iterate({
-    session, call, current, worker, workerAccess, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
+    session, call, current, worker, workerAccess, changeRole, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
   })
   await cta.click()
   await tab.waitForURL('**/agenda')

@@ -100,7 +100,7 @@ export const CopyPatch = obj({
   cta: opt(str({ min: 1, max: 80 })),
 })
 export const DraftChange = obj({ id: str(), version: str(), copy: DraftCopy })
-export const Draft = obj({ base: str(), shared: str(), version: str(), copy: DraftCopy })
+export const Draft = obj({ sessionBindings: opt(bool()), base: str(), shared: str(), version: str(), copy: DraftCopy })
 export const Guidance = obj({ pin: str(), untrustedGuidance: str() })
 export const Design = obj({ pin: str(), brand: str(), paper: str(), ink: str(), accent: str() })
 export const Release = obj({

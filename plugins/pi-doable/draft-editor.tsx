@@ -137,7 +137,7 @@ export function DraftEditor({ held, website, production }: Props & { production:
           <span role="status">{messages[status]}</span>
         </div>
       </fieldset>
-      <Integrations held={held} id={id} />
+      <Integrations held={held} id={id} sessionBindings={draft.sessionBindings} />
       <p>Saving updates your live preview, not the shared revision.</p>
       <Publish
         production={production}

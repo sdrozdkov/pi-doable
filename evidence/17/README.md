@@ -18,6 +18,7 @@ home=$(mktemp -d); trap 'rm -rf "$home"' EXIT
 (cd plugins/pi-doable && timeout 60 npm run check && timeout -k 5 360 env -i PATH="$PATH" HOME="$home" node --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=1 test/*.test.ts)
 (cd validation && timeout 60 npm run typecheck && timeout -k 5 180 env -i PATH="${VITEST_BIN_DIR:+$VITEST_BIN_DIR:}$PATH" HOME="$home" npm test)
 GENERATION=operations timeout -k 5 60 sh validation/catalog.sh
+GENERATION=bindings timeout -k 10 380 sh validation/catalog.sh
 GENERATION=reconnect timeout -k 10 380 sh validation/catalog.sh
 REDESIGN_EVIDENCE=17 GENERATION=iterate timeout -k 10 380 sh validation/catalog.sh
 GENERATION=1 timeout -k 10 600 sh validation/catalog.sh
@@ -36,6 +37,17 @@ DRAFTS=1 INTEGRATIONS=1 timeout -k 5 360 sh validation/catalog.sh
 ## Scope and limits
 
 The pre-agreed seams are native Pi UI, public Catalog/worker calls, fresh and populated disposable projects and authenticated Preview. Publish and rollback are regression checks only. HTML Widget Edit is not part of this chat path. Two profiles on one host, not two physical devices. No external deployment, load, crash-atomicity or real integration test. Use one trusted writer. A host interruption between Git and Pi persistence can leave a private reference outside the recorded history. Back up both. Full compositions use the generated section/route vocabulary, not arbitrary code or dependency edits. Sites without the saved composition, and shared trees changed outside this workflow, are not imported. See [operation notes](../../plugins/pi-doable/drafts.md#session-checkpoints).
+
+## Interrupted sharing and Preview recovery
+
+Run the four `GENERATION=operations`, `bindings`, `iterate` and `reconnect` cases above serially. In addition to the earlier checks:
+
+- `operations` loses the Git acknowledgement **after** advancing shared HEAD. Neither another chat edit nor restore can replace the unlinked checkpoint. A person retries confirmation without another share commit, the original saved request can refresh the worktree, and editing from the Shared revision still works. A synthetic relay also stays unavailable until replacement on explicit reopen.
+- `bindings` uses the phone-size Participant UI immediately after initial sharing, before a new chat checkpoint. Open **Website** → **Edit session draft** → **Preview integrations**. Personal is the default. Switch to Session, remove analytics, then switch back. Both native UI and authenticated operations check that the Personal binding remains.
+- `iterate` interrupts worktree refresh on the edit enabling approved Preview controls. Another collaborator shares before replay. **Track visit** is absent in the original authenticated Session tab until a scripted native worker retries with the original arguments and base. It then works without reopening; history is unchanged. A separate interrupted edit on the shared base updates that tab to **Autumn**. The renamed Website remains accessible beside Preview. A Viewer gets the shared label but not draft details from `sessionInfo`. The Editor removes the Session binding through the same selector; the next click in the already-open tab is denied without removing the Personal binding.
+- `reconnect` first recovers in the existing tab. Additional controlled exits in the disposable Vite fixture exhaust `on-failure:2`. Docker reports two restarts and an exited renderer. Before idle, **Resume preview** replaces that project. The old grant returns 403 before the new link is redeemed; the fresh authenticated tab shows **River Week** and **Visit**. The replacement still expires on idle.
+
+Node 26.15.1 replay: all four exited 0 (`operations` 9 PASS, `bindings` 2, `iterate` 22, `reconnect` 12). No screenshots were replaced. Both typechecks passed; focused plugin checks passed 19 with two optional skips. These are local synthetic failure injections, not live-model instruction-following tests. The failed save response is exercised at the worker RPC boundary; the replay uses the native worker tool. The independent stress run on the preceding revision also saw transient script 404/500s and hydration warnings across six route changes. Passing recovery does not imply all hot reload races are resolved.
 
 ## Follow-up verification
 
