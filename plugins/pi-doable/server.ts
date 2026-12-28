@@ -1,3 +1,4 @@
+import { lstat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { matchesWebsite } from './search.ts'
 import { git, commitTree } from './git.ts'
@@ -470,10 +471,7 @@ export default defineFacet((host) => {
         return withDraftLock(repo, async () => {
           const row = association()
           if (await access('propose') !== repo || !row?.project || row.id !== id || (row.checkpoint && !row.sessionDraft)) throw denied()
-          const shared = !row.checkpoint ? await sharedComposition(repo, id) : undefined
           const revisions = row.revisions ?? []
-          const previous = shared?.input ?? revisions.at(-1)?.input
-          if (!previous || (!shared && !row.checkpoint)) throw denied()
           const restore = 'restore' in change ? change.restore : undefined
           const target = revisions.find(r => r.record.checkpoint === restore)
           const input = 'input' in change ? change.input : target?.input
@@ -493,6 +491,9 @@ export default defineFacet((host) => {
             await refresh(row.checkpoint ?? revisions.at(-1)!.record.checkpoint)
             return prior.record
           }
+          const shared = !row.checkpoint ? await sharedComposition(repo, id) : undefined
+          const previous = shared?.input ?? revisions.at(-1)?.input
+          if (!previous || (!shared && !row.checkpoint)) throw denied()
           if (prior || (row.checkpoint ?? shared?.base) !== base) throw forbidden('Draft changed. Check current and resume before editing.')
           // Git can acknowledge initial sharing before Pi persists the link.
           // Keep the confirmed checkpoint retryable until a person finishes it.
@@ -664,8 +665,13 @@ export default defineFacet((host) => {
       }
       async function hasSessionBindings(repo: string, id: string) {
         const row = association()
-        return !!(row?.sessionDraft || row?.sharedModel ||
-          (row?.project && !row.checkpoint && await sharedComposition(repo, id)))
+        if (row?.sessionDraft || row?.sharedModel) return true
+        if (!row?.project || row.checkpoint) return false
+        // Binding before the first edit creates a Session worktree. A later
+        // shared pin change invalidates composition, not that binding scope.
+        const { dir } = draftLocation(repo, workspace, null, id)
+        const existing = await lstat(dir).catch(() => undefined)
+        return existing?.isDirectory() || !!await sharedComposition(repo, id)
       }
       async function bindings(
         { id, sessionDraft }: { id: string; sessionDraft?: boolean },

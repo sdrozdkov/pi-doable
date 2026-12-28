@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { interruptCheckpoint, interruptRefresh } from './generation-failures.mjs'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
@@ -26,7 +26,12 @@ case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
   try {
     const session = await call(workspace, 'startSession', {})
     const chat = (method, input) => call(session, method, input, { kind: 'worker', session: sessionOf(session) })
-    const input = { heading: 'River', description: 'A gathering of watershed researchers',
+    const cove = JSON.parse(readFileSync(new URL('./fixtures/cove.json', import.meta.url), 'utf8'))
+    const newer = 'cove@1.1.0'
+    for (const pin of [cove.pin, newer]) {
+      await call(workspace, 'publishDesign', { source: JSON.stringify({ ...cove, pin }) })
+    }
+    const input = { designSystem: cove.pin, heading: 'River', description: 'A gathering of watershed researchers',
       cta: 'Agenda', assumptions: 'Placeholder', pages: [{ slug: 'agenda', title: 'Agenda', sections: [
         { id: 'talks', kind: 'schedule', heading: 'Talks', items: [{ id: 'one', title: 'Morning', text: 'Talk' }] },
       ] }] }
@@ -59,10 +64,18 @@ case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
     await assert.rejects(chat('restoreSession', { id, base: renamed.checkpoint, request: 'undo', restore: checkpoint }), /shar/i)
     await share()
     assert.equal(git('rev-parse', 'HEAD'), shared)
+    const changePin = (from, to) => call(workspace, 'adoptDesign', { id, from, to })
+    await changePin(cove.pin, newer)
+    const adopted = git('rev-parse', 'HEAD')
+    const savedHead = new RegExp('HEAD ' + renamed.checkpoint)
+    assert.doesNotMatch(git('worktree', 'list', '--porcelain'), savedHead)
     assert.equal((await revise()).checkpoint, renamed.checkpoint)
-    assert.match(git('worktree', 'list', '--porcelain'), new RegExp('HEAD ' + renamed.checkpoint))
+    assert.match(git('worktree', 'list', '--porcelain'), savedHead)
+    await assert.rejects(revise({ base: adopted, request: 'unmatched' }), /unavailable/i)
+    assert.equal(git('rev-parse', 'HEAD'), adopted)
+    await changePin(newer, cove.pin)
     assert.deepEqual(await person('connections', selected), bound)
-    console.log('PASS interrupted share blocks edit and restore until retry; replay refreshes saved head')
+    console.log('PASS interrupted share blocks edit and restore until retry; replay refreshes saved head across pin change without enabling new edits')
     const broken = { ...input, pages: [] }
     const fail = base => revise({ base, request: 'bad', input: broken })
     const before = (await chat('sessionInfo')).sharedBase
@@ -104,7 +117,14 @@ case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
     assert.deepEqual((await call(sibling, 'connections', scope)).bound, [])
     assert.deepEqual(await call(sibling, 'bindPreview', { ...binding, ...scope }), bound)
     assert.deepEqual((await call(session, 'connections', scope)).bound, [])
-    console.log('PASS new shared-base session can bind independently before editing')
+    const personal = await call(sibling, 'bindPreview', { id, connection: 'mock-crm', enabled: true })
+    await changePin(cove.pin, newer)
+    assert.equal((await call(sibling, 'draft', { id })).sessionBindings, true)
+    assert.deepEqual(await call(sibling, 'connections', scope), bound)
+    assert.deepEqual((await call(sibling, 'bindPreview', { ...binding, ...scope, enabled: false })).bound, [])
+    assert.deepEqual((await call(sibling, 'connections', scope)).bound, [])
+    assert.deepEqual(await call(sibling, 'connections', { id }), personal)
+    console.log('PASS second session can list and remove pre-edit binding after pin change; Personal unchanged')
     const bad = base => revise({ base, request: 'same-repair', input: broken })
     await assert.rejects(bad(saved), /repairs remaining/i)
     await assert.rejects(bad(saved), /repair limit/i)
