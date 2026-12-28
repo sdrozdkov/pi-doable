@@ -132,6 +132,11 @@ export const ReleaseRecord = obj({
   at: str(),
   result: Release,
 })
+export const DiscoveryRoute = obj({
+  target: union([lit('staging'), lit('production')]),
+  configuration: union([lit('enabled'), lit('disabled'), lit('unconfigured')]),
+  state: union([lit('observed'), lit('absent'), lit('unknown'), lit('unsupported')]),
+})
 export const ReleaseHistory = obj({
   rows: arr(ReleaseRecord),
   status: obj({
@@ -254,7 +259,7 @@ export const Catalog = websites.thing('catalog', {
     focus: method(undefined, str()),
     prepare: method(obj({ id: str() }), Ticket),
     thumbnail: method(obj({ id: str(), revision: str() }), obj({ image: opt(str()), icon: opt(str()) })),
-    discovery: method(obj({ id: str() }), obj({ revision: str(), changed: opt(str()), live: arr(str()) })),
+    discovery: method(obj({ id: str() }), obj({ revision: str(), changed: opt(str()), live: arr(str()), routes: arr(DiscoveryRoute) })),
     find: method(obj({ query: str(), includeArchived: opt(bool()) }), arr(Card)),
     archiveWebsite: method(obj({ id: str(), version: str(), action: union([lit('confirmArchive'), lit('restore')]) }), Card),
     renameWebsite: method(obj({ id: str(), version: str(), name: str({ min: 1, max: 80 }) }), Card),
