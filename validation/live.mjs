@@ -147,6 +147,7 @@ scenario: try {
       PI_DOABLE_RELAY_KEY: readFileSync(join(root, 'key'), 'utf8').trim(),
     }),
   })
+  let seedCove
   if (catalog) {
     const repo = join(dir, 'sites.git')
     execFileSync('git', ['init', '--bare', '-q', repo])
@@ -163,10 +164,11 @@ scenario: try {
       'base',
     )
     git('update-ref', 'HEAD', base)
-    if (discovery) {
+    seedCove = () => {
       const cove = git('hash-object', '-w', resolve('fixtures/cove.json'))
       git('update-ref', 'refs/doable/designs/cove@1.0.0', cove)
     }
+    if (discovery) seedCove()
     Object.assign(process.env, {
       ...(discovery && process.env.CAPTURE === '1' && {
         PI_DOABLE_CAPTURE: resolve('../renderer/render.mjs'),
@@ -298,7 +300,7 @@ scenario: try {
       ignoreHTTPSErrors: true,
       viewport: { width, height: 812 },
       isMobile: width < 500,
-      hasTouch: width < 500,
+      hasTouch: width < 500 || process.env.WEBSITE_SESSIONS === 'rail',
     })
     context.setDefaultTimeout(websiteSessions || discovery ? 30000 : 7000)
     const page = await context.newPage()
@@ -425,7 +427,7 @@ scenario: try {
         break
       }
       if (process.env.WEBSITE_SESSIONS === 'rail') {
-        await (await import('./rail.mjs')).railFlow({ page, url, role, member, server, ctx, workspace, thing, store, by,
+        await (await import('./rail.mjs')).railFlow({ seedCove, page, url, role, member, server, ctx, workspace, thing, store, by,
           visibility: async (session, shown) => server.host.root(async c => {
             const place = await c.get(Workspace, { workspace: session })
             await place.hideThing({ thing, shown }, c)
