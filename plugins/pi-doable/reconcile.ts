@@ -1,8 +1,8 @@
 import { isDeepStrictEqual as equal } from 'node:util'
 import { checkValue, type Static } from '@earendil-works/pi-roam/v1'
-import { Generation, type ApplyPlan } from './contract.ts'
+import { RevisionInput, type ApplyPlan } from './contract.ts'
 
-type Model = Static<typeof Generation>
+type Model = Static<typeof RevisionInput>
 type Entry = { slug?: string; id?: string }
 const key = (row: Entry) => row.slug ?? row.id!
 function describe(value: unknown): string {
@@ -14,18 +14,19 @@ function describe(value: unknown): string {
   return String(value)
 }
 
+export function pick<T>(plan: Static<typeof ApplyPlan>, label: string, before: T, mine: T, shared: T): T {
+  const changed = !equal(shared, before)
+  if (changed) plan.newer.push(`${label}: ${describe(shared)}`)
+  if (equal(mine, before) || equal(mine, shared)) return shared
+  if (changed) plan.conflicts.push(label)
+  plan.changes.push(shared === undefined ? `Add ${label} · ${describe(mine)}` :
+    `${label}: ${describe(shared)} → ${describe(mine)}`)
+  return mine
+}
+
 // Compare stable page, section and item IDs, not compiler output (one new
 // page changes every navigation bar). Delete vs edit is never auto-resolved.
 export function reconcile(plan: Static<typeof ApplyPlan>, base: Model, local: Model, current: Model) {
-  function pick(label: string, before: unknown, mine: unknown, shared: unknown): unknown {
-    const changed = !equal(shared, before)
-    if (changed) plan.newer.push(`${label}: ${describe(shared)}`)
-    if (equal(mine, before) || equal(mine, shared)) return shared
-    if (changed) plan.conflicts.push(label)
-    plan.changes.push(shared === undefined ? `Add ${label} · ${describe(mine)}` :
-      `${label}: ${describe(shared)} → ${describe(mine)}`)
-    return mine
-  }
   function merge(path: string, before: unknown, mine: unknown, shared: unknown): unknown {
     if (Array.isArray(before) && Array.isArray(mine) && Array.isArray(shared)) {
       const ids = [...new Set([...shared, ...mine, ...before].map(key))]
@@ -36,8 +37,14 @@ export function reconcile(plan: Static<typeof ApplyPlan>, base: Model, local: Mo
         if (value !== undefined) rows.set(id, value)
       }
       const order = (list: Entry[]) => list.map(key).filter(id => rows.has(id))
-      const common = (list: Entry[]) => order(list).filter(id => [before, mine, shared].every(l => l.some(row => key(row) === id)))
-      const sequence = pick(`${path} order`, common(before), common(mine), common(shared)) as string[]
+      // Joint additions have no base position: both editors selected one.
+      const common = (list: Entry[]) => order(list).filter(id => [mine, shared].every(l => l.some(row => key(row) === id)))
+      const original = common(before), localOrder = common(mine), sharedOrder = common(shared)
+      const label = `${path} order`
+      if (!equal(sharedOrder, original) && !equal(localOrder, original) && !equal(localOrder, sharedOrder)) {
+        plan.conflicts.push(`${label}: ${describe(sharedOrder)} vs ${describe(localOrder)}`)
+      }
+      const sequence = equal(localOrder, original) ? sharedOrder : localOrder
       // Insert independently added entries beside their preceding sibling.
       const result = [...sequence]
       for (const list of [mine, shared]) {
@@ -47,6 +54,8 @@ export function reconcile(plan: Static<typeof ApplyPlan>, base: Model, local: Mo
           cursor = result.indexOf(id) + 1
         }
       }
+      if (!equal(before.map(key), shared.map(key))) plan.newer.push(`${label}: ${describe(shared.map(key))}`)
+      if (!equal(shared.map(key), result)) plan.changes.push(`${label}: ${describe(shared.map(key))} → ${describe(result)}`)
       return result.map(id => rows.get(id))
     }
     if ([before, mine, shared].every(v => v && typeof v === 'object' && !Array.isArray(v))) {
@@ -57,7 +66,7 @@ export function reconcile(plan: Static<typeof ApplyPlan>, base: Model, local: Mo
       })
       return Object.fromEntries(entries.filter(([,v]) => v !== undefined))
     }
-    return pick(path, before, mine, shared)
+    return pick(plan, path, before, mine, shared)
   }
   const clean = (input: Model) => ({ ...input, assumptions: 'Started from the Shared revision.', home: input.home ?? [] })
   const input = merge('', clean(base), clean(local), clean(current)) as Model
@@ -69,6 +78,6 @@ export function reconcile(plan: Static<typeof ApplyPlan>, base: Model, local: Mo
       if (!section.items.length) plan.conflicts.push(`Page ${slug} · ${section.id} requires at least one item`)
     }
   }
-  if (checkValue(Generation, input)) plan.conflicts.push('Page or section limits')
+  if (checkValue(RevisionInput, input)) plan.conflicts.push('Page or section limits')
   return input
 }

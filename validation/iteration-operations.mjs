@@ -137,7 +137,25 @@ case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
     await changePin(newer, cove.pin)
     const { sessionApply, applyOperations } = await import('./apply.mjs')
     await sessionApply(call, workspace, id, sessionOf)
-    await applyOperations(call, workspace, id, sessionOf)
+    // Seed the two-parent source result of direct Personal Publish without
+    // invoking a deployment or injecting a model into Pi state.
+    await applyOperations(call, workspace, id, sessionOf, (copy, structural) => {
+      const base = git('rev-parse', 'HEAD')
+      const root = join(dir, 'published')
+      git('worktree', 'add', '--detach', '-q', root, base)
+      const path = `sites/${id}/src/hero.en.json`
+      writeFileSync(join(root, path), JSON.stringify(copy, null, 2) + '\n')
+      if (structural) writeFileSync(join(root, `sites/${id}/src/styles.css`), 'body { color: navy }')
+      git('-C', root, 'add', `sites/${id}`)
+      const tree = git('-C', root, 'write-tree')
+      git('worktree', 'remove', '--force', root)
+      const commit = (...args) => git('-c', 'user.name=Editor', '-c', 'user.email=editor@example.invalid',
+        'commit-tree', tree, '-p', base, ...args)
+      const snapshot = commit('-m', `Snapshot ${id}`)
+      const revision = commit('-p', snapshot, '-m', `Publish ${id} from fixture`)
+      git('update-ref', 'HEAD', revision, base)
+      return revision
+    })
     const reopen = () => person('previewDraft', selected)
     await reopen()
     writeFileSync(offline, '')

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
-export async function applyOperations(call, workspace, id, sessionOf) {
+export async function applyOperations(call, workspace, id, sessionOf, publishedSource) {
   const [a, b] = await Promise.all([0, 1].map(() => call(workspace, 'startSession', { id })))
   const draft = s => call(s, 'draft', { id })
   async function save(s, patch) {
@@ -45,6 +45,51 @@ export async function applyOperations(call, workspace, id, sessionOf) {
   assert.equal(resumed.input.heading, 'Spring')
   assert.equal(resumed.input.description, 'Delta workshop')
   console.log('PASS fresh Session starts from applied Personal copy')
+
+  const long = 'W'.repeat(90)
+  const input = structuredClone(resumed.input)
+  input.pages[0].sections[0].items[0].title = 'Long hike'
+  await worker('reviseSession', { id, base: sharedBase, input, request: 'hike', summary: 'Long hike' })
+  const description = 'D'.repeat(500)
+  const editor = await call(workspace, 'startSession', { id })
+  await save(editor, { heading: long, description, audience: 'All hikers', brand: 'Trail Club' })
+  await confirm(editor, (await plan(editor)).candidate)
+  const scope = { id, sessionDraft: true }
+  const compatible = await call(fresh, 'planApply', scope)
+  assert.deepEqual(compatible.conflicts, [])
+  assert.match(compatible.newer.join(' '), /audience: All hikers/)
+  assert.match(compatible.newer.join(' '), /brand: Trail Club/)
+  await call(fresh, 'confirmApply', { ...scope, candidate: compatible.candidate })
+  const next = await call(workspace, 'startSession', { id })
+  const { copy } = await draft(next)
+  assert.equal(copy.heading, long)
+  assert.equal(copy.audience, 'All hikers')
+  assert.equal(copy.brand, 'Trail Club')
+  const resume = (method, args) => call(next, method, args, { kind: 'worker', session: sessionOf(next) })
+  const current = await resume('resumeSession', { id, base: compatible.candidate })
+  assert.equal(current.input.description, description)
+  assert.equal(current.input.pages[0].sections[0].items[0].title, 'Long hike')
+  console.log('PASS independent Session changes retain longer Personal headlines')
+  const revised = structuredClone(current.input)
+  revised.pages[0].title = 'Local walks'
+  await resume('reviseSession', { id, base: compatible.candidate, input: revised, request: 'walks', summary: 'Rename page' })
+  const published = publishedSource({ ...copy, heading: 'Hill walks' })
+  const retained = await call(next, 'planApply', scope)
+  assert.deepEqual(retained.conflicts, [])
+  assert.match(retained.newer.join(' '), /Hill walks/)
+  const chat = await call(workspace, 'startSession', { id })
+  const shared = await call(chat, 'resumeSession', { id, base: published }, { kind: 'worker', session: sessionOf(chat) })
+  assert.equal(shared.input.heading, 'Hill walks')
+  await call(next, 'confirmApply', { ...scope, candidate: retained.candidate })
+  assert.equal((await draft(await call(workspace, 'startSession', { id }))).copy.heading, 'Hill walks')
+  console.log('PASS synthetic direct Publish hero-only source remains resumable and survives Session Apply')
+  publishedSource(copy, true)
+  publishedSource({ ...copy, heading: 'A later copy update' })
+  const blocked = await call(next, 'planApply', scope)
+  assert.match(blocked.conflicts.join(' '), /outside this composition/)
+  assert.equal(blocked.candidate, '')
+  assert.equal((await call(chat, 'sessionInfo', undefined, { kind: 'worker', session: sessionOf(chat) })).sharedBase, undefined)
+  console.log('PASS nonhero source changes block both Session Apply and fresh chat')
 }
 
 export async function sessionApply(call, workspace, id, sessionOf) {
@@ -121,6 +166,38 @@ export async function sessionApply(call, workspace, id, sessionOf) {
   assert.equal(empty.candidate, '')
   assert.match(empty.conflicts.join(' '), /at least one page/i)
   console.log('PASS combining deletions cannot remove the last page')
+
+  const front = await start(), back = await start()
+  const page = { slug: 'walks', title: 'Walks', sections: [
+    { id: 'routes', kind: 'faq', heading: 'Routes', items: [{ id: 'walk', title: 'Walk', text: 'Follow the river' }] },
+  ] }
+  await edit(front, 'front', value => value.pages.unshift(page))
+  await edit(back, 'back', value => { value.pages.push(page); value.heading = 'New headline' })
+  const winner = await plan(front)
+  await confirm(front, winner)
+  const overlap = await plan(back)
+  assert.match(overlap.conflicts.join(' '), /page.*order/i)
+  assert.match(overlap.newer.join(' '), /Page order.*walks.*travel/)
+  assert.match(overlap.changes.join(' '), /Page order.*travel.*walks/)
+  assert.equal(overlap.candidate, '')
+  await assert.rejects(confirm(back, winner))
+  assert.deepEqual((await resume(await start())).input.pages.map(p => p.slug), ['walks', 'travel'])
+  console.log('PASS co-added pages in opposite positions cannot silently redirect Home')
+
+  const earlier = await start(), last = await start()
+  for (const [s, insert] of [[earlier, 'unshift'], [last, 'push']]) {
+    await edit(s, insert, value => {
+      const sections = value.pages[0].sections
+      sections[0].items[insert]({ id: 'cycle', title: 'Cycle', text: 'Take the lane' })
+      sections[insert]({ ...page.sections[0], id: 'events', heading: 'Events' })
+    })
+  }
+  await confirm(last, await plan(last))
+  const nested = await plan(earlier)
+  assert.match(nested.conflicts.join(' '), /Page walks · sections order/)
+  assert.match(nested.conflicts.join(' '), /Page walks · sections routes · items order/)
+  assert.equal(nested.candidate, '')
+  console.log('PASS co-added sections and items retain named order conflicts')
 }
 
 export async function draftFlow({ previews: [a, b, v], server, store, workspace, thing, ctx, sessionOf, pi, targetPath }) {
@@ -152,12 +229,21 @@ export async function draftFlow({ previews: [a, b, v], server, store, workspace,
   await call(b, where, 'shareFirst', { id, checkpoint })
   const { sharedBase: base } = await chat('sessionInfo')
   await chat('reviseSession', { id, base, input: { ...input, heading: 'The garden walk' }, request: 'rename', summary: 'Updated tour headline' })
+  const other = await call(b, workspace, 'startSession', { id })
+  const { version, copy } = await call(b, other, 'draft', { id })
+  await call(b, other, 'saveDraft', { id, version, copy: { ...copy, audience: 'All neighbours', brand: 'Garden Club' } })
+  const personal = { id, sessionDraft: false }
+  const proposed = await call(b, other, 'planApply', personal)
+  await call(b, other, 'confirmApply', { ...personal, candidate: proposed.candidate })
   await b.page.goto(pi + targetPath([store.pi, workspace, where], { kind: 'thing', workspace: where, thing }))
   b.page.setDefaultTimeout(12000)
   await b.page.getByText('Session changes').click()
   await b.page.getByText('Updated tour headline').waitFor()
   await button(b, 'Apply changes').click()
   await b.page.getByText(/Session draft → Shared/).waitFor()
+  await b.page.getByText('Newer shared work').waitFor()
+  await b.page.getByText(/audience: All neighbours/).waitFor()
+  await b.page.getByText(/brand: Garden Club/).waitFor()
   await shot(b, 'session')
   await button(b, 'Confirm Apply').click()
   await b.page.getByText(/Applied to shared/).waitFor()
