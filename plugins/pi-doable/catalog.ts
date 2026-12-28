@@ -14,7 +14,7 @@ type Manifest = {
   id: string
   name: string
   brand: string
-  designSystem: string
+  designSystem: string | null
   language: string
   bindings: string[]
   domains: string[]
@@ -35,14 +35,14 @@ export function validate(m: Manifest, id: string) {
     !label(m.name) ||
     !label(m.brand) ||
     m.language !== 'en' ||
-    !label(m.designSystem) ||
+    (m.designSystem !== null && !label(m.designSystem)) ||
     ![m.bindings, m.targets, m.domains].every(
       (a) => Array.isArray(a) && a.every(isReference),
     )
   )
     throw Error('Invalid manifest')
-  if (m.designSystem !== 'starter@1.0.0') validateDesignPin(m.designSystem)
-  return { id, name: m.name, brand: m.brand, designSystem: m.designSystem, warning }
+  if (m.designSystem && m.designSystem !== 'starter@1.0.0') validateDesignPin(m.designSystem)
+  return { id, name: m.name, brand: m.brand, designSystem: m.designSystem ?? 'Independent', warning }
 }
 export async function listWebsites(repo: string, revision?: string) {
   revision ??= await git(repo, ['rev-parse', 'HEAD'])
@@ -72,20 +72,29 @@ async function commitShared(
   await run('update-ref', 'HEAD', sha, base)
 }
 
-export async function createWebsite(repo: string, brief: Static<typeof Brief>, person: PersonId) {
+export function identifier(brief: Static<typeof Brief>) {
+  return brief.id?.trim() || brief.name.trim().toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/^(?=[0-9])/, 'site-')
+    .slice(0, 48).replace(/-$/, '')
+}
+
+export function createWebsite(repo: string, brief: Static<typeof Brief>, person: PersonId) {
+  return scaffold(repo, brief, async (card, tree, base, run) => {
+    await commitShared(run, tree, base, `Create ${card.id}`, person)
+    return card
+  })
+}
+
+export async function scaffold<T>(repo: string, brief: Static<typeof Brief>,
+  finish: (card: ReturnType<typeof validate>, tree: string, base: string,
+    run: (...args: string[]) => Promise<string>) => Promise<T>,
+  compose?: (src: string, brand: string) => Promise<void>,
+) {
   const name = brief.name.trim()
-  const id =
-    brief.id?.trim() ||
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .replace(/^(?=[0-9])/, 'site-')
-      .slice(0, 48)
-      .replace(/-$/, '')
+  const id = identifier(brief)
   if (!name || !brief.goal.trim() || !slug.test(id) || id.length > 48) throw Error('Invalid brief')
-  const designSystem = brief.designSystem?.trim() || 'starter@1.0.0'
-  const design = designSystem === 'starter@1.0.0' ? undefined : await theme(repo, designSystem)
+  const designSystem = brief.designSystem?.trim() || (compose ? null : 'starter@1.0.0')
+  const design = !designSystem || designSystem === 'starter@1.0.0' ? undefined : await theme(repo, designSystem)
   const brand = brief.brand?.trim() || design?.brand || name
   if (design && design.brand !== brand) throw Error('Brand mismatch')
   const manifest = {
@@ -133,15 +142,15 @@ export async function createWebsite(repo: string, brief: Static<typeof Brief>, p
     })
     if (design) await writeFile(join(app, 'src/design.css'), design.css)
     await put('landing.json', manifest)
-    await put('brief.json', brief)
+    if (compose) await compose(join(app, 'src'), brand)
+    else await put('brief.json', brief)
     await run('add', '--', `sites/${id}`)
     // Only the final CAS makes the complete website discoverable. A second
     // creator racing on this base can never overwrite the winner's tree.
     const tree = await run('write-tree')
     if (!(await listWebsites(repo, tree)).some((website) => website.id === id))
       throw Error('Invalid scaffold')
-    await commitShared(run, tree, base, `Create ${id}`, person)
-    return card
+    return await finish(card, tree, base, run)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

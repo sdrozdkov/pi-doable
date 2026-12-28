@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
 import { Catalog, type WebsiteSession, type SessionInfo, type Card } from './contract.ts'
+import { DraftPreview } from './draft-preview.tsx'
 import { mayLeaveDraft } from './draft-editor.tsx'
 import styles from './catalog.module.css'
 
@@ -44,6 +45,7 @@ export function SessionHint({ workspace }: { workspace: WorkspaceId }) {
 function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, 'route'>) {
   const open = useGuardedLink()
   const action = useAction(held)
+  const ready = useWatch(held.can.browse?.privateReady)
   const bound = useWatch(held.can.browse?.bound)
   const [info, setInfo] = useState<Static<typeof SessionInfo>>()
   useEffect(() => {
@@ -53,7 +55,12 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
       if (current) setInfo(result.kind === 'done' ? result.value : undefined)
     })
     return () => { current = false }
-  }, [!!held.can.browse, bound])
+  }, [!!held.can.browse, bound, ready])
+  const project = useWorkspace(info?.checkpoint ? info.project : undefined, [])
+  if (info?.checkpoint) return info.id && held.can.createSite && held.can.editDraft &&
+    project.kind === 'ready' && project.held.can.request ? (
+    <PrivateDraft held={held} id={info.id} key={workspace + info.id} info={info} />
+  ) : null
   return (info?.creating || info?.id) && held.can.browse ? <div>
     {info.creating && <span>Describe your website, attach references, or choose a design system.</span>}{' '}
     <button onClick={() => open({ kind: 'thing', workspace, thing })}>
@@ -63,6 +70,25 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
 }
 
 type CatalogHold = ThingViewProps<typeof Catalog>['held']
+
+function PrivateDraft({ held, id, info }: { held: CatalogHold; id: string; info: Static<typeof SessionInfo> }) {
+  const action = useAction(held)
+  async function share() {
+    if (!info.checkpoint || !window.confirm(
+      `Share ${info.name} · ${id} (first checkpoint ${info.checkpoint.slice(0, 10)}) with the project? This will not deploy it.`,
+    )) return
+    const result = await action.run(ctx => held.can.createSite!.shareFirst({ id, checkpoint: info.checkpoint! }, ctx))
+    if (result.kind === 'done') refreshWebsites()
+  }
+  return <div>
+    <strong>Private draft: {info.name} · {id}</strong> · {info.designSystem}.{' '}
+    {!!info.suggestedPins?.length && <span>Suggested for this brand (not applied): {info.suggestedPins.join(', ')}. </span>}
+    {info.assumptions} Verify claims and placeholders.{' '}
+    <DraftPreview held={held} id={id} />{' '}
+    <button disabled={action.pending} onClick={share}>Share first draft</button>
+    <ErrorLine text={action.error} />
+  </div>
+}
 
 export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
   const place = useWorkspace(project, ['children'])
