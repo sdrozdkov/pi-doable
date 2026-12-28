@@ -20,7 +20,7 @@ const tags = new Set(
     ' ',
   ),
 )
-const classes = new Set(['brand-surface', 'hero', 'brand-action', 'cards', 'signup'])
+const classes = new Set(['brand-surface', 'brand-mark', 'hero', 'brand-action', 'cards', 'signup'])
 function inert(el: Element, runs: Field[], depth = 0): string {
   const { name, attribs } = el
   if (depth > 16) unsupported()
@@ -69,25 +69,36 @@ function inert(el: Element, runs: Field[], depth = 0): string {
 // Exact token sequence allowlist for this generator; compile from the known
 // grammar only. No arbitrary CSS values, imports, selectors or URLs survive.
 function styles(input: Input, css: string, design: string) {
-  const expected = design + generatedStyles(input).replace("@import './design.css';", '')
+  const compiled = (version: 'current' | 'preMark') =>
+    design + generatedStyles(input, version).replace("@import './design.css';", '')
   const tokens = (s: string) =>
     s
       .replace(/\/\*[^*]*\*\//g, '')
       .match(/[\w.-]+|[^\s]/g)
       ?.join(' ')
-  if (tokens(css) !== tokens(expected)) unsupported()
+  const actual = tokens(css)
+  let expected = compiled('current')
+  // Saved pinned Checkpoints from before #27 used the original layout. Accept
+  // that exact grammar too, without rewriting the Checkpoint or changing its pin.
+  if (actual !== tokens(expected)) {
+    if (!input.designSystem) unsupported()
+    expected = compiled('preMark')
+    if (actual !== tokens(expected)) unsupported()
+  }
   const font = design.match(/^@font-face [^\n]+/)?.[0] ?? ''
-  // Brand marks aren't part of generated layouts. Never emit unused URLs.
+  // Preserve only the local SVG compiled by theme() from the validated pin,
+  // never CSS or URLs from a page. Keep base64 out of viewport substitutions.
+  const mark = design.match(/^\.brand-mark [^\n]+/m)?.[0] ?? ''
   const sheet = expected
     .slice(font.length)
-    .replace(/\.brand-mark [^\n]+/, '')
+    .replace(mark, '')
     .replace(':root', ':host')
   if (/url\(|@import|</i.test(sheet)) unsupported()
-  return { font, sheet }
+  return { font, sheet, mark }
 }
 
 export function snapshot(input: Input, checkpoint: string, pages: string[], css: string, design: string, shared: boolean) {
-  const { font, sheet: compiled } = styles(input, css, design)
+  const { font, sheet: compiled, mark } = styles(input, css, design)
   if (pages.length !== input.pages.length + 1) unsupported()
   const html = pages.map((page, index) => {
     const mains = DomUtils.getElementsByTagName('main', parseDocument(page).children)
@@ -127,7 +138,7 @@ button[aria-pressed=true]{color:Canvas;background:CanvasText}#view{flex:1;overfl
 <div id="view" tabindex="0" aria-label="Page snapshot"><div id="paper"><div id="site"></div></div></div>
 ${html
   .map(
-    (body) => `<template><style>${sheet}
+    (body) => `<template><style>${mark}${sheet}
 [data-key]{cursor:pointer} [aria-current]{outline:3px solid Highlight;outline-offset:3px}
 [data-node=input]{background:white;color:black;min-height:calc(1lh + 1.2rem + 2px)}
 [data-node=label]{display:inline}a{text-decoration:underline}

@@ -102,7 +102,8 @@ export async function scaffold<T>(repo: string, brief: Static<typeof Brief>,
   if (!name || !brief.goal.trim() || !slug.test(id) || id.length > 48) throw Error('Invalid brief')
   const designSystem = brief.designSystem?.trim() || (compose ? null : 'starter@1.0.0')
   const mismatch = 'Check the design pin and brand against available versions.'
-  const design = !designSystem || designSystem === 'starter@1.0.0' ? undefined :
+  // The legacy starter is readable in old manifests but is not a published choice.
+  const design = !designSystem || (!compose && designSystem === 'starter@1.0.0') ? undefined :
     await theme(repo, designSystem).catch(() => { throw new DesignFailure(mismatch) })
   const brand = brief.brand?.trim() || design?.brand || name
   if (design && design.brand !== brand) throw new DesignFailure(mismatch)

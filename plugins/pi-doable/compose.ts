@@ -111,7 +111,8 @@ export async function compose(src: string, input: Static<typeof Generation>) {
 import hero from '../hero.en.json'
 import nav from '../navigation.en.json'
 `
-  const nav = `<nav><Link to="/">{nav.home}</Link>${pages.map(p =>
+  const mark = input.designSystem ? '<div className="brand-mark" aria-hidden="true" />' : ''
+  const nav = `<nav>${mark}<Link to="/">{nav.home}</Link>${pages.map(p =>
     `<Link to="/${p.slug}">{nav.pages["${p.slug}"]}</Link>`).join('')}</nav>`
   if (input.signup) await put('signup', { ...input.signup, notice: signupNotice })
   const home = input.signup ? `<div className="signup"><header>
@@ -182,12 +183,16 @@ export const Route = createFileRoute('/${page.slug}')({
   }
 }
 
-export function generatedStyles(input: Static<typeof Generation>) {
+export function generatedStyles(input: Static<typeof Generation>, version: 'current' | 'preMark' = 'current') {
   const accent = input.accent && !input.designSystem ? independentAccent(input.accent) : ''
   const font = input.designSystem ? 'var(--brand-font, Georgia)' :
     input.typography === 'mono' ? 'monospace' : input.typography === 'sans' ? 'system-ui' : 'Georgia,serif'
   const split = input.composition === 'split' ? `
 @media(min-width:54rem){ .hero { display:grid; grid-template-columns:1.2fr 1fr; gap:2rem; align-items:center } }
 ` : ''
-  return layout + accent + `h1 { font-family:${font} }\n` + split
+  // The imported .brand-action wins over layout defaults, including logical padding.
+  const base = input.designSystem && version === 'current' ? layout.replace('padding:1rem 2rem;', '') + `nav .brand-mark { width:2.5rem; height:2.5rem }
+a:where(.brand-action), button:where(.brand-action) { padding:1rem 2rem }
+` : layout
+  return base + accent + `h1 { font-family:${font} }\n` + split
 }

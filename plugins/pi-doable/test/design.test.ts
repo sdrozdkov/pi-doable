@@ -12,7 +12,7 @@ it('only maintainers publish immutable packages with retrievable source', async 
   await k.role(project, project, party, 'editor')
   const source = readFileSync('../../validation/fixtures/cove.json', 'utf8')
   const publish = (who = editor, input = source) =>
-    k.holding(who, project, thing, (ref, c) => ref.publishDesign!({ source: input }, c))
+    k.holding(who, project, thing, (ref, c) => ref.publishDesign!({ reviewedRights: true, source: input }, c))
   const pin = 'cove@1.0.0'
   await assert.rejects(publish(creator))
   await k.role(project, thing, { kind: 'person', person: creator.person }, 'editor')
@@ -86,7 +86,7 @@ it('only maintainers publish immutable packages with retrievable source', async 
       { pin, brand: 'Cove Press', paper: '#f4eadb', ink: '#352431', accent: '#a13723' },
     ])
     await k.role(project, project, party, 'participant')
-    await assert.rejects(ref.publishDesign!({ source: source.replace(pin, 'cove@3.0.0') }, c))
+    await assert.rejects(ref.publishDesign!({ reviewedRights: true, source: source.replace(pin, 'cove@3.0.0') }, c))
   })
 })
 
@@ -95,13 +95,14 @@ it('a Participant can read just the requested pin’s untrusted guidance before 
   const editor = await k.person('Maintainer')
   await k.role(project, project, { kind: 'person', person: editor.person }, 'editor')
   const source = readFileSync('../../validation/fixtures/cove.json', 'utf8')
-  await k.holding(editor, project, thing, (ref, c) => ref.publishDesign!({ source }, c))
+  await k.holding(editor, project, thing, (ref, c) => ref.publishDesign!({ reviewedRights: true, source }, c))
   await k.holding(creator, project, thing, async (ref, c) => {
     const pin = 'cove@1.0.0'
     assert.deepEqual(await ref.creationGuidance!({ pin }, c), {
       pin, untrustedGuidance: 'Use an editorial voice. Give headlines room; reserve rust for actions.',
     })
     await assert.rejects(ref.creationGuidance!({ pin: 'cove@2.0.0' }, c))
+    await assert.rejects(ref.creationGuidance!({ pin: 'starter@1.0.0' }, c))
   })
 })
 
@@ -110,7 +111,7 @@ it('archiving a temporary selection removes its design guidance', async t => {
   await k.role(project, project, { kind: 'person', person: creator.person }, 'editor')
   const source = readFileSync('../../validation/fixtures/cove.json', 'utf8')
   await k.holding(creator, project, thing, async (ref, c) => {
-    await ref.publishDesign!({ source }, c)
+    await ref.publishDesign!({ reviewedRights: true, source }, c)
     await seedWebsite(repo, creator.person, { name: 'Studio', goal: 'Book a class', designSystem: 'cove@1.0.0' })
   })
   const agent = { kind: 'worker', session: ids.session('team') } as const
@@ -121,5 +122,33 @@ it('archiving a temporary selection removes its design guidance', async t => {
       sites.archiveWebsite!({ id: 'studio', action: 'confirmArchive', version: '' }, ctx))
     assert.equal(await ref.focus!(c), '')
     await assert.rejects(ref.guidance!(c), { code: 'forbidden' })
+  })
+})
+
+it('requires a human rights review for every publication', async t => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  await k.role(project, project, { kind: 'person', person: creator.person }, 'editor')
+  const source = readFileSync('../../validation/fixtures/cove.json', 'utf8')
+  await k.holding(creator, project, thing, async (ref, c) => {
+    await assert.rejects(ref.publishDesign!({ source, reviewedRights: false }, c))
+    assert.deepEqual(await ref.designs!(c), [])
+    await ref.publishDesign!({ source, reviewedRights: true }, c)
+  })
+})
+
+it('rejects oversized, empty or nonlocal originals before reserving a version', async t => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  await k.role(project, project, { kind: 'person', person: creator.person }, 'editor')
+  const sample = JSON.parse(readFileSync('../../validation/fixtures/cove.json', 'utf8'))
+  await k.holding(creator, project, thing, async (ref, c) => {
+    const publish = (originals: Record<string, string>) => ref.publishDesign!({
+      source: JSON.stringify({ ...sample, originals }), reviewedRights: true,
+    }, c)
+    for (const invalid of [
+      { 'palette.txt': 'é'.repeat(60001) }, { 'empty.txt': '' }, { '../mark': 'M' },
+      Object.fromEntries(Array.from({ length: 33 }, (_, i) => [String(i), 'a'])),
+      { image: 'data:image/png;base64,??' },
+    ]) await assert.rejects(publish(invalid))
+    await publish({ 'palette.txt': 'é'.repeat(60000) })
   })
 })

@@ -56,8 +56,6 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
       await systems.click()
       await page.getByRole('heading', {name:'Design System', exact:true}).waitFor()
       await page.getByText('Loading versions…').waitFor({ state:'hidden' })
-      const legacy = page.getByText('Design systems', { exact:true })
-      if (await legacy.isVisible()) await legacy.click()
       const json = page.getByLabel('Adaptation JSON')
       const { originals, ...reviewed } = JSON.parse(input)
       if (pin === 'cove@1.0.0') {
@@ -75,15 +73,9 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
         })),
       ])
       await page.getByText('5 files attached. Review the adaptation before publishing.').waitFor()
-      if (await button('Edit JSON').isVisible()) {
-        await button('Edit JSON').click()
-        await json.fill(JSON.stringify(reviewed))
-        await page.getByRole('checkbox', { name: /I reviewed the mapping/ }).check()
-      } else {
-        const attached = JSON.parse(await json.inputValue()).originals
-        assert.equal(Buffer.from(attached['button.jsx'].split(',')[1], 'base64').toString(), originals['button.jsx'])
-        await json.fill(JSON.stringify({ ...reviewed, originals: attached }))
-      }
+      await button('Edit JSON').click()
+      await json.fill(JSON.stringify(reviewed))
+      await page.getByRole('checkbox', { name: /I reviewed the mapping/ }).check()
       await button('Publish version').click()
       await page.getByText(`Published ${pin}`, { exact: true }).waitFor()
       await shot(page, 'library')

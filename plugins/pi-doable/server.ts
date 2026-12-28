@@ -1309,8 +1309,10 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             .filter(site => includeArchived || !site.archived).filter(matchesWebsite(query)),
         renameWebsite: updateIdentity,
         archiveWebsite: updateIdentity,
-        publishDesign: async ({ source }) =>
-          designAction('manageDesigns', (repo) => publishDesign(repo, source)),
+        publishDesign: async ({ source, reviewedRights }) => {
+          if (!reviewedRights) throw invalid('args', 'Review file rights before publishing.')
+          return designAction('manageDesigns', (repo) => publishDesign(repo, source))
+        },
         designSource: async ({ pin }) =>
           designAction('manageDesigns', (repo) => designSource(repo, pin)),
         designs: async () => designs(await access('browse')),
@@ -1322,7 +1324,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             !eligibleForGeneration(row))) throw denied()
           const repo = await access(caller.kind === 'agent' ? 'propose' : 'createSite')
           try {
-            return { pin, untrustedGuidance: pin === 'starter@1.0.0' ? '' : (await theme(repo, pin)).guidance }
+            return { pin, untrustedGuidance: (await theme(repo, pin)).guidance }
           } catch {
             throw invalid('args', 'Design unavailable', { message: messages.message('designError') })
           }
