@@ -9,8 +9,9 @@ import { existingWebsite, openWebsite } from './navigation.mjs'
 const baseline = 'f75263bc4405cf7ea7208ddeabb256134974e274'
 const current = resolve('../plugins/pi-doable')
 export function previousVersion(dir, variant) {
-  // Reviewed integration after #26, before generated marks and mapped action padding.
-  const revision = variant === 'design' ? '0549ce858b79fb9b16265dfc1dc678117a719e19' : baseline
+  // Reviewed integration before #27, then #27 with fixed action padding.
+  const revision = variant === 'design-upgrade' ? '0549ce858b79fb9b16265dfc1dc678117a719e19'
+    : variant === 'padding-upgrade' ? '642b1a58a83304ee8ce39093698e7de0a62bf808' : baseline
   const archive = execFileSync('git', ['archive', revision, 'plugins/pi-doable', 'starter'], {
     cwd: resolve('..'),
   })

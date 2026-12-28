@@ -69,21 +69,25 @@ function inert(el: Element, runs: Field[], depth = 0): string {
 // Exact token sequence allowlist for this generator; compile from the known
 // grammar only. No arbitrary CSS values, imports, selectors or URLs survive.
 function styles(input: Input, css: string, design: string) {
-  const compiled = (version: 'current' | 'preMark') =>
-    design + generatedStyles(input, version).replace("@import './design.css';", '')
+  const compiled = (theme: string, version: 'current' | 'preMark') =>
+    theme + generatedStyles(input, version).replace("@import './design.css';", '')
   const tokens = (s: string) =>
     s
       .replace(/\/\*[^*]*\*\//g, '')
       .match(/[\w.-]+|[^\s]/g)
       ?.join(' ')
   const actual = tokens(css)
-  let expected = compiled('current')
-  // Saved pinned Checkpoints from before #27 used the original layout. Accept
-  // that exact grammar too, without rewriting the Checkpoint or changing its pin.
+  let expected = compiled(design, 'current')
   if (actual !== tokens(expected)) {
     if (!input.designSystem) unsupported()
-    expected = compiled('preMark')
-    if (actual !== tokens(expected)) unsupported()
+    // Reconstruct fixed padding only from the trusted pin, never the received CSS.
+    // Both #27 and the earlier unmarked layout used those exact declarations.
+    const fixed = design.replace(/padding-inline: min\((\d{1,3}px), 20%\);/g, 'padding-inline: $1;')
+    expected = compiled(fixed, 'current')
+    if (actual !== tokens(expected)) {
+      expected = compiled(fixed, 'preMark')
+      if (actual !== tokens(expected)) unsupported()
+    }
   }
   const font = design.match(/^@font-face [^\n]+/)?.[0] ?? ''
   // Preserve only the local SVG compiled by theme() from the validated pin,

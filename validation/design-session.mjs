@@ -233,27 +233,28 @@ export async function upgradeDesign({ workspace, thing, ctx, previous, sessionOf
     const ref = await c.get(catalog.contract, { workspace: where, thing })
     return input === undefined ? ref[name](c) : ref[name](input, c)
   }, ctx, { principal: who })
-  await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(cove) })
+  const preMark = process.env.GENERATION === 'design-upgrade'
+  await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(night), ...(!preMark && { reviewedRights: true }) })
   // A previously allowed mapping must stay readable after validation tightens.
   const legacy = { ...cove, pin: 'legacy@1.0.0', assets: { mark: 'M0 0LZ' } }
-  await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(legacy) })
+  if (preMark) await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(legacy) })
   const session = await call(old.Catalog, workspace, 'startSession', {})
   const worker = { kind: 'worker', session: sessionOf(session) }
   await call(old.Catalog, session, 'generateSession', {
-    designSystem: cove.pin, heading: 'River', description: 'A gathering of researchers',
+    designSystem: night.pin, heading: 'River', description: 'A gathering of researchers',
     cta: 'Agenda', assumptions: 'Placeholder', pages: [{ slug: 'agenda', title: 'Agenda', sections: [
       { id: 'talks', kind: 'schedule', heading: 'Talks', items: [{ id: 'one', title: 'Morning', text: 'Talk' }] },
     ] }],
   }, worker)
   const before = await call(old.Catalog, session, 'sessionInfo', undefined, worker)
   assert.ok(before.checkpoint)
-  assert.equal(before.designSystem, cove.pin)
-  console.log('PASS generated pre-#27 pinned Checkpoint')
+  assert.equal(before.designSystem, night.pin)
+  console.log('PASS generated pinned Checkpoint', process.env.GENERATION)
   await restart()
   const { Catalog } = await import('../plugins/pi-doable/contract.ts')
-  assert.ok((await call(Catalog, workspace, 'designs')).some(d => d.pin === legacy.pin))
+  if (preMark) assert.ok((await call(Catalog, workspace, 'designs')).some(d => d.pin === legacy.pin))
   const result = await call(Catalog, session, 'editSession', { checkpoint: before.checkpoint }, worker)
   assert.ok(result.widget && result.created, result.problem ?? 'Expected new Widget for saved Checkpoint')
   assert.deepEqual(await call(Catalog, session, 'sessionInfo', undefined, worker), before)
-  console.log('PASS new Edit on pre-#27 CSS, unchanged pin and Checkpoint')
+  console.log('PASS new Edit on fixed padding CSS, unchanged pin and Checkpoint')
 }
