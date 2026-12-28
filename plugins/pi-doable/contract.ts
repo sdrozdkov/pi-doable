@@ -1,3 +1,4 @@
+import { uploadLimits } from './design-upload.ts'
 import {
   arr,
   lit,
@@ -262,7 +263,7 @@ export const Catalog = websites.thing('catalog', {
     find: method(obj({ query: str(), includeArchived: opt(bool()) }), arr(Card)),
     archiveWebsite: method(obj({ id: str(), version: str(), action: union([lit('confirmArchive'), lit('restore')]) }), Card),
     renameWebsite: method(obj({ id: str(), version: str(), name: str({ min: 1, max: 80 }) }), Card),
-    publishDesign: method(obj({ reviewedRights: bool(), source: str({ max: 180000 }) }), Design),
+    publishDesign: method(obj({ reviewedRights: bool(), source: str({ max: uploadLimits.characters }) }), Design),
     designSource: method(obj({ pin: str() }), str()),
     designs: method(undefined, arr(Design)),
     adoptDesign: method(obj({ id: str(), from: str(), to: str() }), Card),

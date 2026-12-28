@@ -1,3 +1,4 @@
+import { uploadLimits, validMark } from './design-upload.ts'
 import { useState } from 'react'
 import { type Static } from '@earendil-works/pi-roam/v1'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
@@ -11,9 +12,9 @@ type Library = {
 // Opaque archive only. Do not parse, render or execute an export in Pi.
 async function archive(files: File[]) {
   if (
-    files.length > 32 || files.some(file => !file.size) ||
+    files.length > uploadLimits.files || files.some(file => !file.size) ||
     new Set(files.map((file) => file.name)).size !== files.length ||
-    files.reduce((size, file) => size + file.size, 0) > 120000
+    files.reduce((size, file) => size + file.size, 0) > uploadLimits.bytes
   )
     throw Error('Check file selection')
   const originals = Object.fromEntries(
@@ -23,6 +24,7 @@ async function archive(files: File[]) {
           new Promise<[string, string]>((resolve, reject) => {
             const reader = new FileReader()
             reader.onerror = () => reject(reader.error)
+            reader.onabort = () => reject(new Error('Read interrupted'))
             reader.onload = () => resolve([file.name, String(reader.result)])
             reader.readAsDataURL(file)
           }),
@@ -109,16 +111,17 @@ export function DesignManager({ held, designs, added, returnToSession }: Library
     {manage && !source && <>
       <h2>Review a new version</h2>
       <p>Choose local originals again here. Chat attachments aren’t transferred. Review files locally before permanent archiving. Keep secrets and private material out. Only mapped styles, font and mark are used; no automatic extraction.</p>
-      {!originals && <label>Original files · up to 32 unique names, 120 KB total
+      {!originals && <label>Original files · up to {uploadLimits.files} unique names, {uploadLimits.bytes / 1000} KB total
         <input type="file" multiple disabled={busy} onChange={async e => {
           const files = Array.from(e.currentTarget.files ?? [])
           e.currentTarget.value = ''
           if (!files.length) return
+          setNote('')
           setReading(true)
           try {
             attach(await archive(files))
             setNote(`${files.length} files attached. Review the adaptation before publishing.`)
-          } catch { setNote('Cannot attach files. Check size, count, empty files and duplicate names.') }
+          } catch { setNote('Cannot attach files. Retry the selection or check size, count, empty files and duplicate names.') }
           finally { setReading(false) }
         }} />
       </label>}
@@ -126,10 +129,10 @@ export function DesignManager({ held, designs, added, returnToSession }: Library
         <legend>{Object.keys(originals).join(' · ')}</legend>
         <p>Map the files manually. Replace sample values, check contrast and use a new pin for each version.</p>
         {advanced === undefined ? <>
-          <Mapping value={mapping} change={value => { map(value); review(false) }} />
+          <Mapping value={mapping} change={value => { map(value); review(false); setNote('') }} />
           <button onClick={() => { edit(JSON.stringify(mapping, null, 2)); review(false) }}>Edit JSON</button>
         </> : <label>Adaptation JSON · exclude originals; selected files are added automatically
-          <textarea value={advanced} maxLength={180000} onChange={e => { edit(e.target.value); review(false) }} />
+          <textarea value={advanced} maxLength={uploadLimits.characters} onChange={e => { edit(e.target.value); review(false); setNote('') }} />
         </label>}
         <label><input type="checkbox" style={{ display: 'inline', width: 'auto', minHeight: 0 }}
           checked={reviewedRights} onChange={e => review(e.target.checked)} />{' '}
@@ -140,9 +143,11 @@ export function DesignManager({ held, designs, added, returnToSession }: Library
             try {
               const fields = advanced === undefined ? mapping : JSON.parse(advanced)
               if ('originals' in fields) throw Error('Reserved field')
+              if (!validMark(fields.assets?.mark))
+                return setNote('Check the mark. Close each path with Z and use coordinates from 0 to 24.')
               source = JSON.stringify({ ...fields, originals })
             } catch { return setNote('Check the JSON mapping. Leave originals out.') }
-            if (source.length > 180000) return setNote('Reduce the mapping and files to 180,000 characters combined.')
+            if (source.length > uploadLimits.characters) return setNote(`Reduce the mapping and files to ${uploadLimits.characters.toLocaleString('en-US')} characters combined.`)
             const result = await action.run(ctx => manage.publishDesign({ source, reviewedRights }, ctx))
             if (result.kind === 'done') {
               added(result.value); clear(); setNote(`Published ${result.value.pin}`)

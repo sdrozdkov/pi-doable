@@ -152,3 +152,19 @@ it('rejects oversized, empty or nonlocal originals before reserving a version', 
     await publish({ 'palette.txt': 'é'.repeat(60000) })
   })
 })
+
+it('rejects invalid mapped marks before reserving its pin', async t => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  await k.role(project, project, { kind: 'person', person: creator.person }, 'editor')
+  const sample = JSON.parse(readFileSync('../../validation/fixtures/cove.json', 'utf8'))
+  await k.holding(creator, project, thing, async (ref, c) => {
+    const publish = (mark: string) => ref.publishDesign!({
+      source: JSON.stringify({ ...sample, assets: { mark } }), reviewedRights: true,
+    }, c)
+    for (const mark of [
+      'M0 0XZ', 'M0 0L25 0V1Z', 'M0 0LZ', 'M0 0Q1 2 3Z', 'M1 2C0 1 2 3Z',
+      'M0 0H-1V24Z', 'M0 0L1,,2Z', 'M1 2M0 0H24V24Z', 'M0 0Z', 'M0 0Q25 0 0 1Z',
+    ]) await assert.rejects(publish(mark), mark)
+    await publish(sample.assets.mark)
+  })
+})

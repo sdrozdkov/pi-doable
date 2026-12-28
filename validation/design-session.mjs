@@ -61,12 +61,30 @@ async function compare(page, name, heading, design) {
   await preview.close()
 }
 
-async function review(page) {
+async function review(page, summaries) {
   const button = name => page.getByRole('button', { name, exact: true })
   await button('Design System').click()
   const picker = page.getByLabel('Original files')
   await picker.setInputFiles({ name: 'oversized.txt', mimeType: 'text/plain', buffer: Buffer.alloc(120001) })
   await page.getByText(/Cannot attach files/).waitFor()
+  // Abort one real FileReader mid-selection, after a sibling has started.
+  await page.evaluate(() => {
+    const read = FileReader.prototype.readAsDataURL
+    FileReader.prototype.readAsDataURL = function (file) {
+      read.call(this, file)
+      if (file.name === 'interrupt.txt') {
+        FileReader.prototype.readAsDataURL = read
+        this.abort()
+      }
+    }
+  })
+  const before = await summaries()
+  await picker.setInputFiles(['first.txt', 'interrupt.txt'].map(name =>
+    ({ name, mimeType: 'text/plain', buffer: Buffer.from('test') })))
+  await page.getByText(/Retry the selection/).waitFor({ timeout: 3000 })
+  assert(await picker.isEnabled(), 'Interrupted upload should allow reselection')
+  assert.equal(await button('Publish version').count(), 0)
+  assert.deepEqual(await summaries(), before)
   await picker.setInputFiles(Object.entries(cove.originals).map(([name, text]) =>
     ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })))
   await page.getByLabel('Version pin').fill(cove.pin)
@@ -74,8 +92,15 @@ async function review(page) {
   for (const key of ['paper', 'ink', 'accent']) await page.getByLabel(new RegExp(`^${key}`, 'i')).fill(cove.tokens[key])
   await page.getByRole('combobox', { name: 'Font' }).selectOption(cove.tokens.font)
   await page.getByRole('combobox', { name: 'Button' }).selectOption(cove.components.button)
-  await page.getByLabel('Mark ·').fill(cove.assets.mark)
+  const mark = page.getByLabel('Mark ·')
+  await mark.fill('M0 0LZ')
   await page.getByLabel('Visual guidance').fill(cove.guidance)
+  assert(await button('Publish version').isDisabled())
+  await page.getByRole('checkbox', { name: /I reviewed the mapping/ }).check()
+  await button('Publish version').click()
+  await page.getByText(/Check the mark/).waitFor({ timeout: 3000 })
+  assert.deepEqual(await summaries(), before)
+  await mark.fill(cove.assets.mark)
   assert(await button('Publish version').isDisabled())
   await page.getByRole('checkbox', { name: /I reviewed the mapping/ }).check()
   await capture(page, 'review')
@@ -83,7 +108,7 @@ async function review(page) {
   await page.getByText(`Published ${cove.pin}`, { exact: true }).waitFor()
   await button('Return to session').click()
   await page.getByText(/Ask Pi to use cove@1.0.0/).waitFor()
-  console.log('PASS failed upload, manual mapping, rights and return for selection')
+  console.log('PASS oversize and interrupted upload, reselection, invalid mark correction, rights and return for selection')
 }
 
 export async function designSession({ call, workspace, maker, session, start, worker, river, editorPage: page, urlFor, designTurn }) {
@@ -92,7 +117,7 @@ export async function designSession({ call, workspace, maker, session, start, wo
   const before = await cards()
   await page.goto(urlFor(session))
   await page.getByText(/Current and future session readers and agents/).waitFor()
-  await review(page)
+  await review(page, () => call(workspace, 'designs'))
   assert.equal((await current(session)).creating, true)
   await assert.rejects(call(session, 'generateSession', { ...river, designSystem: 'starter@1.0.0' }, worker(session)))
   const archived = JSON.parse(await call(workspace, 'designSource', { pin: cove.pin }, maker))
@@ -164,6 +189,9 @@ export async function upgradeDesign({ workspace, thing, ctx, previous, sessionOf
     return input === undefined ? ref[name](c) : ref[name](input, c)
   }, ctx, { principal: who })
   await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(cove) })
+  // A previously allowed mapping must stay readable after validation tightens.
+  const legacy = { ...cove, pin: 'legacy@1.0.0', assets: { mark: 'M0 0LZ' } }
+  await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(legacy) })
   const session = await call(old.Catalog, workspace, 'startSession', {})
   const worker = { kind: 'worker', session: sessionOf(session) }
   await call(old.Catalog, session, 'generateSession', {
@@ -178,6 +206,7 @@ export async function upgradeDesign({ workspace, thing, ctx, previous, sessionOf
   console.log('PASS generated pre-#27 pinned Checkpoint')
   await restart()
   const { Catalog } = await import('../plugins/pi-doable/contract.ts')
+  assert.ok((await call(Catalog, workspace, 'designs')).some(d => d.pin === legacy.pin))
   const result = await call(Catalog, session, 'editSession', { checkpoint: before.checkpoint }, worker)
   assert.ok(result.widget && result.created, result.problem ?? 'Expected new Widget for saved Checkpoint')
   assert.deepEqual(await call(Catalog, session, 'sessionInfo', undefined, worker), before)

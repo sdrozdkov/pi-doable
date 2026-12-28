@@ -111,8 +111,11 @@ For discovery find with an empty query. For a named request find first; if sever
             async ctx => (await getThingWith(Catalog, catalog, 'browse', ctx)).designs(ctx), context,
           )
           if (query === undefined) return answered(choices)
-          const key = query.trim().toLowerCase()
-          return answered(choices.filter(({ pin, brand }) => key.includes('@') ? pin === query.trim() :
+          const name = query.trim()
+          const exact = choices.find(({ pin }) => pin === name)
+          if (exact) return answered([exact])
+          const key = name.toLowerCase()
+          return answered(choices.filter(({ pin, brand }) =>
             pin.split('@')[0] === key || brand.toLowerCase() === key))
         },
       }),

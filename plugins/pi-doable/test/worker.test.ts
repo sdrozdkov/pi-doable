@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/pi-roam/v1'
-import { TEST_MODEL_PROVIDER, testHarness, testServer } from '@earendil-works/pi-roam/v1/testing'
+import { owner, thingsStore, TEST_MODEL_PROVIDER, testHarness, testServer } from '@earendil-works/pi-roam/v1/testing'
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-roam/v1/worker'
+import { Catalog } from '../contract.ts'
 
 it('agents discover session generation and suggestions but no sharing or Preview tools', async () => {
   const root = fileURLToPath(new URL('../', import.meta.url))
@@ -46,4 +50,45 @@ it('agents discover session generation and suggestions but no sharing or Preview
   } finally {
     await server.close(context)
   }
+})
+
+it('finds every version by Brand including @, preferring exact pins over Brand names', async () => {
+  const root = fileURLToPath(new URL('../', import.meta.url))
+  const server = await testServer({ plugins: [root, TEST_MODEL_PROVIDER] }, context)
+  try {
+    const agent = await testHarness(server, { plugins: [root] }, context)
+    try {
+      const workspace = agent.workspace
+      const store = await thingsStore(server.host, context)
+      const principal = await owner(server, context)
+      const by = { kind: 'person' as const, person: principal.person }
+      const repo = join(server.home, 'designs')
+      execFileSync('git', ['init', '-q', repo])
+      Object.assign(process.env, { PI_DOABLE_PROJECT: workspace, PI_DOABLE_REPO: repo })
+      const thing = await store.make({ workspace, kind: Catalog.name, name: 'Websites', input: {}, by }, context)
+      const sample = JSON.parse(readFileSync('../../validation/fixtures/cove.json', 'utf8'))
+      await server.host.root(async c => {
+        const ref = await c.get(Catalog.contract, { workspace, thing })
+        for (const [pin, brand] of [
+          ['studio@1.0.0', 'Studio@Home'],
+          ['studio@2.0.0', 'Studio@Home'],
+          ['other@1.0.0', 'studio@1.0.0'],
+        ]) {
+          const source = JSON.stringify({ ...sample, pin, brand })
+          await ref.publishDesign!({ reviewedRights: true, source }, c)
+        }
+      }, context, { principal })
+      const code = `const catalog = ${JSON.stringify(thing)}
+        const lookup = async query => (await tools.doable__sites__catalog__designs({catalog, query})).map(d => d.pin).sort()
+        return JSON.stringify([await lookup('Studio@Home'), await lookup('studio@1.0.0')])`
+      agent.respond([
+        fauxAssistantMessage([fauxToolCall('codemode', { code })], { stopReason: 'toolUse' }),
+        fauxAssistantMessage([fauxText('Done.')]),
+      ])
+      await agent.ask('Find published versions.', context)
+      const result = agent.results().at(-1)!
+      assert.equal(result.isError, false, result.text)
+      assert.ok(result.text.includes('[["studio@1.0.0","studio@2.0.0"],["studio@1.0.0"]]'), result.text)
+    } finally { await agent.close(context) }
+  } finally { await server.close(context) }
 })
