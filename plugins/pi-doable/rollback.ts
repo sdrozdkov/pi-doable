@@ -33,6 +33,7 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
       shared: '',
     }
     if ((await authorize()) !== repo) return denied
+    const blocker = unsupported(provider)
     const rows = await recover(journal, scope)
     const key = JSON.stringify([repo, workspace, actor, id, target, source])
     const job = request === undefined ? undefined : pending.get(request)
@@ -42,12 +43,13 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
           row.actor === actor && row.result.source === source && row.result.request === request,
       )
       if (receipt)
-        return receipt.result.state === 'promoting' ? uncertain(receipt.result) : receipt.result
+        return receipt.result.state === 'promoting'
+          ? uncertain(receipt.result, blocker)
+          : receipt.result
       if (!job || job.scope !== key || job.expired()) return denied
     }
     if (rows.some((row) => row.result.state === 'promoting'))
-      return { ...denied, message: unresolved }
-    const blocker = unsupported(provider)
+      return { ...denied, message: blocker ?? unresolved }
     if (blocker) return { ...denied, message: blocker }
     const prior = rows.find((row) => row.result.request === source)?.result
     const retry = prior?.state === 'blocked' && prior.merged

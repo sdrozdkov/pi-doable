@@ -81,6 +81,7 @@ async function setup(t: TestContext) {
     return {
       publish,
       next: async () => publish(await check(target)),
+      history: () => k.holding(alice, a, thing, (ref, c) => ref.releaseHistory!(site, c)),
       rows: () => k.holding(alice, a, thing, (ref, c) => ref.releases!(site, c)),
       restore: (source: string, request?: string) =>
         k.holding(alice, a, thing, (ref, c) => ref.redeploy!({ ...site, source, request }, c)),
@@ -222,4 +223,75 @@ it('a failed health gate keeps the previous observed version separate from the m
   const [, offline] = await stage.rows()
   assert.equal(offline.health, 'unhealthy')
   assert.equal(offline.result.state, 'live')
+})
+
+it('keeps an uncertain switch pending across unsupported History and replay', async (t) => {
+  const { staging, stage, check } = await setup(t)
+  const ready = await check()
+  const promote = staging.promote.bind(staging)
+  staging.promote = async (...args) => {
+    await promote(...args)
+    throw Error('lost acknowledgement')
+  }
+  assert.equal((await stage.publish(ready)).state, 'promoting')
+  staging.guarantees.reconcile = false
+  const observe = staging.observe.bind(staging)
+  staging.observe = async () => undefined
+  const [pending] = await stage.rows()
+  assert.equal(pending.result.state, 'promoting')
+  assert.equal((await stage.history()).status.state, 'unsupported')
+  const replay = await stage.publish(ready)
+  assert.equal(replay.state, 'promoting')
+  assert.match(replay.message, /unsupported/i)
+  assert.match((await stage.restore(ready.request!)).message, /unsupported/i)
+  staging.observe = observe
+  staging.guarantees.reconcile = true
+  assert.equal((await stage.publish(ready)).state, 'live')
+})
+
+it('distinguishes digest-only skew from the successful receipt', async (t) => {
+  const { stage, staging } = await setup(t)
+  const receipt = await stage.next()
+  const artifact = `sha256:${'b'.repeat(64)}`
+  assert.notEqual(receipt.artifact, artifact)
+  staging.route!.artifact = artifact
+  const { status, rows: [row] } = await stage.history()
+  assert.ok(row.mismatch && !row.routed)
+  assert.deepEqual(row.result, receipt)
+  assert.equal(status.artifact, artifact)
+  assert.equal(status.revision, receipt.candidate)
+  assert.ok(status.mismatch)
+})
+
+it('shows target status without inventing releases for an empty journal', async (t) => {
+  const { stage, staging } = await setup(t)
+  const revision = 'c'.repeat(40), artifact = `sha256:${'d'.repeat(64)}`
+  staging.route = { revision, artifact, instance: 'private' }
+  const { status, rows } = await stage.history()
+  assert.deepEqual(rows, [])
+  assert.deepEqual(status, { state: 'observed', revision, artifact, health: 'healthy', mismatch: true })
+  staging.route = { revision: 'private', artifact: 'private', instance: 'private' }
+  assert.doesNotMatch(JSON.stringify(await stage.history()), /private/)
+  staging.route = undefined
+  assert.equal((await stage.history()).status.state, 'absent')
+  staging.observe = async () => {
+    throw Error('private')
+  }
+  const unknown = await stage.history()
+  assert.equal(unknown.status.state, 'unknown')
+  assert.doesNotMatch(JSON.stringify(unknown), /private/)
+})
+
+it('returns terminal publish and rollback receipts even when recovery becomes unsupported', async (t) => {
+  const { stage, staging, check } = await setup(t)
+  const first = await check()
+  const receipt = await stage.publish(first)
+  await stage.next()
+  const review = await stage.restore(first.request!)
+  const confirm = () => stage.restore(first.request!, review.request)
+  const restored = await confirm()
+  assert.equal(restored.state, 'live')
+  staging.guarantees.reconcile = false
+  assert.deepEqual(await stage.publish(first), receipt)
+  assert.deepEqual(await confirm(), restored)
 })

@@ -95,6 +95,7 @@ export async function draftFlow({
     await server.host.root(
       async (c) => {
         const ref = await c.get(Catalog.contract, { workspace: editor.workspace, thing })
+        assert.equal(ref.releaseHistory, undefined)
         assert.equal(ref.redeploy, undefined)
         assert.equal(ref.checkRelease, undefined)
         assert.equal(ref.productionEnabled, undefined)
@@ -167,6 +168,11 @@ export async function draftFlow({
         const ref = await c.get(Catalog.contract, { workspace: editor.workspace, thing })
         const rows = await ref.releases({ id: 'open-studio', target: 'production' }, c)
         assert.deepEqual(rows.map(r => r.result.candidate), [first])
+        const { status } = await ref.releaseHistory({ id: 'open-studio', target: 'production' }, c)
+        assert.equal(status.revision, second)
+        assert.notEqual(status.artifact, rows[0].result.artifact)
+        running(status.artifact)
+        await page.getByText(`Observed image: ${status.artifact}`, { exact: true }).waitFor()
         assert.equal(rows[0].observedRevision, second)
         assert.ok(rows[0].mismatch && !rows[0].routed)
       }, ctx, { principal: { kind: 'person', person: editor.person } })

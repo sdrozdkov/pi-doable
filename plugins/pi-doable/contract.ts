@@ -132,6 +132,16 @@ export const ReleaseRecord = obj({
   at: str(),
   result: Release,
 })
+export const ReleaseHistory = obj({
+  rows: arr(ReleaseRecord),
+  status: obj({
+    state: str(),
+    revision: opt(str()),
+    artifact: opt(str()),
+    health: opt(str()),
+    mismatch: opt(bool()),
+  }),
+})
 export const Feedback = obj({
   id: str(),
   revision: str(),
@@ -205,6 +215,7 @@ export const Catalog = websites.thing('catalog', {
       obj({ id: str(), target: str(), source: str(), request: opt(str()) }),
       Release,
     ),
+    releaseHistory: method(obj({ id: str(), target: str() }), ReleaseHistory),
     releases: method(obj({ id: str(), target: str() }), arr(ReleaseRecord)),
     resolveComment: method(obj({ id: str(), revision: str(), key: str() }), obj({})),
     review: method(obj({ id: str() }), Review),
@@ -294,7 +305,7 @@ export const Catalog = websites.thing('catalog', {
     },
     launchSite: {
       label: messages.message('prepare'),
-      gives: ['thumbnail', 'discovery', 'prepare', 'openStaging', 'openProduction', 'stagingEnabled', 'productionEnabled', 'releases'],
+      gives: ['thumbnail', 'discovery', 'prepare', 'openStaging', 'openProduction', 'stagingEnabled', 'productionEnabled', 'releases', 'releaseHistory'],
       atLeast: viewer,
       for: 'people',
     },

@@ -135,6 +135,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
         const { journal, person: actor, target } = scope
         if ((await authorize()) !== repo) return result
         if (target === 'production' && !request) return result
+        const blocker = unsupported(provider)
         if (journal) {
           const rows = await recover(journal, scope)
           const receipt = rows.find(
@@ -145,11 +146,12 @@ export async function release(scope: Scope, candidate?: string, request?: string
               (request === undefined || request === row.result.request),
           )
           if (receipt)
-            return receipt.result.state === 'promoting' ? uncertain(receipt.result) : receipt.result
+            return receipt.result.state === 'promoting'
+              ? uncertain(receipt.result, blocker)
+              : receipt.result
           if (rows.some((row) => row.result.state === 'promoting'))
-            return { ...result, message: unresolved }
+            return { ...result, message: blocker ?? unresolved }
         }
-        const blocker = unsupported(provider)
         if (blocker) return { ...result, message: blocker }
         const job = pending.get(key)
         if (
