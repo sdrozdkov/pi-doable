@@ -22,6 +22,8 @@ The delayed result replaced the newer one. Meanwhile the invited Viewer stayed o
 
 ### Replay these five PNGs
 
+The five PNGs were captured on `12bdfe1` with the opt-in screenshot hook in `validation/edit-widget.mjs` committed alongside them in `76b79c9`. That was the only code change from the base. These revisions apply to the replay, not the original investigation below.
+
 From the repo root, use Bash, `timeout` with `-k`, Corepack, npm, a trusted installed Pi Roam package with testing API, local Chrome and loopback access. Verified on macOS 27.2.1, Node 26.15.0, Pi Roam 1.12.0, Chrome 159.0.8154.113 and Playwright 1.66.1. The offline install assumes a populated pnpm store; omit `--offline` for initial dependency setup. No Docker or live Pi instance required. The Vitest wrapper deliberately filters environment variables, so run its same child directly with a temporary HOME for capture, then run the unmodified wrapper separately.
 
 ```bash
