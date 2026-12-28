@@ -5,6 +5,7 @@ import { lstat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { matchesWebsite } from './search.ts'
 import { git, commitTree } from './git.ts'
+import { revisionTransitions } from './session-draft.ts'
 import { CompositionFailure, routePaths } from './compose.ts'
 import { restoreSite, recompose, generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
@@ -705,37 +706,24 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             throw forbidden('Sharing is incomplete. Ask a participant to retry Share first draft before editing.')
           if (input.name !== previous.name || input.brand !== previous.brand || input.designSystem !== previous.designSystem)
             throw invalid('args', 'Keep the original name, brand and design pin.')
-          // Carry unresolved request limits through edits in this Session draft.
-          // Before its first checkpoint, a moving Shared revision starts afresh.
-          const budgets = (row.failedBase ?? row.checkpoint) === base ? row.budgets ?? [] : []
-          const failed = budgets.find(b => b.request === request)
-          const persist = async (apply: (current: NonNullable<typeof row>) => void) => {
+          const transitions = revisionTransitions(row, base, request)
+          type Session = NonNullable<typeof row>
+          const persist = async (apply: (current: Session) => Session) => {
             if (await access(tick) !== repo || (shared && (await sharedComposition(repo, id))?.base !== base)) throw denied()
             await correction?.()
             ctx.abortSignal?.throwIfAborted()
             await sessions.update(rows => {
-              const current = rows.find(r => r.session === workspace)
+              const index = rows.findIndex(r => r.session === workspace)
+              const current = rows[index]
               if (!current || current.id !== id || current.checkpoint !== row.checkpoint) throw denied()
-              apply(current)
+              rows[index] = apply(current)
               return rows
             }, ctx)
           }
-          const exhausted = 'Repair limit reached. Last working version retained. Ask for a new request.'
-          if (failed?.remaining === 0) throw invalid('args', exhausted)
           const sourceFailure = async (message: string): Promise<never> => {
-            const attempts = (failed?.attempts ?? 0) + 1
-            const limit = Number(process.env.PI_DOABLE_REPAIRS ?? 1)
-            const repairs = Number.isInteger(limit) && limit >= 0 && limit <= 3 ? limit : 1
-            const remaining = Math.max(0, repairs + 1 - attempts)
-            await persist(current => {
-              current.failedBase = base
-              if (!failed && budgets.length >= 128)
-                throw invalid('args', 'Too many unresolved requests. Submit a corrected edit.')
-              current.budgets = budgets.filter(b => b.request !== request)
-              current.budgets.push({ request, attempts, remaining })
-              current.failed = { input, request, attempts, remaining }
-            })
-            throw invalid('args', remaining ? `${message} Repairs remaining: ${remaining}.` : `${message} ${exhausted}`)
+            const failure = transitions.sourceFailure(input, message, Number(process.env.PI_DOABLE_REPAIRS ?? 1))
+            await persist(failure.apply)
+            throw invalid('args', failure.problem)
           }
           const staging = target
             ? restoreSite(repo, id, base, target.record.checkpoint)
@@ -762,17 +750,8 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           const ref = `refs/doable/first/${firstRequest(repo, workspace, null)}-edit/${checkpoint}`
           await git(repo, ['update-ref', ref, checkpoint])
           const record = { base, request, checkpoint, actor: correction ? 'person' as const : workspace, summary, time: new Date().toISOString() }
-          await persist(current => {
-            if (shared) current.sharedBase = base
-            current.sessionDraft = true
-            current.revisions ??= []
-            delete current.failedBase
-            delete current.failed
-            current.budgets = budgets.filter(b => b.request !== request)
-            current.checkpoint = checkpoint
-            current.assumptions = input.assumptions
-            current.revisions.push({ record, input, ...(restore ? { restore } : {}) })
-          })
+          const revision = { record, input, ...(restore ? { restore } : {}) }
+          await persist(current => transitions.checkpoint(current, revision, !!shared))
           return refresh(record)
         })
       }
