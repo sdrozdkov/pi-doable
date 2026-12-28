@@ -1,3 +1,4 @@
+import { useLeaveGuard } from './leave-guard.ts'
 import { uploadLimits, validMark } from './design-upload.ts'
 import { useState } from 'react'
 import { type Static } from '@earendil-works/pi-roam/v1'
@@ -82,6 +83,7 @@ export function DesignManager({ held, designs, added, returnToSession }: Library
   const [note, setNote] = useState('')
   const [reading, setReading] = useState(false)
   const [reviewedRights, review] = useState(false)
+  useLeaveGuard('design', reading || !!originals)
   const busy = reading || action.pending
   function clear() {
     attach(undefined); map(defaults); edit(undefined); review(false); view(''); setNote('')
