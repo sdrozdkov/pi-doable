@@ -25,9 +25,9 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
-const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
+const attachments = ['attachments', 'design-session'].includes(process.env.GENERATION) && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
-const generation = attachments || ((iteration || ['1', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || ((iteration || ['1', 'design-upgrade', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -98,7 +98,8 @@ scenario: try {
     pi = `https://${host}`
   stage = 'testServer'
   const upgrade = catalog && process.env.UPGRADE_SMOKE === '1' ? await import('./upgrade.mjs') : null
-  const previous = upgrade ? upgrade.previousVersion(dir) : undefined
+  const designUpgrade = generation && process.env.GENERATION === 'design-upgrade'
+  const previous = designUpgrade ? (await import('./upgrade.mjs')).previousVersion(dir, 'design') : upgrade?.previousVersion(dir)
   server = await testServer(
     {
       plugins: [previous?.plugin ?? resolve('../plugins/pi-doable'), ...(generation ? [TEST_MODEL_PROVIDER] : [])],
@@ -138,7 +139,7 @@ scenario: try {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
       PI_DOABLE_IDLE_SECONDS: iteration ? '40' : integrations || generation ? '120' : '16',
       ...(process.env.GENERATION === 'edit-limits' && {PI_DOABLE_EDIT_LIMIT:'2'}),
-      PI_DOABLE_DRAFT_LIMIT: iteration || process.env.GENERATION?.startsWith('edit') ? '2' : generation ? '1' : '2',
+      PI_DOABLE_DRAFT_LIMIT: process.env.GENERATION === 'design-session' ? '3' : iteration || process.env.GENERATION?.startsWith('edit') ? '2' : generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {
@@ -248,6 +249,19 @@ scenario: try {
       principal: await owner(server, ctx), dir, listen, sessionOf })
     break scenario
   }
+  if (designUpgrade) {
+    stage = 'Pre-#27 pinned checkpoint'
+    const { upgradeDesign } = await import('./design-session.mjs')
+    await upgradeDesign({ workspace, thing, ctx, previous, sessionOf, principal: await owner(server, ctx),
+      server: () => server, restart: async () => {
+        previous.update()
+        process.env.PI_DOABLE_STARTER = resolve(root, 'starter')
+        server = await server.restart(ctx)
+        piPort = server.port
+      },
+    })
+    break scenario
+  }
   stage = 'browser'
   browser = await chromium.launch({
     executablePath: process.env.CHROME_BIN,
@@ -313,6 +327,9 @@ scenario: try {
         if (role === 'editor') { editorPage = page; continue }
         const editor = (await store.persons(ctx)).find(p => p.name === 'editor')
         await (await import('./generation.mjs')).generateFlow({ widgetURL: (workspaceId,widget) => pi + targetPath([store.pi,workspace,workspaceId],{kind:'thing',workspace:workspaceId,thing:widget}), editor, editorPage, page, catalogUrl: url, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
+          designTurn: (name, code, answer) => testModelProvider(server, { workspace, name, by,
+            script: [callAnswer('codemode', { code: `const catalog = ${JSON.stringify(thing)}; ${code}` }), answer],
+          }, ctx),
           script: (input, name = 'Faux') => testModelProvider(server, { workspace, name, by, script: [
             ...(input.designSystem ? [callAnswer('codemode', {
               code: `return tools.doable__sites__catalog__creation_guidance(${JSON.stringify({ catalog: thing, pin: input.designSystem })})`,

@@ -63,7 +63,7 @@ export async function editSession({
   const design = JSON.parse(readFileSync('fixtures/cove.json', 'utf8'))
   design.tokens.font = { woff2: 'dot', fallback: 'serif' }
   design.originals.dot = 'data:font/woff2;base64,' + readFileSync('fixtures/dot.woff2').toString('base64')
-  await call(workspace, 'publishDesign', { source: JSON.stringify(design) }, maker)
+  await call(workspace, 'publishDesign', { reviewedRights: true, source: JSON.stringify(design) }, maker)
   const second = await start()
   const generate = (input) => call(second, 'generateSession', input, worker(second))
   const branded = { ...river, designSystem: design.pin, signup: { label: 'Email', confirmation: 'Done' } }
