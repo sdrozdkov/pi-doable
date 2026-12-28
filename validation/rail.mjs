@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { errors } from 'playwright'
 import { seedWebsite } from '../plugins/pi-doable/test/seed.ts'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
@@ -144,11 +145,19 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
   const grid = page.url()
   await visibility(session,false)
   assert.deepEqual(await call((ref,c) => ref.websiteSessions(c)), [])
-  if (await grouped.isVisible()) await grouped.click()
+  // Removal can win while Playwright waits for a stale row to become actionable.
+  try {
+    await grouped.click({timeout:1000})
+    console.log('Clicked stale Workshop link')
+  } catch (error) {
+    if (!(error instanceof errors.TimeoutError) || await grouped.count() !== 0) throw error
+    console.log('Workshop link disappeared before click')
+  }
   await grouped.waitFor({state:'hidden', timeout:7000})
   assert.equal(page.url(),grid, 'A stale association cannot navigate')
   await visibility(session,true)
   await grouped.waitFor({timeout:7000})
+  assert.equal(page.url(),grid, 'Recovery must not navigate')
   console.log('PASS session loses inherited Catalog: drop association, stay on grid and recover')
   console.log('PASS five, six, archive refresh, duplicate names and bound session')
   await grouped.press('Enter')
