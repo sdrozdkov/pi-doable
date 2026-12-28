@@ -57,8 +57,13 @@ const Identities = websites.thingValue(Catalog, 'identities', {
 
 const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
-  schema: arr(obj({ session: WorkspaceId, id: opt(str()), owner: opt(PersonId), creating: opt(bool()), sessionDraft: opt(bool()),
-    checkpoint: opt(str()), assumptions: opt(str()) })),
+  schema: arr(obj({
+    session: WorkspaceId, id: opt(str()), creating: opt(bool()),
+    // Older creation rows had an owner marker instead of `creating`.
+    // A checkpoint belongs to the session OR a person, never both.
+    owner: opt(PersonId), sessionDraft: opt(bool()),
+    checkpoint: opt(str()), assumptions: opt(str()),
+  })),
   empty: [],
 })
 
@@ -418,7 +423,11 @@ export default defineFacet((host) => {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
       }
-      async function firstDraft(input: Static<typeof Generation>, ctx: Parameters<typeof sessions.update>[1], person: PersonId | null) {
+      async function firstDraft(
+        input: Static<typeof Generation>,
+        ctx: Parameters<typeof sessions.update>[1],
+        person: PersonId | null,
+      ) {
         const authorize = async () => {
           try {
             return await access(person === null ? 'propose' : 'createSite')
@@ -432,10 +441,9 @@ export default defineFacet((host) => {
           const row = association()
           // A replay may recover only its own checkpoint. Legacy unbound rows
           // without a creation marker remain confirmed-only.
-          const replay = row?.checkpoint && (person === null ? row.sessionDraft : row.owner === person)
-          if (!row || (row.id ? !replay : !row.creating && !row.owner))
+          if (row?.checkpoint && (person === null ? row.sessionDraft : row.owner === person)) return {}
+          if (!row || row.id || (!row.creating && !row.owner))
             throw forbidden('Generation unavailable. Use a new Website session.')
-          if (row.checkpoint) return {}
           const reserved = new Set(sessions.value.value.flatMap(r => r.id ? [r.id] : []))
           const first = await generate(repo, workspace, person, input, reserved,
             async (tree, paths) => {
@@ -672,10 +680,10 @@ export default defineFacet((host) => {
           if (caller.kind !== 'person') throw denied()
           const row = association()
           if (row?.checkpoint && !row.sessionDraft && row.owner !== caller.person) throw denied()
-          return gateway.issue(
-            { person: caller.person, workspace, thing, site: id, draft: true, sessionDraft: row?.sessionDraft, checkpoint: row?.checkpoint },
-            ctx,
-          )
+          return gateway.issue({
+            person: caller.person, workspace, thing, site: id, draft: true,
+            sessionDraft: row?.sessionDraft, checkpoint: row?.checkpoint,
+          }, ctx)
         },
         draft: ({ id }, ctx) => draft(id, ctx),
         saveDraft: (change, ctx) => draft(change.id, ctx, change),
@@ -860,6 +868,8 @@ export default defineFacet((host) => {
                 await sessions.update((rows) => {
                   const current = rows.find((r) => r.session === workspace)
                   if (!current || current.id) throw denied()
+                  delete current.creating
+                  delete current.owner
                   current.id = website.id
                   return rows
                 }, ctx)

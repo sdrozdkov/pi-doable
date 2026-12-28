@@ -41,7 +41,9 @@ export async function shareFirst(repo: string, session: WorkspaceId, person: Per
   const ref = `refs/doable/first/${firstRequest(repo, session, sessionDraft ? null : person)}`
   const saved = await git(repo, ['for-each-ref', '--format=%(objectname)', ref])
   // Before request-scoped recovery, bound drafts used the website-specific key.
-  const current = saved || (!sessionDraft && await git(repo, ['rev-parse', `refs/doable/first/${draftLocation(repo, session, person, id).key}`]))
+  const current = saved || (!sessionDraft && await git(repo, [
+    'rev-parse', `refs/doable/first/${draftLocation(repo, session, person, id).key}`,
+  ]))
   if (current !== checkpoint) throw Error('Checkpoint changed')
   const base = await git(repo, ['rev-parse', 'HEAD'])
   const path = `sites/${id}`
