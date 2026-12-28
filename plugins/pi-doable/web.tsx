@@ -178,7 +178,9 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               create.create({ ...data, name: data.name!, goal: data.goal! }, ctx),
             )
             if (result.kind === 'done') {
-              setCards([result.value, ...cards])
+              // Creation advances the Shared revision. Replace cards as on Refresh
+              // so mounted draft editors recheck the head without losing copy.
+              setCards((old) => [result.value, ...old.map((card) => ({ ...card }))])
               edit(false)
               search('')
             }
