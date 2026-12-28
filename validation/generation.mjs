@@ -100,6 +100,7 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
   await editorPage.getByRole('button', { name: 'Send', exact: true }).click()
   await editorPage.getByText('Conference draft checked.').waitFor({ timeout: 60000 })
   if (process.env.GENERATION === 'attachments') await editorPage.getByText('swatch.png', { exact: false }).first().waitFor()
+  if (process.env.GENERATION === 'edit-selection') return (await import('./selection.mjs')).selection({...fixture,changeRole})
   if (process.env.GENERATION === 'edit') {
     const frame = editorPage.frameLocator('[data-html-widgets-view] iframe')
     await frame.getByRole('heading', { name: 'River Assembly' }).waitFor({timeout:5000})

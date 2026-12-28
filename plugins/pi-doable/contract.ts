@@ -175,6 +175,10 @@ export const EditResult = obj({ widget: opt(str()), problem: opt(str()), retryEd
 export const Checkpoint = obj({ previewProblem: opt(str()), retryPreview: opt(bool()), edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: WorkspaceId, summary: str() })
 export const FailedEdit = obj({ input: RevisionInput, request: title, attempts: num(), remaining: num() })
 export const Composition = obj({ failed: opt(FailedEdit), input: RevisionInput, history: arr(Checkpoint) })
+export const Selection = obj({
+  review: str(), person: PersonId, project: WorkspaceId, session: WorkspaceId, id: str(), checkpoint: str(),
+  route: str(), key: str(), label: str(), message: str(), original: str(), proposal: opt(str({ max: 500 })),
+})
 export const SessionInfo = obj({
   edit: opt(EditResult),
   sharedBase: opt(str()), sessionDraft: opt(bool()), checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),
@@ -227,6 +231,9 @@ export const Catalog = websites.thing('catalog', {
     pending: method(undefined, arr(Brief)),
     select: method(obj({ name: opt(str()), id: opt(str()) }), Card),
     websiteSessions: method(undefined, arr(WebsiteSession)),
+    saveCorrection: method(Selection, Checkpoint),
+    reviewSelection: method(undefined, Selection),
+    sendSelection: method(Selection),
     sessionInfo: method(undefined, SessionInfo),
     startSession: method(obj({ id: opt(str({ min: 1 })) }), WorkspaceId),
     focus: method(undefined, str()),
@@ -277,7 +284,7 @@ export const Catalog = websites.thing('catalog', {
     },
     editDraft: {
       label: messages.message('draft'),
-      gives: ['sessionChanges', 'planApply', 'confirmApply', 'connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
+      gives: ['saveCorrection', 'reviewSelection', 'sendSelection', 'sessionChanges', 'planApply', 'confirmApply', 'connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
       atLeast: participant,
       for: 'people',
     },

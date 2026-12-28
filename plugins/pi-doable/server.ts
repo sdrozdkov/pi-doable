@@ -8,7 +8,7 @@ import { restoreSite, recompose, generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
 import { current, stagingHost, healthy } from './staging.ts'
 import { ReleaseLog, history } from './releases.ts'
-import { release } from './publish.ts'
+import { release, secret } from './publish.ts'
 import { randomBytes } from 'node:crypto'
 import { FeedbackLog, reviewRevision, reviewFailed, sharedHistory } from './reviews.ts'
 import { eventName } from './hook-event.ts'
@@ -24,6 +24,8 @@ import {
   num,
   arr,
   uuidv7,
+  sessionOf,
+  checkValue,
   callerKeyOf,
   defineFacet,
   forbidden,
@@ -38,7 +40,9 @@ import {
   WorkspaceId,
   Workspace,
 } from '@earendil-works/pi-roam/v1'
-import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
+import { AgentConversation, ROOT_MAIN, SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
+import { Confirmations } from './confirmations.ts'
+import { resolveField } from './selection.ts'
 import { snapshot, EditFailure } from './edit.ts'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
@@ -48,6 +52,7 @@ import {
   RevisionInput,
   Checkpoint,
   FailedEdit,
+  type Selection,
   type Revision,
   type Restoration,
   type CopyPatch,
@@ -138,6 +143,7 @@ function denied() {
 }
 
 export default defineFacet((host) => {
+  const reviews = new Confirmations<{ selection: Static<typeof Selection> }>()
   host.serve(Gateway, (_, self) => {
     const things = self.get(Things, {})
     const listener = self.open(
@@ -522,13 +528,117 @@ export default defineFacet((host) => {
         const input = await modelAt(repo, id, base)
         if (input) return { base, input }
       }
-      async function revise(change: Static<typeof Revision> | Static<typeof Restoration>, ctx: Parameters<typeof sessions.update>[1]) {
+      async function render(requested: string | undefined, ctx: Parameters<typeof sessions.update>[1], correction = false) {
+        const tick = correction ? 'editDraft' : 'propose'
+        if (correction) {
+          if (caller.kind !== 'person' || !association()?.widget) throw denied()
+        } else if (caller.kind !== 'agent' || caller.session !== workspace) throw denied()
+        const repo = await access(tick)
+        // Serialize per surface; don't hold the repository during SSR.
+        // Duplicate completions reuse the saved version, superseded ones
+        // fail the requested/commit checks. Never take these locks in reverse.
+        return withDraftLock(`edit:${workspace}`, async () => {
+          const row = association()
+          const input = row?.revisions?.at(-1)?.input
+          if (!row?.project || !row.sessionDraft || !row.id || !row.checkpoint || !input) throw denied()
+          const { checkpoint, id, widget } = row
+          if (requested && requested !== checkpoint) throw denied()
+          const replaced = { retryEdit: false, problem: 'Edit was replaced independently. Refresh stopped. Open Preview session draft.' }
+          const surface = async () => {
+            if (!widget) return
+            const answer = await things.answerOf({ workspace, thing: widget, callerKey: callerKeyOf(caller) }, ctx)
+            if (answer?.depth !== 0 || !answer.ticks.includes('write')) throw denied()
+            const ref = await ctx.get(WidgetKind.contract, { workspace, thing: widget as WidgetId })
+            if (!ref.writeVersion || !ref.newest) throw denied()
+            if (ref.newest.value.version !== row.editVersion) return null
+            return ref
+          }
+          if (await access(tick) !== repo) throw denied()
+          if (await surface() === null) return replaced
+          if (widget && row.rendered === checkpoint) return { widget }
+          const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
+          const limit = Number.isInteger(configured) && configured > 0 && configured <= 12 ? configured : 12
+          if ((row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: 'Edit history limit reached. Open Preview session draft.' }
+          const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
+          const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
+          const paths = routePaths(input)
+          const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
+          if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
+          return withDraftLock(repo, async () => {
+            if (await access(tick) !== repo) throw denied()
+            // Charge before the external write. Cancellation or lost
+            // acknowledgement must not give the budget back.
+            await sessions.update(rows => {
+              const r = rows.find(r => r.session === workspace)
+              if (!r || r.checkpoint !== checkpoint || (r.editWrites ?? 0) >= limit) throw denied()
+              r.editWrites = (r.editWrites ?? 0) + 1
+              return rows
+            }, ctx)
+            const target = await surface()
+            if (target === null) return replaced
+            const destination = await ctx.get(Workspace, { workspace })
+            if (ctx.principal?.kind !== (correction ? 'person' : 'worker') || await access(tick) !== repo || association()?.checkpoint !== checkpoint) throw denied()
+            const version = target ? await target.writeVersion!({ html }, ctx) : 1
+            const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit', input: { html } }, ctx)).thing
+            await sessions.update(rows => {
+              const r = rows.find(r => r.session === workspace)!
+              r.widget = saved
+              r.editVersion = version
+              r.rendered = checkpoint
+              return rows
+            }, ctx)
+            return { widget: saved, created: !widget }
+          })
+        })
+      }
+      // Shared state supplies only a candidate. Derive the disclosure and
+      // editable field again from this session's current saved composition.
+      async function selection(ctx: Parameters<typeof sessions.update>[1]) {
+        if (caller.kind !== 'person' || ctx.principal?.kind !== 'person') throw denied()
+        await access('editDraft')
+        const row = association()
+        if (!row?.widget || !row.sessionDraft || !row.id || !row.project || row.project !== process.env.PI_DOABLE_PROJECT ||
+            !row.checkpoint || row.checkpoint !== row.rendered) throw denied()
+        const callerKey = callerKeyOf(caller)
+        const member = await things.answerOf({ workspace, thing: workspace, callerKey }, ctx)
+        const surface = await things.answerOf({ workspace, thing: row.widget, callerKey }, ctx)
+        if (!projectRole(member, 'participant') || surface?.depth !== 0 || !surface.ticks.includes('read')) throw denied()
+        const ref = await ctx.get(WidgetKind.contract, { workspace, thing: row.widget as WidgetId })
+        const pick = ref.widgetState?.value.value.pick
+        if (association()?.checkpoint !== row.checkpoint || ref.newest?.value.version !== row.editVersion ||
+            !pick || typeof pick !== 'object' || Array.isArray(pick) ||
+            pick.checkpoint !== row.checkpoint || typeof pick.route !== 'string' || typeof pick.key !== 'string')
+          throw forbidden('Select again in the newest Edit.')
+        const input = row.revisions?.at(-1)?.input
+        const field = input && resolveField(input, pick.route, pick.key)
+        if (!field) throw denied()
+        const original = field.value
+        const { proposal } = pick
+        if (proposal !== undefined && (typeof proposal !== 'string' || !proposal.trim() || proposal.length > field.limit ||
+            /[\p{Bidi_Control}\p{Cs}\u0000-\u0008\u000b-\u001f\u007f]/u.test(proposal) || secret.test(proposal) || proposal === original))
+          throw invalid('args', 'Select editable text and enter different copy.')
+        return {
+          person: caller.person, project: row.project, session: workspace, id: row.id, checkpoint: row.checkpoint,
+          route: pick.route, key: pick.key, label: field.label, original, ...(proposal !== undefined ? { proposal } : {}),
+          message: `Selection only (no change requested): ${pick.route} · ${field.label}`,
+        }
+      }
+      function consume(reviewed: Static<typeof Selection>) {
+        const receipt = reviews.get(reviewed.review)
+        if (!receipt || receipt.expired() || !isDeepStrictEqual(receipt.selection, reviewed) ||
+            caller.kind !== 'person' || caller.person !== reviewed.person || workspace !== reviewed.session)
+          throw forbidden('Review this selection again.')
+        reviews.delete(reviewed.review)
+      }
+      async function revise(change: Static<typeof Revision> | Static<typeof Restoration>, ctx: Parameters<typeof sessions.update>[1], correction?: () => Promise<void>) {
         const { id, base, request } = change
-        if (caller.kind !== 'agent' || caller.session !== workspace) throw denied()
-        const repo = await access('propose')
+        if (correction) await correction()
+        else if (caller.kind !== 'agent' || caller.session !== workspace) throw denied()
+        const tick = correction ? 'editDraft' : 'propose'
+        const repo = await access(tick)
         return withDraftLock(repo, async () => {
           const row = association()
-          if (await access('propose') !== repo || !row?.project || row.id !== id || (row.checkpoint && !row.sessionDraft)) throw denied()
+          if (await access(tick) !== repo || !row?.project || row.id !== id || (row.checkpoint && !row.sessionDraft)) throw denied()
           const revisions = row.revisions ?? []
           const restore = 'restore' in change ? change.restore : undefined
           const target = revisions.find(r => r.record.checkpoint === restore)
@@ -566,7 +676,8 @@ export default defineFacet((host) => {
           const budgets = (row.failedBase ?? row.checkpoint) === base ? row.budgets ?? [] : []
           const failed = budgets.find(b => b.request === request)
           const persist = async (apply: (current: NonNullable<typeof row>) => void) => {
-            if (await access('propose') !== repo || (shared && (await sharedComposition(repo, id))?.base !== base)) throw denied()
+            if (await access(tick) !== repo || (shared && (await sharedComposition(repo, id))?.base !== base)) throw denied()
+            await correction?.()
             ctx.abortSignal?.throwIfAborted()
             await sessions.update(rows => {
               const current = rows.find(r => r.session === workspace)
@@ -599,13 +710,21 @@ export default defineFacet((host) => {
             if (error instanceof CompositionFailure) return sourceFailure('Review pages and section identifiers before retrying.')
             throw invalid('args', 'Draft staging unavailable. Check host storage and starter, then retry.')
           })
+          if (correction) {
+            // Fail closed on generator drift: a correction must not change code,
+            // layout or even a second copy file alongside the selected text.
+            const changed = await git(repo, ['diff', '--name-only', base, tree])
+            if (!changed.startsWith(`sites/${id}/src/`) || !/^[a-z0-9/-]+\.en\.json$/.test(changed))
+              throw forbidden('Source mapping changed. Refresh Edit.')
+          }
           const site = await git(repo, ['rev-parse', `${tree}:sites/${id}`])
           const { failure, pageFailed } = await gateway.validate({ tree: site, paths: routePaths(input) }, ctx)
           if (failure && pageFailed) return sourceFailure(failure)
           if (failure) throw invalid('args', failure)
-          if (await access('propose') !== repo) throw denied()
+          if (await access(tick) !== repo) throw denied()
           ctx.abortSignal?.throwIfAborted()
-          const checkpoint = await git(repo, [...commitTree({ session: workspace }), tree, '-p', base, '-m', summary])
+          await correction?.()
+          const checkpoint = await git(repo, [...commitTree(caller.kind === 'person' ? caller.person : { session: workspace }), tree, '-p', base, '-m', summary])
           const ref = `refs/doable/first/${firstRequest(repo, workspace, null)}-edit/${checkpoint}`
           await git(repo, ['update-ref', ref, checkpoint])
           const record = { base, request, checkpoint, actor: workspace, summary, time: new Date().toISOString() }
@@ -958,65 +1077,26 @@ export default defineFacet((host) => {
           if (caller.kind !== 'person') throw denied()
           return firstDraft(input, ctx, caller.person)
         },
-        editSession: async ({ checkpoint: requested }, ctx) => {
-          if (caller.kind !== 'agent' || caller.session !== workspace) throw denied()
-          const repo = await access('propose')
-          // Serialize per surface; don't hold the repository during SSR.
-          // Duplicate completions reuse the saved version, superseded ones
-          // fail the requested/commit checks. Never take these locks in reverse.
-          return withDraftLock(`edit:${workspace}`, async () => {
-            const row = association()
-            const input = row?.revisions?.at(-1)?.input
-            if (!row?.project || !row.sessionDraft || !row.id || !row.checkpoint || !input) throw denied()
-            const { checkpoint, id, widget } = row
-            if (requested && requested !== checkpoint) throw denied()
-            const replaced = { retryEdit: false, problem: 'Edit was replaced independently. Refresh stopped. Open Preview session draft.' }
-            const surface = async () => {
-              if (!widget) return
-              const answer = await things.answerOf({ workspace, thing: widget, callerKey: callerKeyOf(caller) }, ctx)
-              if (answer?.depth !== 0 || !answer.ticks.includes('write')) throw denied()
-              const ref = await ctx.get(WidgetKind.contract, { workspace, thing: widget as WidgetId })
-              if (!ref.writeVersion || !ref.newest) throw denied()
-              if (ref.newest.value.version !== row.editVersion) return null
-              return ref
-            }
-            if (await access('propose') !== repo) throw denied()
-            if (await surface() === null) return replaced
-            if (widget && row.rendered === checkpoint) return { widget }
-            const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
-            const limit = Number.isInteger(configured) && configured > 0 && configured <= 12 ? configured : 12
-            if ((row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: 'Edit history limit reached. Open Preview session draft.' }
-            const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
-            const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
-            const paths = routePaths(input)
-            const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
-            if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
-            return withDraftLock(repo, async () => {
-              if (await access('propose') !== repo) throw denied()
-              // Charge before the external write. Cancellation or lost
-              // acknowledgement must not give the budget back.
-              await sessions.update(rows => {
-                const r = rows.find(r => r.session === workspace)
-                if (!r || r.checkpoint !== checkpoint || (r.editWrites ?? 0) >= limit) throw denied()
-                r.editWrites = (r.editWrites ?? 0) + 1
-                return rows
-              }, ctx)
-              const target = await surface()
-              if (target === null) return replaced
-              const destination = await ctx.get(Workspace, { workspace })
-              if (ctx.principal?.kind !== 'worker' || await access('propose') !== repo || association()?.checkpoint !== checkpoint) throw denied()
-              const version = target ? await target.writeVersion!({ html }, ctx) : 1
-              const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit', input: { html } }, ctx)).thing
-              await sessions.update(rows => {
-                const r = rows.find(r => r.session === workspace)!
-                r.widget = saved
-                r.editVersion = version
-                r.rendered = checkpoint
-                return rows
-              }, ctx)
-              return { widget: saved, created: !widget }
-            })
-          })
+        editSession: ({ checkpoint }, ctx) => render(checkpoint, ctx),
+        saveCorrection: async (reviewed, ctx) => {
+          if (caller.kind !== 'person' || reviewed.proposal === undefined) throw denied()
+          consume(reviewed)
+          const authorize = async () => {
+            if (!isDeepStrictEqual(reviewed, { ...await selection(ctx), review: reviewed.review })) throw forbidden('Selection changed. Review again.')
+          }
+          await authorize()
+          const input = structuredClone(association()?.revisions?.at(-1)?.input)
+          if (!input) throw denied()
+          const field = resolveField(input, reviewed.route, reviewed.key)
+          if (!field?.change || field.value !== reviewed.original) throw denied()
+          field.change(reviewed.proposal)
+          if (checkValue(RevisionInput, input)) throw invalid('args', 'Unsupported correction.')
+          const saved = await revise({
+            id: reviewed.id, base: reviewed.checkpoint, request: uuidv7(),
+            input, summary: `Corrected ${reviewed.route} ${reviewed.key}`,
+          }, ctx, authorize)
+          const edit = await render(saved.checkpoint, ctx, true).catch(() => ({ problem: 'Checkpoint saved. Retry Edit or open Preview.' }))
+          return { ...saved, edit }
         },
         reviseSession: revise,
         restoreSession: revise,
@@ -1093,6 +1173,20 @@ export default defineFacet((host) => {
           rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && draftBelongsToSessionOrPerson(row, caller.person))),
         bound: () => self.derive([sessions.value], ([rows]) =>
           rows.some((row) => row.session === workspace && hasSharedWebsite(row))),
+        reviewSelection: async ctx => {
+          const result = { ...await selection(ctx), review: uuidv7() }
+          reviews.set(result.review, { selection: result })
+          return result
+        },
+        sendSelection: async (reviewed, ctx) => {
+          consume(reviewed)
+          const conversation = await ctx.get(AgentConversation, { session: sessionOf(workspace), conversation: ROOT_MAIN })
+          const current = await selection(ctx)
+          if (!conversation.submit || current.proposal !== undefined ||
+              !isDeepStrictEqual({ ...current, review: reviewed.review }, reviewed)) throw denied()
+          await conversation.submit({ parts: [current.message], to: 'agent', whenBusy: 'followUp', requestId: reviewed.review }, ctx)
+          return null
+        },
         sessionInfo: async () => {
           const repo = await access('browse')
           const row = association()
