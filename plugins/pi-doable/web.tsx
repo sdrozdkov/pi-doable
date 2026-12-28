@@ -3,7 +3,7 @@ import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
 import { refreshWebsites, WebsiteRail, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
 import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
-import { PreviewLink, type PreparedPreview } from './preview-link.tsx'
+import { PreviewLink, startPreviewRequest, type PreparedPreview } from './preview-link.tsx'
 import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
 import { Catalog, CatalogView, type SessionInfo, type Card, type Design, type Brief } from './contract.ts'
@@ -71,8 +71,9 @@ function Screen({ held }: ThingViewProps<typeof Preview, []>) {
         type="button"
         disabled={action.pending}
         onClick={async () => {
+          const prepareTicket = startPreviewRequest()
           const result = await action.run((ctx) => permission.launch(ctx))
-          if (result.kind === 'done') setTicket({ ...result.value, expiresAt: performance.now() + 25_000 })
+          if (result.kind === 'done') setTicket(prepareTicket(result.value))
         }}
       >
         {t('prepare')}
@@ -321,13 +322,13 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                     <button
                       disabled={action.pending}
                       onClick={async () => {
+                        const prepareTicket = startPreviewRequest()
                         const result = await action.run((ctx) =>
                           held.can.launchSite!.prepare({ id: website.id }, ctx),
                         )
-                        if (result.kind === 'done') setLaunch({
-                          id: website.id,
-                          ticket: { ...result.value, expiresAt: performance.now() + 25_000 },
-                        })
+                        if (result.kind !== 'done') return
+                        const ticket = prepareTicket(result.value)
+                        if (ticket) setLaunch({ id: website.id, ticket })
                       }}
                     >
                       {action.pending ? 'Preparing…' : 'Prepare preview'}

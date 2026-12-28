@@ -1,4 +1,4 @@
-import { createWebsite, expectForbidden } from './navigation.mjs'
+import { checkPreviewExpiry, createWebsite, expectForbidden } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { mkdirSync } from 'node:fs'
@@ -59,8 +59,11 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
   await checkWidth(search)
   await search.fill(name)
   const prepare = page.getByRole('button', { name: 'Prepare preview' })
-  await prepare.click()
   const open = page.getByRole('link', { name: 'Open preview in new tab' })
+  if (role === 'participant') {
+    for (const scenario of ['suspended', 'sleep', 'transit']) await checkPreviewExpiry(prepare, open, scenario)
+  }
+  await prepare.click()
   await Promise.race([
     open.waitFor({ timeout: 90000 }),
     page
@@ -71,22 +74,6 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
       }),
   ])
   assert(await page.getByText(/^Preview shared revision · [a-f0-9]{8}$/).isVisible(), 'Identify the prepared Shared revision')
-  if (role === 'participant') {
-    // Simulate a suspended tab receiving the click before its cleanup timer.
-    const cancelled = await open.evaluate((link) => {
-      const before = performance.now()
-      performance.now = () => before + 31_000
-      try {
-        return !link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-      } finally {
-        delete performance.now
-      }
-    })
-    assert(cancelled, 'Expired Shared preview must not navigate')
-    await prepare.click()
-    await open.waitFor()
-    console.log('PASS expired Shared link cancelled and prepared again')
-  }
   const parent = new URL(origin).host
   origin = new URL(await open.getAttribute('href')).origin
   assert(origin.endsWith('.' + parent))
