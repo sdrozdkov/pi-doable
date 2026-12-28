@@ -132,7 +132,7 @@ For a deeper upgrade check, repeat with disposable data in both the baseline wor
 
 ## Discovery and optional Shared revision screenshots
 
-Search by name, brand or ID. Grid and List show shared changes and the targets with a live route (not a claim that the latest change is deployed). Open the card, or use its actions menu to reach sessions, feedback/history or Preview and releases. **Switch website** offers recently visited websites first. **All websites** returns to the results without discarding open forms. Selecting a card doesn't create a draft. Refresh to pick up changes made elsewhere.
+Search by name, brand or ID. Grid and List show the last shared change and a separate route status for staging and production. **Routed** means a route was observed, not that it is healthy or serves the latest change. **No route** means confirmed absence. **Route unknown** or **Status unavailable** means observation failed or is unsupported. **Disabled** and **Unconfigured** describe deployment settings, not an unpublish action. See [release history](publishing.md) for revision, health and receipts. Open the card, or use its actions menu to reach sessions, feedback/history or Preview and releases. **Switch website** offers recently visited websites first. **All websites** returns to the results without discarding open forms. Selecting a card doesn't create a draft. Refresh to pick up changes made elsewhere.
 
 For images, the Owner installs `renderer/` alongside `starter/` **outside editable folders**. Run `npm ci --ignore-scripts` in `renderer/`. Provide a maintained, sandbox-capable Chromium installation (tested with Chromium headless shell on macOS). Set these absolute paths on the Pi server and restart:
 

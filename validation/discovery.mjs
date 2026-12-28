@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { writeFile, unlink } from 'node:fs/promises'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
 let phone
@@ -62,6 +63,26 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     await sites.archiveWebsite({ id: 'city', version: '', action: 'confirmArchive' }, c)
   }, ctx, editor)
   await onlyArchived(page, phone)
+  // Block access to both routes in this disposable, never-published project.
+  // Exclusive creation protects any existing deployment directory.
+  const directory = repo + '.staging'
+  await writeFile(directory, '', { flag: 'wx' })
+  try {
+    await phone.reload()
+    const city = button(phone, 'Open Studio · city')
+    for (const view of ['Grid', 'List']) {
+      await button(phone, view).click()
+      await city.getByText(/Shared /).waitFor()
+      const summary = await city.innerText()
+      assert.doesNotMatch(summary, /Not published|no route/i)
+      assert.match(summary, /Staging: route unknown · Production: route unknown \(unconfigured\)/)
+    }
+    console.log('PASS failed route observations in Viewer Grid and List')
+  } finally {
+    await unlink(directory)
+  }
+  await phone.reload()
+  await button(phone, 'Open Studio · city').waitFor()
   const citySession = await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
     await sites.create({ id: 'rural', name: 'Studio', goal: 'Country makers', brand: 'South' }, c)
@@ -82,13 +103,13 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     const city = button('Open Studio · city')
     if (tab === page) assert.equal(await city.evaluate(el => getComputedStyle(el).color), 'rgb(17, 40, 89)')
     const checkSummary = async () => {
-      await city.getByText(/Not published/).waitFor()
+      await city.getByText(/Staging: no route · Production: no route \(unconfigured\)/).waitFor()
       await city.focus()
       const cdp = await tab.context().newCDPSession(tab)
       const { nodes } = await cdp.send('Accessibility.getFullAXTree')
       await cdp.detach()
       const tile = nodes.find(node => node.role.value === 'button' && node.name.value === 'Open Studio · city')
-      assert.match(tile.description?.value ?? '', /North.*Shared \d.*Not published/)
+      assert.match(tile.description?.value ?? '', /North.*Shared \d.*Staging: no route · Production: no route \(unconfigured\)/)
     }
     await checkSummary()
     const bounds = await city.boundingBox()
