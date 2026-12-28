@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
-import type { Static } from '@earendil-works/pi-roam/v1'
+import { useState } from 'react'
+import { PreviewLink, type PreparedPreview } from './preview-link.tsx'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
-import type { Catalog, Ticket } from './contract.ts'
+import type { Catalog } from './contract.ts'
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
 
@@ -13,17 +13,12 @@ export function DraftPreview(props: Props) {
 export function useDraftPreview({ held, id }: Props) {
   const edit = held.can.editDraft
   const action = useAction(held)
-  const [ticket, setTicket] = useState<Static<typeof Ticket> & { expiresAt: number }>()
+  const [ticket, setTicket] = useState<PreparedPreview>()
   const [state, setState] = useState<'initial' | 'resume' | 'expired' | 'failed'>('initial')
   function expire() {
     setTicket(undefined)
     setState('expired')
   }
-  useEffect(() => {
-    if (!ticket) return
-    const timeout = setTimeout(expire, ticket.expiresAt - performance.now())
-    return () => clearTimeout(timeout)
-  }, [ticket])
   async function prepare() {
     if (!edit) return
     setState('resume')
@@ -49,19 +44,11 @@ export function useDraftPreview({ held, id }: Props) {
     expired: 'Resume preview',
   }[state]
   const launch = !edit ? null : ticket ? (
-    <a
-      href={`${ticket.origin}/_preview/launch#${ticket.code}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={(event) => {
-        if (performance.now() >= ticket.expiresAt) {
-          event.preventDefault()
-          expire()
-        } else setTimeout(() => setTicket(undefined), 0)
-      }}
-    >
-      Open draft in new tab
-    </a>
+    <PreviewLink
+      ticket={ticket}
+      label="Open draft in new tab"
+      clear={(expired) => expired ? expire() : setTicket(undefined)}
+    />
   ) : (
     <>
       {state === 'expired' && <span role="status">Preview link expired. Resume to prepare a fresh link.</span>}

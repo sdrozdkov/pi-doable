@@ -81,3 +81,18 @@ it('Preview startup removes interrupted validation extracts but not unrelated di
   assert.equal(existsSync(stale), false)
   assert.equal(existsSync(unrelated), true)
 })
+
+it('cold Preview waits through missing upstream but opens an application 503', async (t) => {
+  const { docker, launch } = await fixture(t)
+  docker(false)
+  let available = false
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (!available) {
+      setTimeout(() => { available = true }, 10)
+      return new Response(null, { status: 502 })
+    }
+    return new Response(null, { status: 503, headers: { 'X-Preview-Source': 'app' } })
+  })
+  assert.ok((await launch()).alive())
+  assert.ok(available)
+})

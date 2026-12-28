@@ -3,6 +3,7 @@ import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
 import { refreshWebsites, WebsiteRail, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
 import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
+import { PreviewLink, type PreparedPreview } from './preview-link.tsx'
 import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
 import { Catalog, CatalogView, type SessionInfo, type Card, type Design, type Brief } from './contract.ts'
@@ -17,7 +18,7 @@ import {
   useAction,
   useMessages,
 } from '@earendil-works/pi-roam/v1/web'
-import { messages, Preview, PreviewView, type Ticket } from './contract.ts'
+import { messages, Preview, PreviewView } from './contract.ts'
 
 export default defineFacet((_, self) => {
   self.contribute(CodingRailSections, [{
@@ -60,26 +61,10 @@ function Screen({ held }: ThingViewProps<typeof Preview, []>) {
   const permission = held.can.preview
   const action = useAction(held)
   const { t } = useMessages(messages)
-  const [ticket, setTicket] = useState<Static<typeof Ticket>>()
-  useEffect(() => {
-    if (!ticket) return
-    const timeout = setTimeout(() => setTicket(undefined), 25_000)
-    return () => clearTimeout(timeout)
-  }, [ticket])
+  const [ticket, setTicket] = useState<PreparedPreview>()
   if (!permission) return null
-  // Pi's form-action 'self' forbids cross-origin POST. The preview origin
-  // exchanges the one-use fragment; keep navigation a direct user gesture.
   if (ticket)
-    return (
-      <a
-        href={`${ticket.origin}/_preview/launch#${ticket.code}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={() => setTimeout(() => setTicket(undefined), 0)}
-      >
-        {t('open')}
-      </a>
-    )
+    return <PreviewLink ticket={ticket} label={t('open')} clear={() => setTicket(undefined)} />
   return (
     <>
       <button
@@ -87,7 +72,7 @@ function Screen({ held }: ThingViewProps<typeof Preview, []>) {
         disabled={action.pending}
         onClick={async () => {
           const result = await action.run((ctx) => permission.launch(ctx))
-          if (result.kind === 'done') setTicket(result.value)
+          if (result.kind === 'done') setTicket({ ...result.value, expiresAt: performance.now() + 25_000 })
         }}
       >
         {t('prepare')}
@@ -106,13 +91,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const navigation = useWebsiteSessions(held, project)
   // Search preserves local draft fields but reopens reviews against a fresh snapshot.
   const [pins, setPins] = useState(new Map<string, string>())
-  const [launch, setLaunch] = useState<{ id: string; ticket: Static<typeof Ticket> }>()
-  useEffect(() => {
-    if (launch) {
-      const t = setTimeout(() => setLaunch(undefined), 25000)
-      return () => clearTimeout(t)
-    }
-  }, [launch])
+  const [launch, setLaunch] = useState<{ id: string; ticket: PreparedPreview }>()
   const [designs, setDesigns] = useState<Static<typeof Design>[]>([])
   const [production, setProduction] = useState(false)
   const [cards, setCards] = useState<Static<typeof Card>[]>([])
@@ -332,14 +311,11 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   {held.can.launchSite && (launch?.id === website.id ? (
                     <>
                       <span role="status">Preview shared revision · {launch.ticket.revision?.slice(0, 8)}</span>
-                      <a
-                        href={`${launch.ticket.origin}/_preview/launch#${launch.ticket.code}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => setTimeout(() => setLaunch(undefined), 0)}
-                      >
-                        Open preview in new tab
-                      </a>
+                      <PreviewLink
+                        ticket={launch.ticket}
+                        label="Open preview in new tab"
+                        clear={() => setLaunch(undefined)}
+                      />
                     </>
                   ) : (
                     <button
@@ -348,7 +324,10 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                         const result = await action.run((ctx) =>
                           held.can.launchSite!.prepare({ id: website.id }, ctx),
                         )
-                        if (result.kind === 'done') setLaunch({ id: website.id, ticket: result.value })
+                        if (result.kind === 'done') setLaunch({
+                          id: website.id,
+                          ticket: { ...result.value, expiresAt: performance.now() + 25_000 },
+                        })
                       }}
                     >
                       {action.pending ? 'Preparing…' : 'Prepare preview'}
