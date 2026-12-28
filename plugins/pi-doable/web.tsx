@@ -1,3 +1,4 @@
+import { useLeaveGuard } from './leave-guard.ts'
 import { matchesWebsite } from './search.ts'
 import { WebsiteSummary } from './discovery.tsx'
 import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
@@ -131,6 +132,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   }, [current])
   const [proposal, propose] = useState<Static<typeof Brief>>()
   const [editing, edit] = useState(false)
+  const [briefDirty, setBriefDirty] = useState(false)
+  useLeaveGuard('brief', editing && !!create && briefDirty)
   async function load() {
     if (!browse) return
     setState('loading')
@@ -182,6 +185,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
             className={styles.primary}
             onClick={() => {
               propose(undefined)
+              setBriefDirty(false)
               edit(!editing)
             }}
           >
@@ -192,6 +196,12 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
       <ErrorLine text={navigation.error} />
       {creating ? (
         <form
+          onChange={e => {
+            const initial = { ...proposal, designSystem: proposal?.designSystem || 'starter@1.0.0' }
+            setBriefDirty(Array.from(new FormData(e.currentTarget)).some(([key, value]) =>
+              value !== (initial[key as keyof typeof initial] ?? '')
+            ))
+          }}
           onSubmit={async (e) => {
             e.preventDefault()
             const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
@@ -203,6 +213,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               // Creation advances the Shared revision. Replace cards as on Refresh
               // so mounted draft editors recheck the head without losing copy.
               setCards((old) => [result.value, ...old.map((card) => ({ ...card }))])
+              setBriefDirty(false)
               edit(false)
               if (session?.creating) {
                 setSession({ project: session.project, creating: false, ...result.value })
