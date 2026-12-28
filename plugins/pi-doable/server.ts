@@ -606,10 +606,13 @@ export default defineFacet((host) => {
         sessionInfo: async () => {
           const repo = await access('browse')
           const row = association()
-          const card = row?.id && (await listWebsites(repo)).find((s) => s.id === row.id)
+          const cards = row?.id ? await listWebsites(repo) : []
+          const card = cards.find((s) => s.id === row?.id)
+          const selected = focus.get(key)
           return {
             project: process.env.PI_DOABLE_PROJECT as WorkspaceId,
             creating: !!row && !row.id,
+            ...(caller.kind === 'person' && selected !== row?.id && cards.some((s) => s.id === selected) && { selected }),
             ...(row?.id && { id: row.id, name: card ? card.name : row.id }),
           }
         },
