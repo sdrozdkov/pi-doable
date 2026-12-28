@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { expectForbidden } from './navigation.mjs'
-import { routeFailures } from './generation-failures.mjs'
+import { interruptRefresh, routeFailures } from './generation-failures.mjs'
 
 async function capture(page, name) {
   if (process.env.REDESIGN_EVIDENCE === '17')
@@ -11,6 +11,19 @@ async function capture(page, name) {
 export async function iterate({
   session, call, current, worker, workerAccess, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
 }) {
+  // Record only categories, never URLs, cookies, console text or application data.
+  const events = { navigations: 0, vite: 0, errors: 0 }
+  tab.on('framenavigated', () => events.navigations++)
+  tab.on('console', message => {
+    if (message.text().includes('[vite]')) events.vite++
+    if (message.type() === 'error') {
+      events.errors++
+      console.warn('Preview console error', /resource/i.test(message.text()) ? 'resource' : /hydration/i.test(message.text()) ? 'hydration' : 'other')
+    }
+  })
+  tab.on('response', res => {
+    if (res.status() >= 400) console.warn('Preview HTTP error', res.status(), res.request().resourceType())
+  })
   const state = await call(session, 'resumeSession', { id: original.id, base: original.checkpoint }, worker(session))
   assert.deepEqual(state.input, river)
   assert.deepEqual(state.history.map(row => row.checkpoint), [original.checkpoint])
@@ -20,7 +33,24 @@ export async function iterate({
   await page.getByText('Travel edit checked.').waitFor({ timeout: 60000 })
   const edited = await current()
   assert.notEqual(edited.checkpoint, original.checkpoint, 'native edit did not autosave')
-  await tab.getByRole('heading', { name: 'River Week' }).waitFor({ timeout: 12000 })
+  async function expectHeading(heading) {
+    try {
+      await tab.getByRole('heading', { name: heading }).waitFor({ timeout: 12000 })
+    } catch (error) {
+      console.error('Open Preview did not update', events, 'overlay', await tab.locator('vite-error-overlay').count(),
+        'saved copy updated', (await call(session, 'draft', { id: info.id })).copy.heading === heading,
+        'fresh SSR updated', await tab.evaluate(async expected => {
+          const reply = await fetch('/', { cache: 'no-store', signal: AbortSignal.timeout(3000) })
+          return reply.ok && (await reply.text()).includes(expected)
+        }, heading).catch(() => 'unavailable'))
+      throw error
+    }
+  }
+  if (process.env.GENERATION === 'reconnect') {
+    await tab.getByText('Reconnecting to Preview…').waitFor({ timeout: 12000 })
+    console.log('PASS observed Session renderer interruption during native route edit')
+  }
+  await expectHeading('River Week')
   await tab.getByText('Compare coastal habitats.').waitFor()
   // Vite sends independent copy, route and stylesheet updates.
   await tab.waitForFunction(() => {
@@ -34,6 +64,10 @@ export async function iterate({
   await tab.getByRole('link', { name: 'Visit', exact: true }).click()
   await tab.getByText('By bus').click()
   await tab.getByText('Take the blue line.').waitFor()
+  // Native details can open before React finishes hydrating the route.
+  // Do not delay the click or hide its warning; verify it stays open.
+  await tab.waitForLoadState('networkidle')
+  assert.ok(await tab.getByText('Take the blue line.').isVisible())
   await capture(tab, 'visit')
   assert.equal((await call(session, 'draft', { id: info.id })).copy.heading, 'River Week')
   console.log('PASS second sender edits in native chat and authenticated Preview refreshes')
@@ -41,6 +75,43 @@ export async function iterate({
   const resume = base => call(session, 'resumeSession', { id, base }, worker(session))
   const revise = change => call(session, 'reviseSession', change, worker(session))
   const saved = await resume(edited.checkpoint)
+  if (process.env.GENERATION === 'reconnect') {
+    const { readdirSync } = await import('node:fs')
+    const { execFileSync } = await import('node:child_process')
+    const projects = readdirSync(process.env.PI_DOABLE_REPO + '.runners')
+    assert.equal(projects.length, 1)
+    assert.match(projects[0], /^draft-[a-f0-9]{20}$/)
+    const containers = () => execFileSync('docker', ['ps', '-aq', '--filter',
+      'label=com.docker.compose.project=' + projects[0]], { encoding: 'utf8', timeout: 5000 }).trim()
+    assert.ok(containers())
+    const prior = tab.url()
+    await delay(43000)
+    await expectForbidden(tab, prior, () => tab.goto(prior))
+    assert.equal((await current()).checkpoint, edited.checkpoint)
+    for (let check = 0; check < 10 && containers(); check++) await delay(500)
+    assert.equal(containers(), '')
+    console.log('PASS recovered Preview expires after idle with checkpoint intact and no remaining containers')
+    return
+  }
+  if (process.env.GENERATION === 'stress') {
+    await tab.getByRole('link', { name: 'Home' }).click()
+    let latest = edited
+    for (let n = 0; n < 6; n++) {
+      const input = n % 2 ? saved.input : river
+      latest = await revise({ id, base: latest.checkpoint, request: 'repeat-' + n, summary: 'Change routes', input })
+      await expectHeading(input.heading)
+      if (n % 2) {
+        await tab.getByRole('link', { name: 'Visit' }).click()
+        await tab.getByText('By bus').click()
+        await tab.getByText('Take the blue line.').waitFor()
+        await tab.waitForLoadState('networkidle')
+        assert.ok(await tab.getByText('Take the blue line.').isVisible())
+        await tab.getByRole('link', { name: 'Home' }).click()
+      }
+      console.log('PASS route change', n + 1, events)
+    }
+    return
+  }
   const next = { id, base: edited.checkpoint, request: 'heading', summary: 'Rename heading',
     input: { ...saved.input, heading: 'Water Week' } }
   const race = await Promise.allSettled([revise(next), revise({ ...next, request: 'rival' })])
@@ -138,7 +209,6 @@ export async function iterate({
   assert.deepEqual(await call(parallel, 'draft', { id: personal.id }), privateDraft)
   assert.deepEqual(await call(workspace, 'find', { query: '' }), [])
   console.log('PASS approved Preview use; binding, Personal draft and catalog unchanged')
-  await preview.close()
   const beforeShare = await resume(integrated.checkpoint)
   assert.equal(beforeShare.history.length, 5)
   await call(session, 'shareFirst', { id, checkpoint: integrated.checkpoint })
@@ -146,6 +216,27 @@ export async function iterate({
   assert.deepEqual((await resume(sharedBase)).history, beforeShare.history)
   assert.deepEqual(await revise(update), integrated)
   console.log('PASS explicit initial share preserves original session history and replay')
+  const advance = () => revise({ ...update, request: 'autumn', base: sharedBase,
+    input: { ...update.input, heading: 'Autumn' } })
+  await interruptRefresh(advance)
+  const savedHead = (await current()).checkpoint
+  const postShare = await advance()
+  assert.equal(postShare.base, sharedBase)
+  assert.equal(postShare.checkpoint, savedHead)
+  assert.equal((await resume(savedHead)).history.length, 6)
+  await preview.getByRole('heading', { name: 'Autumn' }).waitFor({ timeout: 12000 })
+  console.log('PASS same-request replay repairs interrupted refresh in authenticated Preview with one checkpoint')
+  const track = preview.getByRole('button', { name: 'Track visit' })
+  await track.click()
+  await preview.getByText(/^Visits tracked: [12]$/).waitFor()
+  const mineBound = await call(session, 'bindPreview', binding)
+  assert.deepEqual(await call(session, 'connections', { id, sessionDraft: true }), bound)
+  await call(session, 'bindPreview', { ...binding, sessionDraft: true, enabled: false })
+  await track.click()
+  await preview.getByText(/Test failed. Check bindings/).waitFor()
+  assert.deepEqual(await call(session, 'connections', { id }), mineBound)
+  console.log('PASS Session revocation after sharing blocks already-open Preview without changing Personal binding')
+  await preview.close()
   const shared = await call(workspace, 'review', { id })
   const releases = await call(workspace, 'releases', { id, target: 'staging' })
   const sibling = await call(workspace, 'startSession', { id }, maker)

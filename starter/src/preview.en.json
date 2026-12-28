@@ -1,0 +1,5 @@
+{
+  "reconnecting": "Reconnecting to Preview…",
+  "reload": "Preview is available again. Preserve your input, then reload this tab for updates.",
+  "disconnected": "Preview disconnected. Reopen it from Pi Roam to continue."
+}

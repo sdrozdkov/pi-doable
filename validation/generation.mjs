@@ -5,6 +5,7 @@ import { routeFailures, interruptCheckpoint } from './generation-failures.mjs'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
 export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFor, script, relocate, workerAccess, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
+  const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
   const call = (where, method, input, principal = { kind: 'person', ...member }) =>
     server().host.root(async c => {
       const ref = await c.get(Catalog.contract, { workspace: where, thing })
@@ -92,7 +93,7 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   const original = await current()
   assert(original.checkpoint)
   await checkRevoked(original)
-  if (process.env.GENERATION === 'iterate') {
+  if (iteration) {
     await page.goto('about:blank')
     await relocate(session, async () => {
       const scope = { id: original.id, base: original.checkpoint }
@@ -140,7 +141,7 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   const preview = async (button, label) => {
     const prepare = page.getByRole('button', { name: label, exact: true })
     const link = page.getByRole('link', { name: 'Open draft in new tab' })
-    if (process.env.GENERATION === 'iterate') {
+    if (iteration) {
       await prepare.click()
       await link.waitFor({ timeout: 90000 })
       const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()])
@@ -172,7 +173,7 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   const cta = tab.getByRole('link', { name: 'Explore the agenda' })
   assert.equal(await cta.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(39, 62, 127)')
   await capture(tab, 'conference')
-  if (process.env.GENERATION === 'iterate') return (await import('./iteration.mjs')).iterate({
+  if (iteration) return (await import('./iteration.mjs')).iterate({
     session, call, current, worker, workerAccess, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
   })
   await cta.click()

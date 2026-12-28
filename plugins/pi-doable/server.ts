@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import { matchesWebsite } from './search.ts'
 import { git, commitTree } from './git.ts'
-import { recompose, generate, shareFirst } from './generation.ts'
+import { CompositionFailure } from './compose.ts'
+import { restoreSite, recompose, generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
 import { current, stagingHost, healthy } from './staging.ts'
 import { ReleaseLog, history } from './releases.ts'
@@ -68,7 +69,7 @@ const Sessions = websites.thingValue(Catalog, 'sessions', {
     session: WorkspaceId, project: opt(WorkspaceId), id: opt(str()), creating: opt(bool()),
     // A checkpoint belongs to the session OR a person, never both.
     sharedModel: opt(obj({ tree: str(), input: Generation })), sharedBase: opt(str()),
-    failed: opt(FailedEdit),
+    failed: opt(FailedEdit), failedBase: opt(str()),
     budgets: opt(arr(obj({ request: str(), attempts: num(), remaining: num() }))),
     revisions: opt(arr(obj({ record: Checkpoint, input: Generation, restore: opt(str()) }))),
     owner: opt(PersonId), sessionDraft: opt(bool()),
@@ -76,6 +77,11 @@ const Sessions = websites.thingValue(Catalog, 'sessions', {
   })),
   empty: [],
 })
+
+// After initial sharing, a chat checkpoint still belongs to a shared Website.
+function hasSharedWebsite(row?: { id?: string; checkpoint?: string; sharedBase?: string }) {
+  return !!row?.id && (!row.checkpoint || !!row.sharedBase)
+}
 
 // Older creation rows used an owner marker instead of `creating`.
 function eligibleForGeneration(row: { id?: string; creating?: boolean; owner?: PersonId } | undefined) {
@@ -250,7 +256,7 @@ export default defineFacet((host) => {
             host.hostname = 'd-' + key.slice(0, 40) + '.' + host.hostname
             if (host.hostname === new URL(origin).hostname) throw denied()
             await editDraft(repo, workspace, owner, site, undefined, checkpoint)
-            const { route, touch, alive, linkWindowMs } = await runtime.drafts.resolve(key, src)
+            const { route, touch, alive, linkWindowMs } = await runtime.drafts.resolve(key, src, sessionDraft)
             const integration = previewIntegrations(scope)
             return {
               origin: host.origin,
@@ -414,7 +420,7 @@ export default defineFacet((host) => {
         if (!id) return ''
         // Archive hides temporary selections, not the shared website this session belongs to.
         const row = association()
-        if (row?.id === id && (!row.checkpoint || row.sharedBase)) return id
+        if (row?.id === id && hasSharedWebsite(row)) return id
         return identities.value.value.some(site => site.id === id && site.archived) ? '' : id
       }
       function choose(id: string) {
@@ -446,7 +452,7 @@ export default defineFacet((host) => {
       function draftTarget(sessionDraft?: boolean) {
         const row = association()
         if (sessionDraft && !row?.sessionDraft) throw denied()
-        return row?.sharedBase && !sessionDraft ? undefined : row
+        return hasSharedWebsite(row) && !sessionDraft ? undefined : row
       }
       async function sharedComposition(repo: string, id: string) {
         const model = sessions.value.value.find(r => r.id === id && r.sharedModel)?.sharedModel
@@ -471,15 +477,36 @@ export default defineFacet((host) => {
           const input = 'input' in change ? change.input : target?.input
           if (!input) throw invalid('args', 'Select a checkpoint from this draft history.')
           const summary = 'summary' in change ? change.summary : `Restored checkpoint ${restore!.slice(0, 10)}`
+          const refresh = async (checkpoint?: string) => {
+            if (!checkpoint) return // No active Session draft after initial sharing.
+            try {
+              await editDraft(repo, workspace, null, id, undefined, checkpoint)
+            } catch {
+              throw invalid('args', 'Checkpoint saved, but Preview refresh failed. Retry the same request to refresh without another edit.')
+            }
+          }
           const prior = revisions.find(r => r.record.request === request)
-          if (prior && prior.restore === restore && prior.record.base === base && prior.record.summary === summary && isDeepStrictEqual(input, prior.input))
+          if (prior && prior.restore === restore && prior.record.base === base && prior.record.summary === summary && isDeepStrictEqual(input, prior.input)) {
+            await refresh(row.checkpoint)
             return prior.record
+          }
           if (prior || (row.checkpoint ?? shared?.base) !== base) throw forbidden('Draft changed. Check current and resume before editing.')
           if (input.name !== previous.name || input.brand !== previous.brand || input.designSystem !== previous.designSystem)
             throw invalid('args', 'Keep the original name, brand and design pin.')
-          // Failed requests can interleave on the same saved base. Retain the
-          // latest failed input, but do not reset earlier requests' limits.
-          const failed = row.budgets?.find(b => b.request === request)
+          // Carry unresolved request limits through edits in this Session draft.
+          // Before its first checkpoint, a moving Shared revision starts afresh.
+          const budgets = (row.failedBase ?? row.checkpoint) === base ? row.budgets ?? [] : []
+          const failed = budgets.find(b => b.request === request)
+          const persist = async (apply: (current: NonNullable<typeof row>) => void) => {
+            if (await access('propose') !== repo || (shared && (await sharedComposition(repo, id))?.base !== base)) throw denied()
+            ctx.abortSignal?.throwIfAborted()
+            await sessions.update(rows => {
+              const current = rows.find(r => r.session === workspace)
+              if (!current || current.id !== id || current.checkpoint !== row.checkpoint) throw denied()
+              apply(current)
+              return rows
+            }, ctx)
+          }
           const exhausted = 'Repair limit reached. Last working version retained. Ask for a new request.'
           if (failed?.remaining === 0) throw invalid('args', exhausted)
           const sourceFailure = async (message: string): Promise<never> => {
@@ -487,24 +514,23 @@ export default defineFacet((host) => {
             const limit = Number(process.env.PI_DOABLE_REPAIRS ?? 1)
             const repairs = Number.isInteger(limit) && limit >= 0 && limit <= 3 ? limit : 1
             const remaining = Math.max(0, repairs + 1 - attempts)
-            if (await access('propose') !== repo) throw denied()
-            await sessions.update(rows => {
-              const current = rows.find(r => r.session === workspace)
-              if (!current || current.checkpoint !== row.checkpoint) throw denied()
-              current.budgets ??= []
-              if (!failed && current.budgets.length >= 128)
-                throw invalid('args', 'Too many failed requests at this checkpoint. Submit a corrected edit.')
-              current.budgets = current.budgets.filter(b => b.request !== request)
+            await persist(current => {
+              current.failedBase = base
+              if (!failed && budgets.length >= 128)
+                throw invalid('args', 'Too many unresolved requests. Submit a corrected edit.')
+              current.budgets = budgets.filter(b => b.request !== request)
               current.budgets.push({ request, attempts, remaining })
               current.failed = { input, request, attempts, remaining }
-              return rows
-            }, ctx)
+            })
             throw invalid('args', remaining ? `${message} Repairs remaining: ${remaining}.` : `${message} ${exhausted}`)
           }
-          const tree = target
-            ? await git(repo, ['rev-parse', `${target.record.checkpoint}^{tree}`])
-            : await recompose(repo, id, base, input).catch(() =>
-              sourceFailure('Review pages and section identifiers before retrying.'))
+          const staging = target
+            ? restoreSite(repo, id, base, target.record.checkpoint)
+            : recompose(repo, id, base, input)
+          const tree = await staging.catch(error => {
+            if (error instanceof CompositionFailure) return sourceFailure('Review pages and section identifiers before retrying.')
+            throw invalid('args', 'Draft staging unavailable. Check host storage and starter, then retry.')
+          })
           const site = await git(repo, ['rev-parse', `${tree}:sites/${id}`])
           const { failure, pageFailed } = await gateway.validate({ tree: site, paths: ['/', ...input.pages.map(p => '/' + p.slug)] }, ctx)
           if (failure && pageFailed) return sourceFailure(failure)
@@ -515,21 +541,18 @@ export default defineFacet((host) => {
           const ref = `refs/doable/first/${firstRequest(repo, workspace, null)}-edit/${checkpoint}`
           await git(repo, ['update-ref', ref, checkpoint])
           const record = { base, request, checkpoint, actor: workspace, summary, time: new Date().toISOString() }
-          if (await access('propose') !== repo || (shared && (await sharedComposition(repo, id))?.base !== base)) throw denied()
-          await sessions.update(rows => {
-            const current = rows.find(r => r.session === workspace)
-            if (!current || current.checkpoint !== row.checkpoint) throw denied()
+          await persist(current => {
             if (shared) current.sharedBase = base
             current.sessionDraft = true
             current.revisions ??= []
+            delete current.failedBase
             delete current.failed
-            delete current.budgets
+            current.budgets = budgets.filter(b => b.request !== request)
             current.checkpoint = checkpoint
             current.assumptions = input.assumptions
             current.revisions.push({ record, input, ...(restore ? { restore } : {}) })
-            return rows
-          }, ctx)
-          await editDraft(repo, workspace, null, id, undefined, checkpoint)
+          })
+          await refresh(checkpoint)
           return record
         })
       }
@@ -590,8 +613,9 @@ export default defineFacet((host) => {
         target: string,
         ctx: Parameters<typeof receipts.update>[1],
       ) {
+        const row = association()
         if (
-          (association()?.checkpoint && !association()?.sharedBase) ||
+          (row?.checkpoint && !hasSharedWebsite(row)) ||
           caller.kind !== 'person' ||
           workspace === process.env.PI_DOABLE_PROJECT ||
           (target !== 'staging' && target !== 'production')
@@ -632,7 +656,7 @@ export default defineFacet((host) => {
         return release(await publisher(id, target, ctx), candidate, request)
       }
       async function bindings(
-        id: string,
+        { id, sessionDraft }: { id: string; sessionDraft?: boolean },
         ctx: Context,
         change?: { connection: string; enabled: boolean },
       ) {
@@ -640,9 +664,13 @@ export default defineFacet((host) => {
         const repo = await access('editDraft')
         if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
         try {
-          const row = draftTarget()
-          const owner = row?.sessionDraft ? null : caller.person
-          await editDraft(repo, workspace, owner, id, undefined, row?.sessionDraft ? row.checkpoint : undefined)
+          // The original Session grant outlives initial sharing, including
+          // the interval before another checkpoint exists.
+          const row = association()
+          if (sessionDraft && !row?.sessionDraft && !row?.sharedModel &&
+            (!row?.project || row.checkpoint || !(await sharedComposition(repo, id)))) throw denied()
+          const owner = sessionDraft || draftTarget()?.sessionDraft ? null : caller.person
+          await editDraft(repo, workspace, owner, id, undefined, owner === null ? row?.checkpoint : undefined)
           const scope = draftLocation(repo, workspace, owner, id)
           return await withDraftLock(scope.dir, async () => {
             if (change) {
@@ -770,8 +798,8 @@ export default defineFacet((host) => {
             })
           }
         },
-        connections: ({ id }, ctx) => bindings(id, ctx),
-        bindPreview: (change, ctx) => bindings(change.id, ctx, change),
+        connections: (scope, ctx) => bindings(scope, ctx),
+        bindPreview: (change, ctx) => bindings(change, ctx, change),
         suggestEdit: async ({ id, copy }) => {
           requireDraftSite(id)
           if (
@@ -826,6 +854,7 @@ export default defineFacet((host) => {
                 if (input && current.sessionDraft) current.sharedModel = {
                   tree, input: { ...input, assumptions: 'Started from the Shared revision.' },
                 }
+                delete current.failedBase
                 delete current.failed
                 delete current.budgets
                 delete current.sessionDraft
@@ -853,7 +882,7 @@ export default defineFacet((host) => {
           if (!row.checkpoint) {
             const shared = await sharedComposition(repo, id)
             if (shared?.base !== base || await access('propose') !== repo) throw denied()
-            return { input: shared.input, history: row.revisions?.map(r => r.record) ?? [], failed: row.failed }
+            return { input: shared.input, history: row.revisions?.map(r => r.record) ?? [], failed: row.failedBase === base ? row.failed : undefined }
           }
           const latest = row?.revisions?.at(-1)
           if (!row?.sessionDraft || row.id !== id || !latest || row.checkpoint !== base) throw denied()
@@ -899,8 +928,9 @@ export default defineFacet((host) => {
           await access('browse')
           const callerKey = callerKeyOf(caller)
           const visible = []
-          for (const { session, id, checkpoint, sharedBase } of sessions.value.value) {
-            if ((checkpoint && !sharedBase) || !id) continue
+          for (const row of sessions.value.value) {
+            const { session, id } = row
+            if (!id || !hasSharedWebsite(row)) continue
             const child = await things.answerOf({ workspace: session, thing: session, callerKey }, ctx)
             if (!child?.ticks.includes('present') ||
               !child.above?.some((id) => id === process.env.PI_DOABLE_PROJECT)) continue
@@ -916,7 +946,7 @@ export default defineFacet((host) => {
         privateReady: () => self.derive([sessions.value], ([rows]) =>
           rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && draftBelongsToSessionOrPerson(row, caller.person))),
         bound: () => self.derive([sessions.value], ([rows]) =>
-          rows.some((row) => row.session === workspace && !!row.id && (!row.checkpoint || !!row.sharedBase))),
+          rows.some((row) => row.session === workspace && hasSharedWebsite(row))),
         sessionInfo: async () => {
           const repo = await access('browse')
           const row = association()
@@ -973,7 +1003,7 @@ export default defineFacet((host) => {
           // A bound conversation always resumes its website. Temporary selection
           // still drives agent guidance and unbound catalog navigation.
           const row = association()
-          if (row?.id) return row.checkpoint && !row.sharedBase ? '' : row.id
+          if (row?.id) return hasSharedWebsite(row) ? row.id : ''
           return selectedWebsiteId()
         },
         prepare: async ({ id }, ctx) => {

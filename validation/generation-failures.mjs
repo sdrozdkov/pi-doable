@@ -86,3 +86,21 @@ done
     rmSync(bin, { recursive: true, force: true })
   }
 }
+
+// Fail only the external Git worktree refresh, after staging and validation.
+export async function interruptRefresh(revise) {
+  const bin = mkdtempSync(join(tmpdir(), 'refresh-'))
+  const path = process.env.PATH
+  try {
+    writeFileSync(join(bin, 'git'), `#!/bin/sh
+PATH=\${PATH#*:}
+for arg do [ "$arg" = --worktree ] && exit 1; done
+exec git "$@"
+`, { mode: 0o700 })
+    process.env.PATH = bin + ':' + path
+    await assert.rejects(revise(), /saved.*preview.*retry/i)
+  } finally {
+    process.env.PATH = path
+    rmSync(bin, { recursive: true, force: true })
+  }
+}

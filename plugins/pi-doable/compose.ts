@@ -4,6 +4,8 @@ import type { Static } from '@earendil-works/pi-roam/v1'
 import { checkValue } from '@earendil-works/pi-roam/v1'
 import { DraftCopy, type Generation } from './contract.ts'
 
+export class CompositionFailure extends Error {}
+
 // Only validated route identifiers and numeric indices enter code. All prose
 // goes through JSON imports and React text nodes, never HTML or templates.
 const layout = `@import './design.css';
@@ -33,7 +35,7 @@ li { display:grid; grid-template-columns:minmax(6rem,1fr) 3fr; gap:1rem; padding
 `
 
 function luminance(color: string) {
-  if (!/^#[0-9a-fA-F]{6}$/.test(color)) throw Error('Invalid accent')
+  if (!/^#[0-9a-fA-F]{6}$/.test(color)) throw new CompositionFailure('Invalid accent')
   const [r, g, b] = [1, 3, 5].map(i => {
     const c = parseInt(color.slice(i, i + 2), 16) / 255
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
@@ -59,18 +61,18 @@ export async function compose(src: string, input: Static<typeof Generation>) {
   const paths = new Set(['index', 'route'])
   const check = (values: string[]) => {
     if (!values.length || values.length > 20 || new Set(values).size !== values.length ||
-      values.some(value => !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value))) throw Error('Invalid identifiers')
+      values.some(value => !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value))) throw new CompositionFailure('Invalid identifiers')
   }
   check(pages.map(p => p.slug))
-  if (pages.length > 6) throw Error('Too many routes')
+  if (pages.length > 6) throw new CompositionFailure('Too many routes')
   for (const { sections } of [...pages, ...(input.home ? [{ sections: input.home }] : [])]) {
     check(sections.map(s => s.id))
     for (const section of sections) {
-      if (!['schedule', 'faq', 'cards'].includes(section.kind)) throw Error('Unknown section')
+      if (!['schedule', 'faq', 'cards'].includes(section.kind)) throw new CompositionFailure('Unknown section')
       check(section.items.map(i => i.id))
     }
   }
-  if (pages.some(page => paths.has(page.slug))) throw Error('Reserved route')
+  if (pages.some(page => paths.has(page.slug))) throw new CompositionFailure('Reserved route')
   const route = (file: string) => join(src, 'routes', file)
   await rm(route('details.tsx'))
   const sitemap = route('sitemap[.]xml.ts')
@@ -86,7 +88,7 @@ export async function compose(src: string, input: Static<typeof Generation>) {
   const put = (name: string, data: unknown) => writeFile(join(src, name + '.en.json'), JSON.stringify(data, null, 2) + '\n')
   const hero = { heading: input.heading, description: input.description, cta: input.cta,
     audience: 'Everyone is welcome.', brand: input.brand }
-  if (checkValue(DraftCopy, hero)) throw Error('Invalid draft copy')
+  if (checkValue(DraftCopy, hero)) throw new CompositionFailure('Invalid draft copy')
   await put('hero', hero)
   await put('navigation', { home: 'Home', pages: Object.fromEntries(pages.map(p => [p.slug, p.title])) })
   const imports = `import { createFileRoute, Link } from '@tanstack/react-router'
