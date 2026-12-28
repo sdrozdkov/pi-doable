@@ -233,6 +233,13 @@ async function archivedMenu(tab, actions, role) {
   return restore
 }
 
+async function lifecycleShot(tab, state) {
+  if (process.env.REDESIGN_EVIDENCE === '22') {
+    if (state === 'archived') await tab.waitForTimeout(400) // Allow the native menu to fade in before capture.
+    await tab.screenshot({ path: `../evidence/22/${state}-${tab.viewportSize().width}.png` })
+  }
+}
+
 async function rename(page, phone, url, split) {
   for (const tab of [phone, page]) {
     if (tab === page) {
@@ -255,17 +262,20 @@ async function rename(page, phone, url, split) {
     await tab.getByRole('button', { name: 'Open Downtown · city' }).waitFor()
     await button(tab, 'Website: Studio · city').waitFor({ state: 'hidden', timeout: 3000 })
     await button(tab, 'Website: Downtown · city').waitFor()
+    await lifecycleShot(tab, 'renamed')
     console.log('PASS rename updates mounted composer beside Catalog')
     await stale.getByRole('button', { name: 'Actions for Studio · city' }).click()
     stale.once('dialog', dialog => dialog.accept())
     await stale.getByRole('menuitem', { name: 'Archive website' }).click()
     await stale.getByText(/Website changed.*Refresh/).waitFor()
+    await lifecycleShot(stale, 'stale')
     await stale.close()
     await tab.goto(url)
     await tab.reload()
     await tab.getByRole('button', { name: 'Open Downtown · city' }).click()
     await tab.getByText('Website sessions', { exact: true }).click()
     await tab.getByRole('button', { name: 'Studio', exact: true }).waitFor()
+    await lifecycleShot(tab, 'session')
     console.log('PASS renamed website retains session title after reload')
   }
 }
@@ -315,10 +325,12 @@ async function archive(page, phone, url, server, ctx, workspace, thing, editor, 
     await tab.getByText('No matching websites.').waitFor()
   }
   await archivedMenu(phone, actions, 'viewer')
+  await lifecycleShot(phone, 'archived')
   await menu(phone, 'Preview and releases').click()
   await button(phone, 'Staging releases').click()
   await phone.getByText('No releases recorded.').waitFor()
   const restore = await archivedMenu(page, actions, 'editor')
+  await lifecycleShot(page, 'archived')
   await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
     const { session } = (await sites.websiteSessions(c)).find(row => row.id === 'city')
@@ -335,6 +347,7 @@ async function archive(page, phone, url, server, ctx, workspace, thing, editor, 
   await page.goto(url)
   await page.reload()
   await button(page, 'Open Downtown · city').waitFor()
+  await lifecycleShot(page, 'restored')
   console.log('PASS cancel, archive, reload, archived Viewer history, saved session draft and restore')
 }
 
