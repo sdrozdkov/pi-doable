@@ -89,6 +89,15 @@ done
 
 // Fail only the external Git worktree refresh, after staging and validation.
 export async function interruptRefresh(revise) {
+  return withBrokenRefresh(async () => {
+    const saved = await revise()
+    assert.ok(saved.checkpoint)
+    assert.match(saved.previewProblem, /saved.*preview.*retry/i)
+    return saved
+  })
+}
+
+export async function withBrokenRefresh(run) {
   const bin = mkdtempSync(join(tmpdir(), 'refresh-'))
   const path = process.env.PATH
   try {
@@ -98,7 +107,7 @@ for arg do [ "$arg" = --worktree ] && exit 1; done
 exec git "$@"
 `, { mode: 0o700 })
     process.env.PATH = bin + ':' + path
-    await assert.rejects(revise(), /saved.*preview.*retry/i)
+    return await run()
   } finally {
     process.env.PATH = path
     rmSync(bin, { recursive: true, force: true })

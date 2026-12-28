@@ -56,6 +56,11 @@ function independentAccent(color: string) {
   return `.brand-action { background:${color}; color:${luminance(color) > 0.179 ? 'black' : 'white'} }\n`
 }
 
+// SSR, sitemap and Edit all use Home followed by navigation order.
+export function routePaths({ pages }: Pick<Static<typeof Generation>, 'pages'>) {
+  return ['/', ...pages.map(page => '/' + page.slug)]
+}
+
 export async function compose(src: string, input: Static<typeof Generation>) {
   const { pages } = input
   const paths = new Set(['index', 'route'])
@@ -77,7 +82,7 @@ export async function compose(src: string, input: Static<typeof Generation>) {
   await rm(route('details.tsx'))
   const sitemap = route('sitemap[.]xml.ts')
   await writeFile(sitemap, (await readFile(sitemap, 'utf8')).replace("['/', '/details']",
-    JSON.stringify(['/', ...pages.map(p => '/' + p.slug)])))
+    JSON.stringify(routePaths(input))))
   await writeFile(join(src, 'styles.css'), generatedStyles(input))
   const put = (name: string, data: unknown) => writeFile(join(src, name + '.en.json'), JSON.stringify(data, null, 2) + '\n')
   const hero = { heading: input.heading, description: input.description, cta: input.cta,

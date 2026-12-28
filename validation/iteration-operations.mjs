@@ -49,7 +49,8 @@ case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
     const binding = { connection: 'mock-analytics', enabled: true }
     const selected = { sessionDraft: true }
     const bound = await person('bindPreview', binding)
-    await interruptRefresh(revise)
+    const failed = await interruptRefresh(revise)
+    assert.deepEqual(await interruptRefresh(revise), failed)
     const renamed = await chat('sessionInfo')
     assert.notEqual(renamed.checkpoint, checkpoint)
     console.log('PASS host staging failure retries without a source failure')

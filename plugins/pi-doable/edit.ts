@@ -2,7 +2,7 @@ import { DomUtils, parseDocument } from 'htmlparser2'
 import { WIDGET_BYTES_MAX } from '@earendil-works/pi-roam/v1/html-widgets'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import type { Generation } from './contract.ts'
-import { generatedStyles } from './compose.ts'
+import { generatedStyles, routePaths } from './compose.ts'
 
 type Element = ReturnType<typeof DomUtils.getElementsByTagName>[number]
 type Input = Static<typeof Generation>
@@ -108,7 +108,7 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
     if (mains.length !== 1 || DomUtils.textContent(mains[0]) !== routeText(input, index)) unsupported()
     return inert(mains[0])
   })
-  const paths = ['/', ...input.pages.map((page) => '/' + page.slug)]
+  const paths = routePaths(input)
   if (paths.some((path) => !/^\/[a-z0-9-]*$/.test(path))) unsupported()
   // The site has its own layout viewport inside a clipped shadow tree. Only
   // the two generator breakpoints and lengths in this grammar are supported.

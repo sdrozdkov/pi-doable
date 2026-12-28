@@ -27,7 +27,7 @@ const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
-const generation = attachments || ((iteration || ['1', 'edit', 'edit-limits', 'edit-content', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || ((iteration || ['1', 'edit', 'edit-limits', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -341,10 +341,21 @@ scenario: try {
               const catalog = ${JSON.stringify(thing)}
               const {id, checkpoint: base} = await tools.doable__sites__catalog__current({catalog})
               const {history} = await tools.doable__sites__catalog__resume({catalog,id,base})
-              return tools.doable__sites__catalog__restore({catalog,id,base,request:'bring-back',restore:history[0].checkpoint})
+              const restore = () => tools.doable__sites__catalog__restore({catalog,id,base,request:'bring-back',restore:history[0].checkpoint})
+              const saved = await restore()
+              ${process.env.GENERATION === 'edit' ? `
+                if (saved.previewProblem && saved.edit?.widget) {
+                  const replay = await restore()
+                  if (replay.previewProblem === saved.previewProblem && replay.edit?.widget === saved.edit.widget && replay.checkpoint === saved.checkpoint)
+                    return 'Independent Edit on both attempts: ' + saved.previewProblem
+                }` : ''}
+              return saved
             ` }),
             'Restore checked.',
-            ...(process.env.GENERATION === 'edit' ? [callAnswer('codemode', {code:`
+            ...(process.env.GENERATION === 'edit' ? [
+              callAnswer('codemode', { code: `return tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})` }),
+              'Snapshot retried.',
+              callAnswer('codemode', {code:`
               const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
               return tools.pi__things__workspace__open({thing:result.widget})
             `}), 'Open checked.'] : []),

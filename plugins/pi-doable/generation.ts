@@ -7,7 +7,7 @@ import type { Generation } from './contract.ts'
 import { identifier, scaffold, git, listWebsites } from './catalog.ts'
 import { draftLocation, firstRequest } from './drafts.ts'
 import { commitTree } from './git.ts'
-import { compose } from './compose.ts'
+import { compose, routePaths } from './compose.ts'
 
 export async function generate(repo: string, session: WorkspaceId, person: PersonId | null, input: Static<typeof Generation>, reserved: Set<string>, check: (tree: string, paths: string[]) => Promise<void>) {
   const name = input.name ?? input.heading
@@ -25,7 +25,7 @@ export async function generate(repo: string, session: WorkspaceId, person: Perso
     // this draft's pending ref also reconciles a retry with a different ID.
     const request = firstRequest(repo, session, person)
     const site = await run('rev-parse', `${tree}:sites/${id}`)
-    await check(site, ['/', ...input.pages.map(page => '/' + page.slug)])
+    await check(site, routePaths(input))
     const checkpoint = await run(...commitTree(person ?? { session }), tree, '-p', base, '-m', `First draft of ${id} (${request})`)
     await run('update-ref', `refs/doable/first/${request}`, checkpoint)
     return { id, checkpoint, base, request, assumptions: input.assumptions }
