@@ -12,6 +12,32 @@ export async function expectForbidden(page, url, navigate) {
   assert.equal(response.status(), 403)
 }
 
+// A fast load can finish before click/press returns. Observe the status
+// before activation so the previous ready state cannot satisfy this check.
+export async function refreshCatalog(page, activate) {
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true, disabled: false })
+  await refresh.waitFor()
+  const load = await page.evaluateHandle(() => {
+    let started = false
+    const observer = new MutationObserver(() => {
+      started = [...document.querySelectorAll('[role="status"]')]
+        .some(status => status.textContent === 'Loading websites…')
+      if (started) observer.disconnect()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return { started: () => started, stop: () => observer.disconnect() }
+  })
+  try {
+    await activate(refresh)
+    await page.waitForFunction(load => load.started(), load, { timeout: 5000 })
+    await page.getByText('Loading websites…', { exact: true }).waitFor({ state: 'hidden' })
+    assert(await refresh.isVisible(), 'Catalog refresh failed: expected enabled Refresh, not Retry')
+  } finally {
+    await load.evaluate(load => load.stop())
+    await load.dispose()
+  }
+}
+
 // Existing-project fixtures only. Production creation is exercised by the native
 // chat, generation and Share first draft replays, not by these seed commits.
 const people = new WeakMap()

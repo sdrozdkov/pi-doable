@@ -1,15 +1,10 @@
-import { existingWebsite, openWebsite } from './navigation.mjs'
+import { existingWebsite, openWebsite, refreshCatalog } from './navigation.mjs'
 import assert from 'node:assert/strict'
 
 async function capture(target, name) {
   if (process.env.REDESIGN_EVIDENCE === '15') {
     await target.screenshot({ path: `../evidence/15/${name}.png`, animations: 'disabled' })
   }
-}
-
-async function refreshCatalog(page) {
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await page.getByText('Loading websites…').waitFor({ state: 'hidden' })
 }
 
 async function dismissUnsavedWarning(trigger) {
@@ -160,7 +155,7 @@ export async function websiteSessions({ page, url, restart, renameFirst }) {
   await page.getByRole('button', { name: 'All websites', exact: true }).click()
   const tile = page.getByRole('button', { name: 'Open Studio · studio', exact: true })
   await tile.waitFor()
-  await refreshCatalog(page)
+  await refreshCatalog(page, button => button.click())
   assert(await tile.isVisible(), 'Refresh after All websites must keep the grid from a bound session')
   console.log('PASS Refresh preserves grid after bound session entry')
   await page.setViewportSize({ width: 800, height: 812 })
@@ -298,7 +293,7 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   await page.getByRole('menuitem', { name: 'Gallery · studio-two', exact: true }).click()
   const galleryHeading = page.getByRole('heading', { name: 'Gallery', exact: true })
   await galleryHeading.waitFor()
-  await refreshCatalog(page)
+  await refreshCatalog(page, button => button.click())
   assert(await galleryHeading.isVisible(), 'Refresh must keep Gallery after switching from bound Studio')
   await page.goto(original)
   await bound.click()

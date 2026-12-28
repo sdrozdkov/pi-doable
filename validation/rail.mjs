@@ -1,3 +1,4 @@
+import { refreshCatalog } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { errors } from 'playwright'
 import { seedWebsite } from '../plugins/pi-doable/test/seed.ts'
@@ -109,10 +110,7 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
   await button(page,'All websites').press('Enter')
   const studio = button(page,'Open Studio · studio')
   await studio.waitFor()
-  const refresh = async () => {
-    await button(page,'Refresh').press('Enter')
-    await page.getByText('Loading websites…').waitFor({state:'hidden'})
-  }
+  const refresh = () => refreshCatalog(page, button => button.press('Enter'))
   await refresh()
   assert(await studio.isVisible(), 'Refresh should keep the grid after All websites')
   await seed('atlas','Field guide')
