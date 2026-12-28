@@ -1176,7 +1176,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           const visible = []
           for (const row of sessions.value.value) {
             const { session, id } = row
-            if (!id || !hasSharedWebsite(row)) continue
+            if (!id || !hasSharedWebsite(row) || (row.project && row.project !== process.env.PI_DOABLE_PROJECT)) continue
             const child = await things.answerOf({ workspace: session, thing: session, callerKey }, ctx)
             if (!child?.ticks.includes('present') ||
               !child.above?.some((id) => id === process.env.PI_DOABLE_PROJECT)) continue

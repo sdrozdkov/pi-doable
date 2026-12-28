@@ -242,7 +242,7 @@ function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, read
               ref={searchBox}
               type="search"
               aria-label="Search websites"
-              placeholder="Search by name, brand or ID"
+              placeholder="Name, brand or ID"
               onFocus={e => { if (current) e.target.select() }}
               value={current || query}
               onChange={(e) => {

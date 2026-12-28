@@ -7,7 +7,7 @@ async function shot(page, name) {
     await page.screenshot({ path: `../evidence/26/${name}.png`, animations: 'disabled' })
 }
 const button = (scope, name) => scope.getByRole('button', { name, exact:true })
-export async function railFlow({ page, url, role, member, server, ctx, workspace, thing, store, by }) {
+export async function railFlow({ page, url, role, member, server, ctx, workspace, thing, store, by, visibility }) {
   await page.goto(url)
   const rail = page.getByRole('navigation', { name:'Websites in Team' })
   const expand = rail.getByText('Websites', { exact:true })
@@ -110,5 +110,16 @@ export async function railFlow({ page, url, role, member, server, ctx, workspace
   if (!await button(rail,'Website').isVisible()) await west.click()
   await rail.getByRole('link',{name:'Workshop',exact:true}).waitFor()
   await shot(page,'grid')
+  const [{ session }] = await call((ref,c) => ref.websiteSessions(c))
+  const grouped = rail.getByRole('link',{name:'Workshop',exact:true})
+  const grid = page.url()
+  await visibility(session,false)
+  assert.deepEqual(await call((ref,c) => ref.websiteSessions(c)), [])
+  if (await grouped.isVisible()) await grouped.click()
+  await grouped.waitFor({state:'hidden', timeout:7000})
+  assert.equal(page.url(),grid, 'A stale association cannot navigate')
+  await visibility(session,true)
+  await grouped.waitFor({timeout:7000})
+  console.log('PASS session loses inherited Catalog: drop association, stay on grid and recover')
   console.log('PASS five, six, archive refresh, duplicate names and bound session')
 }
