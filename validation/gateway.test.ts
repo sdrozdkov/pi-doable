@@ -82,7 +82,7 @@ test('only the project launch can open a preview, with live permission checks', 
   revoke()
   const ended = await read()
   expect(ended.status).toBe(403)
-  expect(await ended.text()).toContain('Prepare a new preview in Pi Roam')
+  expect(await ended.text()).toContain('Reopen this page from Pi Roam')
   await expect(reader.read()).rejects.toThrow()
 })
 
@@ -116,6 +116,7 @@ test('only same-origin authorized Vite sockets stay connected, including after r
 
 test('Preview differentiates rendering and host failures without sharing diagnostics', async ({ onTestFinished }) => {
   const site = createServer((req, res) => {
+    if (req.url !== '/unavailable') res.setHeader('X-Preview-Source', 'app')
     res.writeHead(req.url === '/' ? 500 : 502).end('raw diagnostic')
   }).listen(0, '127.0.0.1')
   const { url, exchange } = await fixture(site, onTestFinished)
@@ -124,7 +125,10 @@ test('Preview differentiates rendering and host failures without sharing diagnos
   expect(app).toContain('Website failed to render')
   expect(app).toContain('Retry')
   expect(app).not.toMatch(/raw diagnostic|Ask Pi to fix/)
-  const host = await (await fetch(url + '/details', { headers })).text()
+  const details = await fetch(url + '/details', { headers })
+  expect(details.status).toBe(502)
+  expect(await details.text()).toContain('Website failed to render')
+  const host = await (await fetch(url + '/unavailable', { headers })).text()
   expect(host).toContain('Preview host unavailable')
   expect(host).toContain('Retry')
   expect(host).not.toMatch(/raw diagnostic|Ask Pi to fix/)

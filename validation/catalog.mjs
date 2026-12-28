@@ -71,6 +71,22 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
       }),
   ])
   assert(await page.getByText(/^Preview shared revision · [a-f0-9]{8}$/).isVisible(), 'Identify the prepared Shared revision')
+  if (role === 'participant') {
+    // Simulate a suspended tab receiving the click before its cleanup timer.
+    const cancelled = await open.evaluate((link) => {
+      const before = performance.now()
+      performance.now = () => before + 31_000
+      try {
+        return !link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      } finally {
+        delete performance.now
+      }
+    })
+    assert(cancelled, 'Expired Shared preview must not navigate')
+    await prepare.click()
+    await open.waitFor()
+    console.log('PASS expired Shared link cancelled and prepared again')
+  }
   const parent = new URL(origin).host
   origin = new URL(await open.getAttribute('href')).origin
   assert(origin.endsWith('.' + parent))

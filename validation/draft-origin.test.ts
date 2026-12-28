@@ -7,7 +7,7 @@ test('draft launches and cookies are scoped to the assigned TLS hostname', async
   onTestFinished,
 }) => {
   let broken = false
-  const relay = createServer((_, res) => res.writeHead(broken ? 500 : 200).end('draft copy')).listen(0, '127.0.0.1')
+  const relay = createServer((_, res) => res.writeHead(broken ? 503 : 200, { 'X-Preview-Source': 'app' }).end('draft copy')).listen(0, '127.0.0.1')
   await once(relay, 'listening')
   const address = relay.address()
   if (!address || typeof address === 'string') throw Error()
