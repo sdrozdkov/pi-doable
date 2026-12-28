@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
 let phone
-export async function discover({ sessionOf, page, role, url, member, server, ctx, workspace, thing }) {
+export async function discover({ sessionOf, page, role, url, member, server, ctx, workspace, thing, besideChat }) {
   await page.goto(url)
   const viewer = role === 'viewer'
   await page.getByText(viewer ? 'No shared websites yet.' : 'Create your first website', { exact: true }).waitFor()
@@ -62,7 +62,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     await sites.archiveWebsite({ id: 'city', version: '', action: 'confirmArchive' }, c)
   }, ctx, editor)
   await onlyArchived(page, phone)
-  await server.host.root(async c => {
+  const citySession = await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
     await sites.create({ id: 'rural', name: 'Studio', goal: 'Country makers', brand: 'South' }, c)
     const id = 'city'
@@ -71,6 +71,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     const draft = await drafts.draft({ id }, c)
     const saved = await drafts.saveDraft({ id, version: draft.version, copy: { ...draft.copy, heading: 'Private title' } }, c)
     assert.deepEqual(await drafts.thumbnail({ id, revision: saved.version }, c), {})
+    return session
   }, ctx, editor)
   for (const tab of [page, phone]) {
     const button = name => tab.getByRole('button', { name, exact: true })
@@ -216,16 +217,30 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
   await goal.fill('')
   await expectCleanBriefExit()
   console.log('PASS leave brief: dismiss, Cancel, confirm')
-  await rename(page, phone, url)
+  await rename(page, phone, url, besideChat(citySession))
   await archive(page, phone, url, server, ctx, workspace, thing, editor, sessionOf)
 }
 
-async function rename(page, phone, url) {
+const button = (tab, name) => tab.getByRole('button', { name, exact: true })
+const menu = (tab, name) => tab.getByRole('menuitem', { name, exact: true })
+
+async function archivedMenu(tab, actions, role) {
+  await button(tab, 'Archived websites').click()
+  await button(tab, actions).click()
+  await menu(tab, 'Website sessions').waitFor()
+  const restore = menu(tab, 'Restore website')
+  if (role === 'viewer') assert.equal(await restore.count(), 0)
+  return restore
+}
+
+async function rename(page, phone, url, split) {
   for (const tab of [phone, page]) {
-    if (tab === page) await tab.goto(url)
-    else await tab.reload()
-    await tab.getByRole('button', { name: 'Actions for Studio · city' }).click()
-    const rename = tab.getByRole('menuitem', { name: 'Rename', exact: true })
+    if (tab === page) {
+      await tab.goto(split)
+      await button(tab, 'Website: Studio · city').waitFor()
+    } else await tab.reload()
+    await button(tab, 'Actions for Studio · city').click()
+    const rename = menu(tab, 'Rename')
     if (tab === phone) {
       assert.equal(await rename.count(), 0)
       await tab.keyboard.press('Escape')
@@ -238,11 +253,15 @@ async function rename(page, phone, url) {
     await tab.getByLabel('Display name').fill('Downtown')
     await tab.getByRole('button', { name: 'Save name' }).click()
     await tab.getByRole('button', { name: 'Open Downtown · city' }).waitFor()
+    await button(tab, 'Website: Studio · city').waitFor({ state: 'hidden', timeout: 3000 })
+    await button(tab, 'Website: Downtown · city').waitFor()
+    console.log('PASS rename updates mounted composer beside Catalog')
     await stale.getByRole('button', { name: 'Actions for Studio · city' }).click()
     stale.once('dialog', dialog => dialog.accept())
     await stale.getByRole('menuitem', { name: 'Archive website' }).click()
     await stale.getByText(/Website changed.*Refresh/).waitFor()
     await stale.close()
+    await tab.goto(url)
     await tab.reload()
     await tab.getByRole('button', { name: 'Open Downtown · city' }).click()
     await tab.getByText('Website sessions', { exact: true }).click()
@@ -252,8 +271,6 @@ async function rename(page, phone, url) {
 }
 
 async function archive(page, phone, url, server, ctx, workspace, thing, editor, sessionOf) {
-  const button = (tab, name) => tab.getByRole('button', { name, exact: true })
-  const menu = (tab, name) => tab.getByRole('menuitem', { name, exact: true })
   const [own, sibling] = await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
     const { session } = (await sites.websiteSessions(c)).find(row => row.id === 'city')
@@ -296,16 +313,12 @@ async function archive(page, phone, url, server, ctx, workspace, thing, editor, 
     assert.equal(await button(tab, actions).count(), 0)
     await tab.getByLabel('Search websites').fill('city')
     await tab.getByText('No matching websites.').waitFor()
-    await button(tab, 'Archived websites').click()
-    await button(tab, actions).click()
-    await menu(tab, 'Website sessions').waitFor()
-    if (tab === phone) {
-      assert.equal(await menu(tab, 'Restore website').count(), 0)
-      await menu(tab, 'Preview and releases').click()
-      await button(tab, 'Staging releases').click()
-      await tab.getByText('No releases recorded.').waitFor()
-    }
   }
+  await archivedMenu(phone, actions, 'viewer')
+  await menu(phone, 'Preview and releases').click()
+  await button(phone, 'Staging releases').click()
+  await phone.getByText('No releases recorded.').waitFor()
+  const restore = await archivedMenu(page, actions, 'editor')
   await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
     const { session } = (await sites.websiteSessions(c)).find(row => row.id === 'city')
@@ -316,7 +329,7 @@ async function archive(page, phone, url, server, ctx, workspace, thing, editor, 
     assert.equal((await drafts.sessionInfo(c)).name, 'Downtown')
     assert.equal((await drafts.draft({ id: 'city' }, c)).copy.heading, 'Private title')
   }, ctx, editor)
-  await menu(page, 'Restore website').click()
+  await restore.click()
   await button(page, 'Archived websites').waitFor({ state: 'hidden' })
   await button(page, 'Open Downtown · city').waitFor()
   await page.goto(url)
@@ -326,21 +339,16 @@ async function archive(page, phone, url, server, ctx, workspace, thing, editor, 
 }
 
 async function onlyArchived(page, phone) {
-  const button = (tab, name) => tab.getByRole('button', { name, exact: true })
   const states = await Promise.all([phone, page].map(async tab => {
     await button(tab, 'Refresh').click()
     await button(tab, 'Archived websites').waitFor()
     return tab.getByText(/No shared websites yet|Create your first website|No active websites/).innerText()
   }))
   assert.deepEqual(states, ['No active websites. See Archived websites.', 'No active websites. See Archived websites.'])
-  for (const tab of [phone, page]) {
-    await button(tab, 'Archived websites').click()
-    await button(tab, 'Actions for Studio · city').click()
-    const restore = tab.getByRole('menuitem', { name: 'Restore website' })
-    await tab.getByRole('menuitem', { name: 'Website sessions' }).waitFor()
-    if (tab === phone) assert.equal(await restore.count(), 0)
-    else await restore.click()
-  }
+  const actions = 'Actions for Studio · city'
+  await archivedMenu(phone, actions, 'viewer')
+  const restore = await archivedMenu(page, actions, 'editor')
+  await restore.click()
   await button(page, 'Open Studio · city').waitFor()
   await phone.reload()
   await button(phone, 'Open Studio · city').waitFor()
