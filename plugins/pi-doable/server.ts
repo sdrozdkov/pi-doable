@@ -694,7 +694,8 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           if (prior && prior.restore === restore && prior.record.base === base && prior.record.summary === summary && isDeepStrictEqual(input, prior.input)) {
             // Initial sharing clears checkpoint, not the live Session tab.
             // Replay may acknowledge an older edit; never rewind the worktree.
-            return refresh(prior.record, row.checkpoint ?? revisions.at(-1)!.record.checkpoint)
+            const receipt = await refresh(prior.record, row.checkpoint ?? revisions.at(-1)!.record.checkpoint)
+            return row.checkpoint === receipt.checkpoint ? receipt : { ...receipt, superseded: true }
           }
           const shared = !row.checkpoint ? await sharedComposition(repo, id) : undefined
           const previous = shared?.input ?? revisions.at(-1)?.input

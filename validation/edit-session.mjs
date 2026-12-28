@@ -27,17 +27,21 @@ export async function widgetVersions({ session, widget, worker, server, ctx }, e
 
 export async function history({ session, widget, worker, server, ctx, maker }) {
   await widgetVersions({session, widget, worker, server, ctx})
+  const transcript = await conversation({ session, worker, server, ctx, maker })
+  assert.ok(!transcript.includes('pi.html-widgets.send'))
+  assert.ok(/Independent Edit on both attempts: Checkpoint saved.*Preview refresh failed.*Retry/.test(transcript))
+  console.log('PASS failed Preview refresh and failed replay reported with same Edit and checkpoint')
+}
+
+export async function conversation({ session, worker, server, ctx, maker }) {
   const { AgentConversation, ROOT_MAIN } = await contract('sessions')
-  await server().host.root(
+  return server().host.root(
     async (c) => {
       const ref = await c.get(AgentConversation, {
         session: worker(session).session,
         conversation: ROOT_MAIN,
       })
-      const transcript = JSON.stringify(await ref.entries({ limit: 100 }, c))
-      assert.ok(!transcript.includes('pi.html-widgets.send'))
-      assert.ok(/Independent Edit on both attempts: Checkpoint saved.*Preview refresh failed.*Retry/.test(transcript))
-      console.log('PASS failed Preview refresh and failed replay reported with same Edit and checkpoint')
+      return JSON.stringify(await ref.entries({ limit: 100 }, c))
     },
     ctx,
     { principal: maker },

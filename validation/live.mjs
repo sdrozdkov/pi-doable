@@ -370,7 +370,10 @@ scenario: try {
               const {history} = await tools.doable__sites__catalog__resume({catalog,id,base:sharedBase})
               const {base,request,summary} = history.at(-1)
               const input = {...${JSON.stringify(input)},previewTests:true}
-              return tools.doable__sites__catalog__revise({catalog,id,base,request,summary,input})
+              const result = await tools.doable__sites__catalog__revise({catalog,id,base,request,summary,input})
+              if (result.superseded && !result.edit && !result.retryPreview && !result.previewProblem)
+                return 'Shared replay refreshed: ' + result.checkpoint
+              return result
             ` }),
             'Recovery checked.',
           ] }, ctx),
