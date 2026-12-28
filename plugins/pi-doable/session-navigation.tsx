@@ -3,7 +3,7 @@ import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { idOf, type WorkspaceId } from '@earendil-works/pi-roam/v1'
 import { useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
 import { Catalog, type WebsiteSession, type SessionInfo, type Card } from './contract.ts'
@@ -130,11 +130,37 @@ export function SessionButtons({ navigation, id, rail }: {
   </>
 }
 
+// Archive runs from the native menu, not through the row link. Guard the
+// active session's immediate removal action before Pi leaves that session.
+// Keep the host model untouched, including its own Delete confirmation.
+function guardedRail(model: RailModel, active?: WorkspaceId): RailModel {
+  if (!active) return model
+  return {
+    ...model,
+    menus: {
+      ...model.menus,
+      menu(row, levels) {
+        const menu = model.menus.menu(row, levels)
+        if (row.workspace !== active || menu.kind !== 'ready') return menu
+        return {
+          ...menu,
+          end: menu.end.map((item) => item.kind === 'run' ? {
+            ...item,
+            run: async (ctx) => mayLeaveDraft() ? item.run(ctx) : undefined,
+          } : item),
+        }
+      },
+    },
+  }
+}
+
 export function WebsiteRail({ model }: { model: RailModel }) {
   const page = usePageView()
   const path = page.kind === 'app' ? page.path : []
   const project = [...path].reverse().find((row) => row.kind === Project.name && row.present)
-  return project ? <ProjectWebsites model={model} key={project.workspace} {...project} /> : null
+  const active = path.find((row) => row.kind === SessionWorkspace.name)?.workspace
+  const guarded = useMemo(() => guardedRail(model, active), [model, active])
+  return project ? <ProjectWebsites model={guarded} key={project.workspace} {...project} /> : null
 }
 
 function ProjectWebsites({ model, workspace, name }: { model: RailModel; workspace: WorkspaceId; name: string }) {
