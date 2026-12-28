@@ -59,13 +59,17 @@ const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
   schema: arr(obj({
     session: WorkspaceId, id: opt(str()), creating: opt(bool()),
-    // Older creation rows had an owner marker instead of `creating`.
     // A checkpoint belongs to the session OR a person, never both.
     owner: opt(PersonId), sessionDraft: opt(bool()),
     checkpoint: opt(str()), assumptions: opt(str()),
   })),
   empty: [],
 })
+
+// Older creation rows used an owner marker instead of `creating`.
+function eligibleForGeneration(row: { id?: string; creating?: boolean; owner?: PersonId } | undefined) {
+  return !!row && !row.id && !!(row.creating || row.owner)
+}
 
 // Ownership only: capabilities and native worker scope are checked separately.
 function draftBelongsToSessionOrPerson(row: { sessionDraft?: boolean; owner?: PersonId }, person: PersonId) {
@@ -447,7 +451,7 @@ export default defineFacet((host) => {
           // A replay may recover only its own checkpoint. Legacy unbound rows
           // without a creation marker remain confirmed-only.
           if (row?.checkpoint && (person === null ? row.sessionDraft : row.owner === person)) return {}
-          if (!row || row.id || (!row.creating && !row.owner))
+          if (!eligibleForGeneration(row))
             throw forbidden('Generation unavailable. Use a new Website session.')
           const reserved = new Set(sessions.value.value.flatMap(r => r.id ? [r.id] : []))
           const first = await generate(repo, workspace, person, input, reserved,
@@ -804,7 +808,7 @@ export default defineFacet((host) => {
           return {
             project: process.env.PI_DOABLE_PROJECT as WorkspaceId,
             creating: !!row && !row.id,
-            ...(row && !row.id && !row.creating && !row.owner && { confirmedOnly: true }),
+            ...(row && !row.id && !eligibleForGeneration(row) && { confirmedOnly: true }),
             ...(caller.kind === 'person' && selected !== row?.id && cards.some((s) => s.id === selected) && { selected }),
             ...(row?.id && { id: row.id, name: card ? card.name : row.id }),
           }
@@ -897,7 +901,7 @@ export default defineFacet((host) => {
         creationGuidance: async ({ pin }) => {
           const row = association()
           if (caller.kind !== 'person' && (caller.kind !== 'agent' || caller.session !== workspace ||
-            !row || row.id || (!row.creating && !row.owner))) throw denied()
+            !eligibleForGeneration(row))) throw denied()
           const repo = await access(caller.kind === 'agent' ? 'propose' : 'createSite')
           try {
             return { pin, untrustedGuidance: pin === 'starter@1.0.0' ? '' : (await theme(repo, pin)).guidance }

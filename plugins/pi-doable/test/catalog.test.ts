@@ -97,7 +97,7 @@ it('select by name asks for a specific website ID when names repeat', async (t) 
   })
 })
 
-it('the agent sees no dedicated website in a general session, even after selecting one', async (t) => {
+it('selecting a website in a general session does not unlock worker creation guidance', async (t) => {
   const { k, project, creator, thing } = await websiteFixture(t)
   const agent = { kind: 'worker', session: ids.session('team') } as const
   await k.holding(creator, project, thing, (ref, c) =>
@@ -106,6 +106,7 @@ it('the agent sees no dedicated website in a general session, even after selecti
   await k.holding(agent, project, thing, async (ref, c) => {
     await ref.select!({ name: 'Team' }, c)
     assert.deepEqual(await ref.sessionInfo!(c), { project, creating: false })
+    await assert.rejects(ref.creationGuidance!({ pin: 'starter@1.0.0' }, c), { code: 'forbidden' })
   })
 })
 
