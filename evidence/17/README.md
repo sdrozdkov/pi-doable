@@ -9,10 +9,13 @@ Disposable Pi Roam 1.12 test server, local Git and constrained Compose Preview, 
 
 ## Replay
 
-From a disposable checkout of this revision with Git, OpenSSL, Node ≥26.15.1, Chromium, local Docker Compose v2, and installed plugin and validation dependencies as in [#16](../16/README.md). Use no credentials. No real Pi settings, public addresses or live services. Run serially. The live fixture creates its own temporary HOME and project, hides inherited machine and coding tools, and uses two bounded draft slots (one live and one for isolated route validation). **Only** `REDESIGN_EVIDENCE=17` enables PNG output for this replay. Omit it for checks without overwriting these files. Use a Vitest-compatible Node executable for standalone validation if the Pi-bundled binary blocks native bindings.
+Use `6082d81` for the commands below. Use `84517d5` only to reproduce the original iterate capture: `REDESIGN_EVIDENCE=17 GENERATION=iterate timeout -k 10 380 sh validation/catalog.sh`. Its generation selector recognizes only `1`, `attachments` and `iterate`; other values can silently run the wrong scenario.
+
+Start from a disposable checkout with Git, OpenSSL, Node ≥26.15.1, Chromium, local Docker Compose v2, and installed plugin and validation dependencies as in [#16](../16/README.md). Use no credentials. No real Pi settings, public addresses or live services. Run serially. The live fixture creates its own temporary HOME and project, hides inherited machine and coding tools, and uses two bounded draft slots (one live and one for isolated route validation). **Only** `REDESIGN_EVIDENCE=17` enables PNG output for this replay. Omit it for checks without overwriting these files. Use a Vitest-compatible Node executable for standalone validation if the Pi-bundled binary blocks native bindings.
 
 ```sh
 set -e
+unset CAPTURE EVIDENCE REDESIGN_EVIDENCE
 export CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 home=$(mktemp -d); trap 'rm -rf "$home"' EXIT
 (cd plugins/pi-doable && timeout 60 npm run check && timeout -k 5 360 env -i PATH="$PATH" HOME="$home" node --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=1 test/*.test.ts)
@@ -20,7 +23,7 @@ home=$(mktemp -d); trap 'rm -rf "$home"' EXIT
 GENERATION=operations timeout -k 5 60 sh validation/catalog.sh
 GENERATION=bindings timeout -k 10 380 sh validation/catalog.sh
 GENERATION=reconnect timeout -k 10 380 sh validation/catalog.sh
-REDESIGN_EVIDENCE=17 GENERATION=iterate timeout -k 10 380 sh validation/catalog.sh
+GENERATION=iterate timeout -k 10 380 sh validation/catalog.sh
 GENERATION=1 timeout -k 10 600 sh validation/catalog.sh
 WEBSITE_SESSIONS=1 timeout -k 5 240 sh validation/catalog.sh
 DRAFTS=1 INTEGRATIONS=1 timeout -k 5 360 sh validation/catalog.sh
@@ -40,7 +43,7 @@ The pre-agreed seams are native Pi UI, public Catalog/worker calls, fresh and po
 
 ## Interrupted sharing and Preview recovery
 
-Current regression code: `f1c671aa267e31c202ac044d1fd733eaecf8dfc6`. **The screenshots above are from the original recorded run, not this follow-up.** With the prerequisites above, these are the exact checks for this pass (serial; no image output):
+Interrupted-sharing fix: `f1c671aa267e31c202ac044d1fd733eaecf8dfc6`. **The screenshots above are from the original recorded run, not this follow-up.** With the prerequisites above, these are the exact checks for this pass (serial; no image output):
 
 ```sh
 set -e
@@ -78,6 +81,12 @@ Run `GENERATION=operations timeout -k 5 60 sh validation/catalog.sh` from the re
 **Intermittent refresh investigation.** An independent replay once timed out before the River Week heading appeared. A repeat succeeded. During synthetic repeated removal/addition of Visit, one failure had an unhandled missing `visit.tsx` read in the Vite process. Restarting only that process restored fresh SSR but not the connected tab. Forcing an interruption on addition reproduced the same visible failure. There were no diagnostics on the original timeout, so its precise cause remains unknown. The follow-up does not prove all HMR races resolved. For an additional diagnostic, `GENERATION=stress timeout -k 10 380 sh validation/catalog.sh` alternates six removals/additions. Script requests can briefly return 404 or 502 during graph changes. The conservative recovery cooldown can require manual reload following another crash. Rapidly opening the native FAQ before React hydration can also produce a console hydration warning for the `open` attribute; the test deliberately keeps the immediate click and verifies the answer stays visible after network idle.
 
 Follow-up code and replay `a564a9a10492da22c688e97adfa234a2f4d3de56`, Node 26.15.1: `operations` (7 PASS), `reconnect` (11 PASS) and `iterate` (21 PASS) exited 0. During forced interruption, script requests and two readiness checks returned 502 before recovery. At idle, a readiness check and document request returned 403 as expected. Both browser runs logged the FAQ hydration warning and passed the post-click visibility check. Plugin and validation typechecks and an isolated Vite client typecheck passed. Focused plugin files `catalog`, `drafts`, `integrations`, `runners`, `workspace`, `worker`: 19 passed, 2 skipped. The follow-up did not regenerate screenshots or repeat the entire original suite.
+
+**[Later independent QA](https://github.com/sdrozdkov/pi-doable/pull/25#issuecomment-8149614845).** At `7984b26`, operations had 9 PASS markers, bindings 2, reconnect 12, iterate 22 and stress 15. The shared design pin check at `ae86669` (same tree as `6082d81`) repeated operations (9 PASS) and ran the following focused tests (3 passed), not the browser modes. Use the temporary `$home` from Replay. Neither pass replaced the captures.
+
+```sh
+(cd plugins/pi-doable && timeout -k 5 60 env -i PATH="$PATH" HOME="$home" node --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=1 --test-name-pattern='maintainers publish|preview bindings persist|interrupted binding' test/design.test.ts test/integrations.test.ts)
+```
 
 ## Original recorded runs
 
