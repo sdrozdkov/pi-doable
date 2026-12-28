@@ -1,14 +1,11 @@
-import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
-import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
-import { idOf, type WorkspaceId } from '@earendil-works/pi-roam/v1'
-import { useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
+import { WebsiteRail, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
 import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
 import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
-import { Catalog, CatalogView, type WebsiteSession, type SessionInfo, type Card, type Design, type Brief } from './contract.ts'
+import { Catalog, CatalogView, type SessionInfo, type Card, type Design, type Brief } from './contract.ts'
 import styles from './catalog.module.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
@@ -19,7 +16,6 @@ import {
   type ThingViewProps,
   useAction,
   useMessages,
-  usePageView,
 } from '@earendil-works/pi-roam/v1/web'
 import { messages, Preview, PreviewView, type Ticket } from './contract.ts'
 
@@ -101,138 +97,13 @@ function Screen({ held }: ThingViewProps<typeof Preview, []>) {
   )
 }
 
-function SessionHint({ workspace }: { workspace: WorkspaceId }) {
-  const list = useThings(workspace, { kind: Catalog })
-  const row = list.kind === 'ready' ? list.rows.at(-1) : undefined
-  const thing = row && idOf(Catalog, row)
-  const hold = useThing(Catalog, workspace, thing, [])
-  return hold.kind === 'ready' && thing ? (
-    <Hint key={workspace} held={hold.held} workspace={workspace} thing={thing} />
-  ) : null
-}
-
-function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, 'route'>) {
-  const links = useLinks()
-  const action = useAction(held)
-  const [info, setInfo] = useState<Static<typeof SessionInfo>>()
-  useEffect(() => {
-    if (!held.can.browse) return
-    void action.run((ctx) => held.can.browse!.sessionInfo(ctx)).then((result) => {
-      if (result.kind === 'done') setInfo(result.value)
-    })
-  }, [!!held.can.browse])
-  return (info?.creating || info?.id) && held.can.browse ? <div>
-    {info.creating && <span>Describe your website, attach references, or choose a design system.</span>}{' '}
-    <button onClick={() => links.open({ kind: 'thing', workspace, thing })}>
-      {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
-    </button>
-  </div> : null
-}
-
-type CatalogHold = ThingViewProps<typeof Catalog>['held']
-
-function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
-  const place = useWorkspace(project, ['children'])
-  const rows = place.kind === 'ready' ? place.held.data.children.rows : undefined
-  const action = useAction(held)
-  const [bindings, setBindings] = useState<Static<typeof WebsiteSession>[]>([])
-  useEffect(() => {
-    if (!rows || !held.can.browse) return
-    let current = true
-    void action.run((ctx) => held.can.browse!.websiteSessions(ctx)).then((result) => {
-      if (current) setBindings(result.kind === 'done' ? result.value : [])
-    })
-    return () => { current = false }
-  }, [rows, !!held.can.browse])
-  const sites = new Map(bindings.map(({ session, id }) => [session, id]))
-  return (rows ?? []).flatMap(({ workspace, name, presence }) => {
-    const id = sites.get(workspace)
-    return id && presence.kind === 'present' ? [{ id, workspace, name, touched: presence.touchedAt }] : []
-  }).sort((a, b) => b.touched - a.touched)
-}
-
-function WebsiteRail() {
-  const page = usePageView()
-  const path = page.kind === 'app' ? page.path : []
-  const project = [...path].reverse().find((row) => row.kind === Project.name && row.present)
-  return project ? <ProjectWebsites key={project.workspace} {...project} /> : null
-}
-
-function ProjectWebsites({ workspace, name }: { workspace: WorkspaceId; name: string }) {
-  const listed = useThings(workspace, { kind: Catalog, from: 'here' })
-  const [open, setOpen] = useState(false)
-  if (listed.kind !== 'ready' || !listed.rows.length) return null
-  return (
-    <nav aria-label={`Websites in ${name}`} className={styles.rail}>
-      <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary>Websites</summary>
-        {open && listed.rows.map((row) => (
-          <RailCatalog key={row.thing} workspace={workspace} thing={idOf(Catalog, row)!} />
-        ))}
-      </details>
-    </nav>
-  )
-}
-
-type CatalogLocation = Pick<ThingViewProps<typeof Catalog>, 'workspace' | 'thing'>
-function RailCatalog({ workspace, thing }: CatalogLocation) {
-  const hold = useThing(Catalog, workspace, thing, [])
-  return hold.kind === 'ready' && hold.held.can.browse ? (
-    <RailSites workspace={workspace} thing={thing} held={hold.held} />
-  ) : null
-}
-
-function RailSites({ workspace, thing, held }: CatalogLocation & { held: CatalogHold }) {
-  const [cards, setCards] = useState<Static<typeof Card>[]>([])
-  const links = useLinks()
-  const action = useAction(held)
-  const sessions = useWebsiteSessions(held, workspace)
-  const place = useWorkspace(workspace, [])
-  const makes = useWatch(place.kind === 'ready' ? place.held.can.present?.makes : undefined)
-  const create = held.can.createSite
-  useEffect(() => {
-    void action.run((ctx) => held.can.browse!.find({ query: '' }, ctx)).then((result) => {
-      if (result.kind === 'done') setCards(result.value)
-    })
-  }, [])
-  async function start(id?: string) {
-    if (!create) return
-    const result = await action.run((ctx) => create.startSession(id ? { id } : {}, ctx))
-    if (result.kind === 'done') links.open({ kind: 'workspace', workspace: result.value })
-  }
-  const canStart = create && makes?.includes(SessionWorkspace.name)
-  return <>
-    <button onClick={() => links.open({ kind: 'thing', workspace, thing })}>All websites</button>
-    {canStart && <button disabled={action.pending} onClick={() => start()}>New website</button>}
-    {cards.map((site) => (
-      <details key={site.id}>
-        <summary>{site.name} · {site.id}</summary>
-        {canStart && <button disabled={action.pending} onClick={() => start(site.id)}>New session</button>}
-        {sessions.filter((row) => row.id === site.id).map(({ workspace, name }) => (
-          <button key={workspace} onClick={() => links.open({ kind: 'workspace', workspace })}>{name}</button>
-        ))}
-      </details>
-    ))}
-    <ErrorLine text={action.error} />
-  </>
-}
-
 function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const action = useAction(held)
   const browse = held.can.browse
   const create = held.can.createSite
-  const links = useLinks()
   const [session, setSession] = useState<Static<typeof SessionInfo>>()
   const project = session?.project
-  const place = useWorkspace(project, [])
-  const makes = useWatch(place.kind === 'ready' ? place.held.can.present?.makes : undefined)
-  const sessions = useWebsiteSessions(held, project)
-  const canStart = create && makes?.includes(SessionWorkspace.name)
-  async function start(id?: string) {
-    if (!create) return
-    const result = await action.run((ctx) => create.startSession(id ? { id } : {}, ctx))
-    if (result.kind === 'done') links.open({ kind: 'workspace', workspace: result.value })
-  }
+  const navigation = useWebsiteSessions(held, project)
   // Search preserves local draft fields but reopens reviews against a fresh snapshot.
   const [pins, setPins] = useState(new Map<string, string>())
   const [launch, setLaunch] = useState<{ id: string; ticket: Static<typeof Ticket> }>()
@@ -301,7 +172,11 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     <section className={styles.library}>
       <div className={styles.row}>
         <h1>Websites</h1>
-        {canStart && <button className={styles.primary} disabled={action.pending} onClick={() => start()}>New website</button>}
+        {navigation.canStart && (
+          <button className={styles.primary} disabled={navigation.pending} onClick={() => navigation.start()}>
+            New website
+          </button>
+        )}
         {create && session && !session.id && (
           <button
             className={styles.primary}
@@ -314,6 +189,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
           </button>
         )}
       </div>
+      <ErrorLine text={navigation.error} />
       {creating ? (
         <form
           onSubmit={async (e) => {
@@ -429,14 +305,6 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   >Focus website</button>
                 )}
               </header>
-              <details className={styles.sessions}>
-                <summary>Website sessions</summary>
-                {canStart && <button disabled={action.pending} onClick={() => start(website.id)}>New session</button>}
-                {sessions.filter((row) => row.id === website.id).map(({ workspace, name }) => (
-                  <button key={workspace} onClick={() => links.open({ kind: 'workspace', workspace })}>{name}</button>
-                ))}
-                {held.can.editDraft && project === workspace && <p>Open a session to edit your draft.</p>}
-              </details>
               <div className={styles.workbench}>
                 <section className={styles.shared}>
                   <strong>Shared revision</strong>
@@ -473,6 +341,11 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                       {action.pending ? 'Preparing…' : 'Prepare preview'}
                     </button>
                   ))}
+                  <details className={styles.sessions}>
+                    <summary>Website sessions</summary>
+                    <SessionButtons navigation={navigation} id={website.id} />
+                    {held.can.editDraft && project === workspace && <p>Open a session to edit your draft.</p>}
+                  </details>
                   {filtered.has(website) && <ReviewPanel
                     key={'review:' + workspace}
                     held={held}

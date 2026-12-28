@@ -94,3 +94,15 @@ it('select by name asks for a specific website ID when names repeat', async (t) 
     assert.equal((await ref.select!({ name: 'spring' }, c)).id, 'spring')
   })
 })
+
+it('the agent sees no dedicated website in a general session, even after selecting one', async (t) => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  const agent = { kind: 'worker', session: ids.session('team') } as const
+  await k.holding(creator, project, thing, (ref, c) =>
+    ref.create!({ name: 'Team', goal: 'Meet our team' }, c),
+  )
+  await k.holding(agent, project, thing, async (ref, c) => {
+    await ref.select!({ name: 'Team' }, c)
+    assert.deepEqual(await ref.sessionInfo!(c), { project, creating: false })
+  })
+})

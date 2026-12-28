@@ -161,7 +161,7 @@ export async function draftFlow({
   await b.page.getByText('No matching websites.').waitFor()
   await button(b, 'All websites').click()
   assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
-  await button(b, 'New website').press('Enter')
+  await button(b, 'Create from brief').press('Enter')
   await button(b, 'Cancel').press('Enter')
   assert(await heading(b).isVisible(), 'Cancel should return to the open Session draft')
   assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')

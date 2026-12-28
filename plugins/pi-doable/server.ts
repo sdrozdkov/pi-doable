@@ -557,6 +557,7 @@ export default defineFacet((host) => {
         saveDraft: (change, ctx) => draft(change.id, ctx, change),
         suggest: async (brief) => {
           await access('propose')
+          if (association()?.id) throw invalid('args', 'Start a new website session first.')
           if (proposals.size >= 128) proposals.delete(proposals.keys().next().value!)
           proposals.set(key, brief)
           focus.delete(key)
