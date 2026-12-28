@@ -213,6 +213,15 @@ export async function draftFlow({
   assert.equal(await revision.innerText(), expected)
   assert.equal(await heading(b).inputValue(), 'Still editing')
   console.log('Overlapping refreshes updated Shared revision without replacing dirty copy')
+  await createWebsite(b.page, 'Winter Studio', 'A winter school')
+  const latest = refs().slice(0, 8)
+  assert.notEqual(latest, current)
+  const afterSameTab = `Based on ${previous} · Shared now ${latest}`
+  await b.page.getByText(afterSameTab, { exact: true }).waitFor({ timeout: 3000 }).catch(async () => {
+    console.log('Expected after same-tab creation:', afterSameTab, 'got:', await revision.innerText())
+    throw Error('Missing newer Shared revision after creation')
+  })
+  assert.equal(await heading(b).inputValue(), 'Still editing')
   const afterCreate = refs()
   const closed = b.ws.waitForEvent('close', { timeout: 5000 })
   await store.unsetRole({ workspace, party: { kind: 'person', person: b.person }, caller: by }, ctx)
