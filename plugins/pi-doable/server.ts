@@ -188,6 +188,7 @@ export default defineFacet((host) => {
             const active = async () =>
               (await canRead()) && (await current(repo, site, target))?.project === live.project
             const route = {
+              source: 'release' as const,
               target: new URL('http://' + live.address),
               authorization: `Bearer ${live.key}`,
             }
@@ -210,7 +211,7 @@ export default defineFacet((host) => {
               linkWindowMs,
               code: service.issue(
                 () => alive() && canRead(),
-                { ...route, touch, integration },
+                { ...route, source: 'draft', touch, integration },
                 host.origin,
               ),
             }

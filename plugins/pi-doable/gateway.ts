@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { createServer, request, type IncomingMessage } from 'node:http'
 
 type Route = {
+  source?: 'draft' | 'release'
   integration?: (body: unknown) => Promise<unknown>
   touch?: () => void
   target: URL
@@ -141,7 +142,12 @@ export function startPreview({
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('X-Robots-Tag', 'noindex, nofollow')
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; worker-src 'none'")
-    const deny = () => res.writeHead(403).end()
+    const deny = () => {
+      if (!req.headers.accept?.includes('text/html')) return res.writeHead(403).end()
+      return res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end(
+        'Access unavailable or expired. Prepare a new preview in Pi Roam if you still have access.',
+      )
+    }
     if (!allowed(requestOrigin(req))) return deny()
     // Pi only allows same-origin form actions. A top-level link carries a
     // short-lived grant in the fragment, never in an HTTP request target.
@@ -212,6 +218,21 @@ export function startPreview({
     monitor(grant, res)
     // Forward only starter assets and rendering requests. Never pass Pi or
     // gateway credentials, upstream cookies, redirects or CORS policy through.
+    const draft = grant.source === 'draft'
+    function failure(status: number) {
+      const app = status === 500
+      const title = app ? 'Website failed to render' : 'Preview host unavailable'
+      res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html>
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>${title}</title><main><h1>${title}</h1>
+        <p>${app ? 'The website returned an application error.' : 'Check the Preview service with your host administrator.'} (HTTP ${status})</p>
+        <a href="">Retry</a>
+        ${app && draft ? `<details><summary>Ask Pi to fix</summary>
+          <p>Review and send this request in your website session. No diagnostics are sent automatically.</p>
+          <blockquote>Please fix the rendering error in my session draft without publishing it.</blockquote>
+        </details>` : ''}</main>`)
+    }
+    const document = grant.source !== 'release' && req.headers.accept?.includes('text/html')
     const proxy = request(
       target,
       {
@@ -220,6 +241,10 @@ export function startPreview({
         headers: { authorization, accept: req.headers.accept ?? '*/*' },
       },
       (reply) => {
+        if (document && reply.statusCode && reply.statusCode >= 500) {
+          reply.destroy()
+          return failure(reply.statusCode)
+        }
         if (reply.headers['content-type'])
           res.setHeader('Content-Type', reply.headers['content-type'])
         res.writeHead(reply.statusCode ?? 502)
@@ -229,7 +254,7 @@ export function startPreview({
     res.on('close', () => proxy.destroy())
     proxy
       .on('error', () => {
-        if (!res.headersSent) res.writeHead(502).end()
+        if (!res.headersSent && !res.destroyed) document ? failure(502) : res.writeHead(502).end()
       })
       .end()
   })

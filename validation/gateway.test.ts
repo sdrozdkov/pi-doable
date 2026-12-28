@@ -74,13 +74,15 @@ test('only the project launch can open a preview, with live permission checks', 
   expect((await fetch(url + '/_preview/launch')).status).toBe(200)
   const cookie = await exchange()
   expect((await launch(origin)).status).toBe(403)
-  const read = () => fetch(url, { headers: { cookie } })
+  const read = () => fetch(url, { headers: { cookie, accept: 'text/html' } })
   expect(await (await read()).text()).toBe('Welcome')
   const live = await fetch(url + '/live', { headers: { cookie } })
   const reader = live.body!.getReader()
   expect((await reader.read()).done).toBe(false)
   revoke()
-  expect((await read()).status).toBe(403)
+  const ended = await read()
+  expect(ended.status).toBe(403)
+  expect(await ended.text()).toContain('Prepare a new preview in Pi Roam')
   await expect(reader.read()).rejects.toThrow()
 })
 
@@ -110,4 +112,20 @@ test('only same-origin authorized Vite sockets stay connected, including after r
   expect(String((await once(socket, 'message'))[0])).toBe('connected')
   revoke()
   await once(socket, 'close')
+})
+
+test('Preview differentiates rendering and host failures without sharing diagnostics', async ({ onTestFinished }) => {
+  const site = createServer((req, res) => {
+    res.writeHead(req.url === '/' ? 500 : 502).end('raw diagnostic')
+  }).listen(0, '127.0.0.1')
+  const { url, exchange } = await fixture(site, onTestFinished)
+  const headers = { cookie: await exchange(), accept: 'text/html' }
+  const app = await (await fetch(url, { headers })).text()
+  expect(app).toContain('Website failed to render')
+  expect(app).toContain('Retry')
+  expect(app).not.toMatch(/raw diagnostic|Ask Pi to fix/)
+  const host = await (await fetch(url + '/details', { headers })).text()
+  expect(host).toContain('Preview host unavailable')
+  expect(host).toContain('Retry')
+  expect(host).not.toMatch(/raw diagnostic|Ask Pi to fix/)
 })

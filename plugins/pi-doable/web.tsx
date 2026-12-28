@@ -330,14 +330,17 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   />
                   {website.warning && <p>{website.warning}</p>}
                   {held.can.launchSite && (launch?.id === website.id ? (
-                    <a
-                      href={`${launch.ticket.origin}/_preview/launch#${launch.ticket.code}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setTimeout(() => setLaunch(undefined), 0)}
-                    >
-                      Open preview in new tab
-                    </a>
+                    <>
+                      <span role="status">Preview shared revision · {launch.ticket.revision?.slice(0, 8)}</span>
+                      <a
+                        href={`${launch.ticket.origin}/_preview/launch#${launch.ticket.code}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setTimeout(() => setLaunch(undefined), 0)}
+                      >
+                        Open preview in new tab
+                      </a>
+                    </>
                   ) : (
                     <button
                       disabled={action.pending}

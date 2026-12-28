@@ -70,6 +70,7 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
         throw Error('Preview denied')
       }),
   ])
+  assert(await page.getByText(/^Preview shared revision · [a-f0-9]{8}$/).isVisible(), 'Identify the prepared Shared revision')
   const parent = new URL(origin).host
   origin = new URL(await open.getAttribute('href')).origin
   assert(origin.endsWith('.' + parent))

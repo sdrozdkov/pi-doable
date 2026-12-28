@@ -100,7 +100,9 @@ async function start(input: Source, cleanup: Cleanup) {
         signal: AbortSignal.timeout(5000),
       }).catch(() => null)
       await response?.body?.cancel()
-      if (response?.ok) return { target, authorization }
+      // A 500 is a running app with a rendering failure, not a missing host.
+      // Let authenticated Preview show recovery; relay startup returns 502.
+      if (response?.ok || response?.status === 500) return { target, authorization }
       await delay(350)
     }
     throw Error('Preview not ready')
