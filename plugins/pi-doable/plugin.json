@@ -1,7 +1,7 @@
 {
   "name": "doable.sites",
-  "title": "Landing sites",
+  "title": "Websites",
   "version": "0.1.0",
   "requires": ["pi.harness"],
-  "description": "Preview the shared starter in an authorized project."
+  "description": "Create, edit, preview, review and publish websites in a shared project."
 }

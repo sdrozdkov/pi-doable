@@ -92,7 +92,7 @@ it('preview bindings persist per editing draft without advancing shared refs', a
   await assert.rejects(bind('mock-analytics'))
 })
 
-it('only current project admins can approve and revoke site-specific test hooks', async (t) => {
+it('only current project admins can approve and revoke website-specific test hooks', async (t) => {
   const { k, project, thing, a, alice, bob, id, read, bind } = await setup(t)
   process.env.PI_DOABLE_TEST_PORT = '41234'
   const party = { kind: 'person', person: bob.person } as const
@@ -166,7 +166,7 @@ it('an interrupted binding is not reported as authorized and can be retried', as
   assert.deepEqual((await read()).bound, ['mock-analytics', 'mock-crm'])
 })
 
-it('the site audit distinguishes a failed policy replacement from a committed approval', async (t) => {
+it('the website audit distinguishes a failed policy replacement from a committed approval', async (t) => {
   const { repo, k, project, thing, a, alice, id, read } = await setup(t)
   process.env.PI_DOABLE_TEST_PORT = '41234'
   await k.role(project, project, { kind: 'person', person: alice.person }, 'admin')

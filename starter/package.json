@@ -1,5 +1,5 @@
 {
-  "name": "landing-starter",
+  "name": "website-starter",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.30.3",

@@ -126,7 +126,7 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
   const note = (await read()).comments[0]
   assert.equal(note.resolved?.by, alice.person)
   assert.equal(note.revision, revision)
-  // Replay a legacy site creation without a Pi identity in the disposable repository.
+  // Replay a legacy website creation without a Pi identity in the disposable repository.
   const legacy = git(
     '-c',
     'user.name=Landing sites',

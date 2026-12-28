@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { cpSync, symlinkSync, unlinkSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { Catalog } from '../plugins/pi-doable/contract.ts'
+
+// Reviewed pre-rename plugin and template, never participant-supplied source.
+const baseline = 'f75263bc4405cf7ea7208ddeabb256134974e274'
+const current = resolve('../plugins/pi-doable')
+export function previousVersion(dir) {
+  const archive = execFileSync('git', ['archive', baseline, 'plugins/pi-doable', 'starter'], {
+    cwd: resolve('..'),
+  })
+  execFileSync('tar', ['-xf', '-', '-C', dir], { input: archive })
+  const old = join(dir, 'plugins/pi-doable')
+  cpSync(join(current, 'node_modules'), join(old, 'node_modules'), { recursive: true })
+  const plugin = join(dir, 'pi-doable')
+  symlinkSync(old, plugin)
+  return {
+    plugin,
+    starter: join(dir, 'starter'),
+    update() {
+      unlinkSync(plugin)
+      symlinkSync(current, plugin)
+    },
+  }
+}
+
+const name = 'Landing sites workshop'
+const goal = 'How to write about landing sites.'
+const heading = 'Workshop draft'
+export async function seed({ server, ctx, session, thing, person }) {
+  await server.host.root(
+    async (c) => {
+      const ref = await c.get(Catalog.contract, { workspace: session, thing })
+      const { id } = await ref.create({ name, goal }, c)
+      const draft = await ref.draft({ id }, c)
+      await ref.saveDraft({ id, version: draft.version, copy: { ...draft.copy, heading } }, c)
+      await ref.comment({ id, revision: draft.shared, text: 'Keep the workshop title.' }, c)
+    },
+    ctx,
+    { principal: { kind: 'person', person } },
+  )
+}
+
+export async function reopen({ page, context, role, url }) {
+  await page.goto(url)
+  await page.getByRole('heading', { name: 'Websites', exact: true }).waitFor()
+  await page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
+  await page.getByRole('heading', { name, exact: true }).waitFor()
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const launch = async (label, title) => {
+    const link = page.getByRole('link', { name: label })
+    await link.waitFor({ timeout: 90000 })
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()])
+    assert.notEqual(new URL(tab.url()).origin, new URL(url).origin)
+    await tab.getByRole('heading', { name: title, exact: true }).waitFor()
+    await tab.getByText(goal, { exact: true }).waitFor()
+    await tab.close()
+  }
+  await button('Prepare preview').click()
+  await launch('Open preview in new tab', name)
+  await page.getByText('Keep the workshop title.').waitFor()
+  if (role === 'participant') {
+    await button('Edit session draft').click()
+    await launch('Open draft in new tab', heading)
+    await button('New website').click()
+    await page.getByLabel('Website name').fill('Another workshop')
+    await page.getByLabel('Campaign brief').fill('A separate event.')
+    await button('Create website').click()
+    await page.getByRole('heading', { name: 'Another workshop' }).waitFor()
+  } else {
+    assert.equal(await button('New website').count(), 0)
+    assert.equal(await button('Edit session draft').count(), 0)
+  }
+  console.log('PASS upgrade', role)
+}

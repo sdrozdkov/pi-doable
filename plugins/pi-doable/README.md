@@ -1,17 +1,17 @@
-# Landing sites
+# Websites
 
-Pi Roam 1.12.0 plugin for a [landing site catalog](catalog.md), [private session drafts](drafts.md) and the original shared starter gate. For trusted teams only; [publishing](publishing.md) uses private local Compose targets, never public production. Nothing is installed by checking out this directory.
+Pi Roam 1.12.0 plugin for a [website catalog](catalog.md), [private session drafts](drafts.md) and the original shared starter gate. For trusted teams only; [publishing](publishing.md) uses private local Compose targets, never public production. Nothing is installed by checking out this directory.
 
 ## Owner setup on a disposable Pi
 
 1. Use an Owner-controlled **full checkout** outside any editable project. From `plugins/pi-doable/` (keeping `../../starter` and `../../validation/fixtures` alongside for tests), with Node ≥26.15.1 and Pi Roam 1.12.0 available, run `npm install --ignore-scripts`, `npm run check`, `npm test` and `pi-roam plugin check .` there. Install only the plugin folder, not the checkout. Runner exception: plugin operation tests use Node’s native test runner with Pi’s `v1/testing/register` preload in each isolated test process; Vitest runs the separate contracts and workflows under `validation/`. The server test uses Pi's native `kindServer` harness and loopback port 49287. It does not install a plugin.
-2. Configure the **Pi server process**, not a project file, with the following. Restart Pi to change them. Use a dedicated development host without production credentials. Treat anyone with host shell access as trusted; the plugin cannot confine Pi workers. Never pass the relay key to site containers.
+2. Configure the **Pi server process**, not a project file, with the following. Restart Pi to change them. Use a dedicated development host without production credentials. Treat anyone with host shell access as trusted; the plugin cannot confine Pi workers. Never pass the relay key to website containers.
 
    | Name | Value |
    |---|---|
    | `PI_DOABLE_PROJECT` | Exact Coding project workspace ID, not Global, a session or a path |
    | `PI_DOABLE_PI_ORIGIN` | Pi's exact browser HTTPS origin, no trailing slash |
-   | `PI_DOABLE_ORIGIN` | Dedicated preview HTTPS origin on another host, preferably a separate site |
+   | `PI_DOABLE_ORIGIN` | Dedicated preview HTTPS origin on another host, preferably a separate registrable domain |
    | `PI_DOABLE_PORT` | Unused gateway port on 127.0.0.1, e.g. `8787` |
    | `PI_DOABLE_UPSTREAM` | Trusted relay, e.g. `http://127.0.0.1:5174` |
    | `PI_DOABLE_RELAY_KEY` | Same secret as the trusted relay: 32 random bytes encoded as 64 lowercase hex digits |

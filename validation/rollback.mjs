@@ -40,7 +40,7 @@ export async function draftFlow({
   const open = async (name, heading) => {
     const { page, context } = viewer
     await page.goto(viewer.path)
-    await page.getByRole('searchbox', { name: 'Search sites' }).fill(name)
+    await page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
     await button(page, 'Prepare production').click()
     const link = page.getByRole('link', { name: 'Open production in new tab' })
     const [tab] = await Promise.all([context.waitForEvent('page'), link.click()])
@@ -92,15 +92,15 @@ export async function draftFlow({
     )
     const name = 'Open Studio',
       heading = 'Saturday print club'
-    const selectSite = (name) => page.getByRole('searchbox', { name: 'Search sites' }).fill(name)
+    const selectSite = (name) => page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
     const create = async (name) => {
       await page.goto(editor.path)
-      await button(page, 'New site').click()
-      await page.getByLabel('Site name').fill(name)
+      await button(page, 'New website').click()
+      await page.getByLabel('Website name').fill(name)
       await page
         .getByLabel('Campaign brief')
         .fill('Small group workshops every Saturday. Materials included.')
-      await button(page, 'Create site').click()
+      await button(page, 'Create website').click()
       await page.getByRole('heading', { name, exact: true }).waitFor()
       await selectSite(name)
       await button(page, 'Edit session draft').click()

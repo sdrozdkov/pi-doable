@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { ids } from '@earendil-works/pi-roam/v1/testing'
-import { siteFixture } from './site-fixture.ts'
+import { websiteFixture } from './website-fixture.ts'
 
 it('only maintainers publish immutable packages with retrievable source', async (t) => {
-  const { k, project, creator, reader, thing } = await siteFixture(t)
+  const { k, project, creator, reader, thing } = await websiteFixture(t)
   const editor = await k.person('Maintainer')
   const party = { kind: 'person', person: editor.person } as const
   await k.role(project, project, party, 'editor')

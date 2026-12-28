@@ -1,3 +1,4 @@
+import { expectForbidden } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { mkdirSync } from 'node:fs'
@@ -10,7 +11,15 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
   }
   page.setDefaultTimeout(12000)
   await page.goto(pi + path)
-  const create = page.getByRole('button', { name: 'New site' })
+  const heading = page.getByRole('heading', { level: 1, name: 'Websites', exact: true })
+  await heading.waitFor()
+  const checkWidth = async (control) => {
+    await control.waitFor()
+    const box = await control.boundingBox()
+    assert(box && box.width > 0 && box.x >= 0 && box.x + box.width <= width)
+    console.log('Catalog viewport', width, 'control width', box.width)
+  }
+  const create = page.getByRole('button', { name: 'New website' })
   if (role === 'participant') {
     for (const [name, goal] of [
       ['Field Notes', 'A monthly journal of quiet places and wild trails.'],
@@ -18,16 +27,17 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
     ]) {
       if (name === 'Field Notes') {
         await page.getByText(/Suggested in chat/).waitFor()
-        assert.equal(await page.getByLabel('Site name').inputValue(), name)
+        assert.equal(await page.getByLabel('Website name').inputValue(), name)
         assert.equal(await page.getByLabel('Campaign brief').inputValue(), goal)
         await page.getByLabel('Call to action').fill('   ')
+        await checkWidth(page.getByLabel('Website name'))
         await shot(page, 'brief')
       } else {
         await create.click()
-        await page.getByLabel('Site name').fill(name)
+        await page.getByLabel('Website name').fill(name)
         await page.getByLabel('Campaign brief').fill(goal)
       }
-      await page.getByRole('button', { name: 'Create site' }).click()
+      await page.getByRole('button', { name: 'Create website' }).click()
       await page.getByRole('heading', { name }).waitFor()
     }
     await page
@@ -41,13 +51,15 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
     )
     assert.equal(await create.count(), 0)
     const count = await page.getByRole('button', { name: 'Prepare preview' }).count()
-    console.log('Focused site count', count)
+    console.log('Focused website count', count)
     assert.equal(count, 1)
     await page.getByRole('heading', { name: 'Open Studio' }).waitFor()
     await shot(page, 'catalog')
   }
   const name = width < 500 ? 'Field Notes' : 'Open Studio'
-  await page.getByRole('searchbox').fill(name)
+  const search = page.getByRole('searchbox', { name: 'Search websites' })
+  await checkWidth(search)
+  await search.fill(name)
   const prepare = page.getByRole('button', { name: 'Prepare preview' })
   await prepare.click()
   const open = page.getByRole('link', { name: 'Open preview in new tab' })
@@ -64,7 +76,7 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
   origin = new URL(await open.getAttribute('href')).origin
   assert(origin.endsWith('.' + parent))
   const probe = await context.newPage()
-  assert.equal((await probe.goto(origin)).status(), 403)
+  await expectForbidden(probe, origin + '/', () => probe.goto(origin))
   await probe.close()
   const [tab] = await Promise.all([context.waitForEvent('page'), open.click()])
   await tab.getByRole('heading', { name }).waitFor()
@@ -85,7 +97,7 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
   assert.match(await read('/robots.txt'), /Disallow: \//)
   assert.match(await read('/sitemap.xml'), /<urlset/)
   if (role === 'viewer') {
-    await page.getByRole('searchbox').fill('Field Notes')
+    await page.getByRole('searchbox', { name: 'Search websites' }).fill('Field Notes')
     await prepare.click()
     await open.waitFor({ timeout: 90000 })
     const [other] = await Promise.all([context.waitForEvent('page'), open.click()])

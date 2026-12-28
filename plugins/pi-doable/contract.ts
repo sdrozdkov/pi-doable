@@ -12,9 +12,9 @@ import {
   str,
   viewer,
 } from '@earendil-works/pi-roam/v1'
-import { sites } from './plugin.ts'
+import { websites } from './plugin.ts'
 
-export const messages = sites.messages({
+export const messages = websites.messages({
   en: {
     publish: 'Publish to staging',
     routeMismatch: 'Live route mismatch: no release history for this target.',
@@ -23,14 +23,14 @@ export const messages = sites.messages({
     review: 'Review shared revision',
     reviewFailed: 'Review unavailable. Check the comment and refresh the shared revision.',
     configureHook: 'Approve preview webhooks',
-    integrationError: 'Connection unavailable. Check site approvals and refresh.',
+    integrationError: 'Connection unavailable. Check website approvals and refresh.',
     draft: 'Edit session draft',
     draftFailed: 'Draft unavailable or changed. Reopen it in your session and try again.',
     title: 'Shared starter',
-    catalog: 'Landing sites',
-    createSite: 'Create site',
+    catalog: 'Websites',
+    createSite: 'Create website',
     manage: 'Manage design systems',
-    designError: 'Check the adaptation, version and current site pin. Refresh before retrying.',
+    designError: 'Check the adaptation, version and current website pin. Refresh before retrying.',
     failed: 'Check the brief, unique identifier, version and project configuration, then retry.',
     preview: 'Preview',
     prepare: 'Prepare preview',
@@ -38,14 +38,14 @@ export const messages = sites.messages({
     denied: 'Preview unavailable. Check project access and host configuration.',
   },
 })
-export const PreviewView = sites.view('preview')
+export const PreviewView = websites.view('preview')
 export const Ticket = obj({
   origin: str(),
   code: str(),
   revision: opt(str()),
   linkWindowMs: opt(num()),
 })
-export const Preview = sites.thing('preview', {
+export const Preview = websites.thing('preview', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
@@ -134,7 +134,7 @@ export const Review = obj({
   comments: arr(Feedback),
 })
 const ConnectionList = obj({ available: arr(str()), bound: arr(str()), inactive: arr(str()) })
-export const Catalog = sites.thing('catalog', {
+export const Catalog = websites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
@@ -246,4 +246,4 @@ export const Catalog = sites.thing('catalog', {
     },
   },
 })
-export const CatalogView = sites.view('catalog')
+export const CatalogView = websites.view('catalog')

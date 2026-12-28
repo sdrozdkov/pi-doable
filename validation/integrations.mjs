@@ -70,10 +70,10 @@ export async function draftFlow({
     }
   }
   await page.goto(path)
-  await button('New site').click()
-  await page.getByLabel('Site name').fill('Open Studio')
+  await button('New website').click()
+  await page.getByLabel('Website name').fill('Open Studio')
   await page.getByLabel('Campaign brief').fill('Print a first edition by hand.')
-  await button('Create site').click()
+  await button('Create website').click()
   await page.getByRole('heading', { name: 'Open Studio' }).waitFor()
   const approve = (enabled) =>
     server.host.root(
@@ -109,7 +109,7 @@ export async function draftFlow({
   await assert.rejects(suggest(), { code: 'forbidden' })
   assert.equal(await ownerAction('hookProposal'), 'signup')
   await approve(true)
-  console.log('Approved site hook')
+  console.log('Approved website hook')
   await button('Edit session draft').click()
   const link = page.getByRole('link', { name: 'Open draft in new tab' })
   await link.waitFor({ timeout: 90000 })
@@ -225,7 +225,7 @@ export async function draftFlow({
   await admin.getByText('Preview integrations', { exact: true }).click()
   await admin.getByText('Admin · Custom test webhook', { exact: true }).click()
   const slug = admin.getByLabel('Public event slug')
-  const submit = button('Approve for site', admin)
+  const submit = button('Approve for website', admin)
   await admin.getByRole('link', { name: 'Open draft in new tab' }).waitFor({ timeout: 90000 })
   await button('Bind Client analytics', admin).waitFor()
   for (const event of ['', '1test', 'Trial', 'https://invalid.test']) {

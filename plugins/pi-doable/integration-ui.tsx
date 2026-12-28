@@ -99,7 +99,7 @@ export function Integrations({ held, id }: Props) {
                   type="button"
                   onClick={() => configure(hook, false)}
                 >
-                  Revoke for site
+                  Revoke for website
                 </button>
               )}
             </div>
@@ -109,7 +109,7 @@ export function Integrations({ held, id }: Props) {
         <details>
           <summary>Admin · Custom test webhook</summary>
           <p>
-            Approve one fixed event for all drafts of this site. Uses the host’s test receiver only.
+            Approve one fixed event for all drafts of this website. Uses the host’s test receiver only.
           </p>
           <button type="button" disabled={action.pending} onClick={allow}>
             Allow one suggestion
@@ -127,7 +127,7 @@ export function Integrations({ held, id }: Props) {
             disabled={action.pending || !eventName.test(event)}
             onClick={() => configure(event, true)}
           >
-            Approve for site
+            Approve for website
           </button>
         </details>
       )}
