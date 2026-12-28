@@ -11,3 +11,11 @@ export async function expectForbidden(page, url, navigate) {
   ])
   assert.equal(response.status(), 403)
 }
+
+export async function createWebsite(page, name, brief) {
+  await page.getByRole('button', { name: 'New website', exact: true }).click()
+  await page.getByLabel('Website name').fill(name)
+  await page.getByLabel('Campaign brief').fill(brief)
+  await page.getByRole('button', { name: 'Create website', exact: true }).click()
+  await page.getByRole('heading', { name, exact: true }).waitFor()
+}

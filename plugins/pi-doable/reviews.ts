@@ -16,7 +16,7 @@ export function reviewFailed() {
 
 export async function reviewRevision(repo: string, id: string) {
   const revision = await git(repo, ['rev-parse', 'HEAD'])
-  if (!(await listWebsites(repo, revision)).some((site) => site.id === id)) throw reviewFailed()
+  if (!(await listWebsites(repo, revision)).some((website) => website.id === id)) throw reviewFailed()
   return revision
 }
 

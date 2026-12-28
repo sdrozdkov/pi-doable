@@ -79,3 +79,10 @@ UPGRADE_SMOKE=1 sh catalog.sh
 ```
 
 The first browser workflow checks creation, search and separate-tab Preview at 375 and 1280 CSS px. The upgrade replay loads the pinned plugin and starter in a temporary test server, saves a website, comment and private draft as a Participant, then restarts with the current plugin and starter. It reopens the same catalog in the same session, previews both versions, adds a sibling and verifies Viewer access to the original shared website. No live installation is needed. To audit terminology from the repository root, run `git grep -in landing -- ':!evidence' ':!docs/research'` and compare against the exceptions above; this also checks tracked hidden skills and camel-case variants.
+
+For a deeper upgrade check, repeat with disposable data in both the baseline workspace and an older layout (commit only the `sites/` tree before making drafts):
+
+1. In the baseline catalog, create `2026 Landing sites — été 🌿` with custom copy. Record its card, shared revision, `git rev-parse HEAD:sites/site-2026-landing-sites-t` in the disposable repository, and the grants for two Participants and a Viewer. Have the Viewer comment on that revision.
+2. Save three distinct drafts: one Participant in two sessions, the other in the first session. Record each draft including its base and version. Capture the review and both targets’ release histories, including any blocked and rollback records. Use a populated disposable fixture to check nonempty history; do not publish to a real target.
+3. Reload the same project with the current plugin and starter. Search as the Viewer with `LANDING SITES`. Compare the entire card, grants, review, drafts and ordered histories with the originals, including historical messages. HEAD must not move.
+4. Create a sibling, reload and check both cards. The original subtree hash and histories must be unchanged, the lockfile must include the original importer, and the sibling must have empty history. Only the shared revision should change in the drafts. Save with a pre-upgrade version and check that neither HEAD nor the other Participant’s copy changes.

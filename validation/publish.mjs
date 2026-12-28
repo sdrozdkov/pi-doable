@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync, copyFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
+import { createWebsite } from './navigation.mjs'
 
 async function run({
   previews: [a, b, v],
@@ -51,13 +52,11 @@ async function run({
       },
     ])
   await a.page.goto(a.path)
-  await button(a, 'New website').click()
-  await a.page.getByLabel('Website name').fill('Open Studio')
-  await a.page
-    .getByLabel('Campaign brief')
-    .fill('A Saturday workshop in paper, ink and hand-bound books.')
-  await button(a, 'Create website').click()
-  await a.page.getByRole('heading', { name: 'Open Studio' }).waitFor()
+  await createWebsite(
+    a.page,
+    'Open Studio',
+    'A Saturday workshop in paper, ink and hand-bound books.',
+  )
   const base = refs()
   console.log('Website created')
   await server.host.root(

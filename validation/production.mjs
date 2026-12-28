@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
+import { createWebsite } from './navigation.mjs'
 
 export async function draftFlow({
   previews: [participant, editor, viewer],
@@ -40,13 +41,7 @@ export async function draftFlow({
   }
   const publish = async (name, heading) => {
     await page.goto(editor.path)
-    await button(page, 'New website').click()
-    await page.getByLabel('Website name').fill(name)
-    await page
-      .getByLabel('Campaign brief')
-      .fill('Small group workshops every Saturday. Materials included.')
-    await button(page, 'Create website').click()
-    await page.getByRole('heading', { name, exact: true }).waitFor()
+    await createWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
     await page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
     const base = head()
     await button(page, 'Edit session draft').click()
