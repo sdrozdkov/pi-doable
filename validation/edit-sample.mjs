@@ -6,12 +6,11 @@ const get = async (path) => {
   if (!r.ok) throw Error('HTTP ' + r.status)
   return r.text()
 }
+const [, heading, layout] = process.argv
 const result = []
 for (const path of ['/', '/details']) {
   const start = performance.now()
   // Polling can observe JSON and JSX invalidations on different ticks.
-  const heading = process.argv[1]
-  const layout = heading === 'asset-heavy' ? 'gap-8' : heading === 'branded' ? 'gap-12' : 'gap-10'
   const matches = (html) => html?.includes(heading) && (path !== '/' || html.includes(layout))
   let html
   do {

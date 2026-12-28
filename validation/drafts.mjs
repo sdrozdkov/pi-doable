@@ -44,6 +44,18 @@ export async function draftFlow({
       })
   }
   const button = (p, name) => p.page.getByRole('button', { name, exact: true })
+  // Hold one real Review response in the browser, not the Catalog list.
+  // Pass every other frame through unchanged, including the next Refresh.
+  let holdReview
+  await b.page.routeWebSocket('**', (socket) => {
+    const upstream = socket.connectToServer()
+    upstream.onMessage((data) => {
+      if (holdReview && data.includes('history') && data.includes('revision')) {
+        holdReview(() => socket.send(data))
+        holdReview = undefined
+      } else socket.send(data)
+    })
+  })
   await a.page.goto(a.path)
   await createWebsite(
     a.page,
@@ -164,6 +176,13 @@ export async function draftFlow({
   await heading(b).fill('Still editing')
   await b.page.getByLabel('Search websites').fill('unmatched')
   await b.page.getByText('No matching websites.').waitFor()
+  const held = Promise.withResolvers()
+  holdReview = held.resolve
+  await button(b, 'Refresh').click()
+  const release = await Promise.race([
+    held.promise,
+    delay(3000).then(() => assert.fail('No Shared revision response to delay')),
+  ])
   const previous = refs().slice(0, 8)
   const other = await a.context.newPage()
   await other.goto(a.path)
@@ -174,12 +193,16 @@ export async function draftFlow({
   await button(b, 'Refresh').click()
   await button(b, 'All websites').click()
   await b.page.getByRole('heading', { name: 'Summer Studio' }).waitFor()
+  release()
   const expected = `Based on ${previous} · Shared now ${current}`
   const revision = b.page.getByText(/^Based on .*Shared now/)
-  await revision.waitFor()
+  await revision.waitFor({ timeout: 3000 }).catch(() => {
+    console.log('Expected after overlapping Refresh:', expected)
+    throw Error('Missing newer Shared revision')
+  })
   assert.equal(await revision.innerText(), expected)
   assert.equal(await heading(b).inputValue(), 'Still editing')
-  console.log('Updated shared revision without replacing dirty copy')
+  console.log('Overlapping refreshes updated Shared revision without replacing dirty copy')
   const afterCreate = refs()
   const closed = b.ws.waitForEvent('close', { timeout: 5000 })
   await store.unsetRole({ workspace, party: { kind: 'person', person: b.person }, caller: by }, ctx)

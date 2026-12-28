@@ -62,8 +62,12 @@ try {
   page.on('request', (request) => requests.push(request.resourceType()))
   let comparisons = 0,
     fitting = 0
-  for (const fixture of ['starter', 'branded', 'asset-heavy']) {
-    const heading = fixture === 'starter' ? copy.heading : fixture
+  const starterLayout = 'gap-10'
+  for (const { fixture, heading, layout } of [
+    { fixture: 'starter', heading: copy.heading, layout: starterLayout },
+    { fixture: 'branded', heading: 'branded', layout: 'gap-12' },
+    { fixture: 'asset-heavy', heading: 'asset-heavy', layout: 'gap-8' },
+  ]) {
     const t = performance.now()
     if (fixture !== 'starter') {
       writeFileSync(
@@ -73,7 +77,7 @@ try {
       writeFileSync(
         source,
         original
-          .replace('gap-10', fixture === 'branded' ? 'gap-12' : 'gap-8')
+          .replace(starterLayout, layout)
           .replace(
             '<Art />',
             fixture === 'branded' ? '<Art />' : `<img alt="Sample" src="${image}" />`,
@@ -82,7 +86,7 @@ try {
       writeFileSync(hero, JSON.stringify({ ...copy, heading, brand: brand.brand }))
     }
     const { result, css, current, cpu } = JSON.parse(
-      compose('exec', '-T', 'site', 'node', '--input-type=module', '-e', sample, heading),
+      compose('exec', '-T', 'site', 'node', '--input-type=module', '-e', sample, heading, layout),
     )
     console.log(
       heading,
