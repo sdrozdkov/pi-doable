@@ -171,6 +171,7 @@ export async function theme(repo: string, pin: string) {
   ).toString('base64')
   return {
     brand,
+    colors: { paper, ink, accent },
     guidance,
     css: `${face}:root {
   --brand-paper: ${paper}; --brand-ink: ${ink}; --brand-accent: ${accent};
