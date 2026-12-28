@@ -8,10 +8,10 @@ import { FeedbackLog, reviewRevision, reviewFailed, sharedHistory } from './revi
 import { eventName } from './hook-event.ts'
 import { connections, configureHook, previewIntegrations } from './integrations.ts'
 import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
-import { draftPreviews, sharedPreviews } from './shared.ts'
+import { draftPreviews, sharedPreviews, PreviewCapacity, PageFailure } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
 import type { Context, Static } from '@earendil-works/pi-roam/v1'
-import { adoptDesign, createWebsite, identifier, listWebsites } from './catalog.ts'
+import { adoptDesign, createWebsite, identifier, independentDesign, listWebsites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
@@ -58,7 +58,7 @@ const Gateway = websites.local('gateway', {
   version: 1,
   params: {},
   members: {
-    validate: method(obj({ tree: str(), paths: arr(str()) }), obj({})),
+    validate: method(obj({ tree: str(), paths: arr(str()) }), obj({ failure: opt(str()) })),
     issue: method(
       obj({
         person: PersonId,
@@ -73,6 +73,9 @@ const Gateway = websites.local('gateway', {
     ),
   },
 })
+
+class GenerationFailure extends Error {}
+class AccessLost extends Error {}
 
 function denied() {
   return forbidden('Preview unavailable', { message: messages.message('denied') })
@@ -132,9 +135,16 @@ export default defineFacet((host) => {
     return {
       validate: async ({ tree, paths }) => {
         const drafts = listener.value?.drafts
-        if (!drafts) throw denied()
-        await drafts.validate(tree, paths)
-        return {}
+        const unavailable = 'Preview is unavailable. Ask the host administrator to check the runtime.'
+        if (!drafts) return { failure: unavailable }
+        try {
+          await drafts.validate(tree, paths)
+          return {}
+        } catch (error) {
+          if (error instanceof PreviewCapacity) return { failure: 'Preview is at capacity. Try again later without changing the website.' }
+          if (error instanceof PageFailure) return { failure: 'A page failed to render. Review the page data before retrying.' }
+          return { failure: unavailable }
+        }
       },
       issue: async ({ person, workspace, thing, site, draft, checkpoint, target }) => {
         const runtime = listener.value
@@ -600,32 +610,48 @@ export default defineFacet((host) => {
           })
         },
         generate: async (input, ctx) => {
-          if (caller.kind !== 'agent' || caller.session !== workspace) throw denied()
-          const repo = await access('propose')
-          // The configured repository has one Pi writer. Serialize allocation
-          // through binding (including legacy creates); failed work reserves nothing.
-          return withDraftLock(repo, async () => {
-            const row = association()
-            if (!row?.owner || (row.id && !row.checkpoint)) throw denied()
-            const owner = { kind: 'person', person: row.owner } as const
-            await access('createSite', owner)
-            if (row.checkpoint) return {}
+          // Never infer a requester from a worker or from who made the session.
+          if (caller.kind !== 'person') throw denied()
+          const authorize = async () => {
             try {
-              const reserved = new Set(sessions.value.value.flatMap(r => r.id ? [r.id] : []))
-              const first = await generate(repo, workspace, owner.person, input, reserved,
-                async (tree, paths) => { await gateway.validate({ tree, paths }, ctx) })
-              await access('createSite', owner)
-              await access('propose')
-              await sessions.update(rows => {
-                const current = rows.find(r => r.session === workspace)
-                if (!current || current.id || rows.some(r => r.id === first.id)) throw denied()
-                Object.assign(current, first)
-                return rows
-              }, ctx)
-              return {}
+              return await access('createSite')
             } catch {
-              throw invalid('args', 'Could not check the website. Check page data, design pin and Preview capacity, then retry.')
+              throw forbidden('Creation access unavailable. Ask a project Admin to check your role.')
             }
+          }
+          const repo = await authorize()
+          return withDraftLock(repo, async () => {
+            await authorize()
+            const row = association()
+            // Pre-upgrade sessions without an owner marker are confirmed-only.
+            if (!row?.owner || (row.id && (!row.checkpoint || row.owner !== caller.person)))
+              throw forbidden('Private creation unavailable. Check your access or use a new Website session.')
+            if (row.checkpoint) return {}
+            if (input.designSystem && input.designSystem !== 'starter@1.0.0') {
+              const pin = await theme(repo, input.designSystem).catch(() => undefined)
+              if (!pin || (input.brand && input.brand.trim() !== pin.brand))
+                throw invalid('args', 'Check the design pin and brand against available versions.')
+            }
+            const reserved = new Set(sessions.value.value.flatMap(r => r.id ? [r.id] : []))
+            const first = await generate(repo, workspace, caller.person, input, reserved,
+              async (tree, paths) => {
+                const { failure } = await gateway.validate({ tree, paths }, ctx)
+                if (failure) throw new GenerationFailure(failure)
+                await authorize().catch(() => { throw new AccessLost() })
+                ctx.abortSignal?.throwIfAborted()
+              }).catch(error => {
+                if (error instanceof AccessLost) throw forbidden('Creation access changed. Ask a project Admin to check your role.')
+                if (error instanceof GenerationFailure) throw invalid('args', error.message)
+                throw invalid('args', 'Could not prepare the website. Check page data and section identifiers before retrying.')
+              })
+            await authorize()
+            await sessions.update(rows => {
+              const current = rows.find(r => r.session === workspace)
+              if (!current || current.id || rows.some(r => r.id === first.id)) throw denied()
+              Object.assign(current, first, { owner: caller.person })
+              return rows
+            }, ctx)
+            return {}
           })
         },
         suggest: async (brief) => {
@@ -687,7 +713,7 @@ export default defineFacet((host) => {
             await access('createSite')
             const site = (await listWebsites(repo, row.checkpoint)).find(s => s.id === row.id)
             if (!site) throw denied()
-            const suggestedPins = site.designSystem === 'Independent'
+            const suggestedPins = site.designSystem === independentDesign
               ? (await designs(repo)).filter(d => d.brand.toLowerCase() === site.brand.toLowerCase()).map(d => d.pin)
               : []
             return { project, creating: false, id: site.id, name: site.name,
@@ -700,6 +726,7 @@ export default defineFacet((host) => {
           return {
             project: process.env.PI_DOABLE_PROJECT as WorkspaceId,
             creating: !!row && !row.id,
+            ...(row && !row.id && !row.owner && { confirmedOnly: true }),
             ...(caller.kind === 'person' && selected !== row?.id && cards.some((s) => s.id === selected) && { selected }),
             ...(row?.id && { id: row.id, name: card ? card.name : row.id }),
           }
@@ -768,12 +795,15 @@ export default defineFacet((host) => {
         designs: async () => designs(await access('browse')),
         adoptDesign: async (request) =>
           designAction('createSite', (repo, person) => adoptDesign(repo, request, person)),
+        creationGuidance: ({ pin }) => designAction('createSite', async repo => ({
+          pin, untrustedGuidance: pin === 'starter@1.0.0' ? '' : (await theme(repo, pin)).guidance,
+        })),
         guidance: async () => {
           const repo = await access('propose')
           const selected = (await listWebsites(repo)).find((website) => website.id === focus.get(key))
           if (!selected) throw denied()
           const pin = selected.designSystem
-          if (pin === 'starter@1.0.0' || pin === 'Independent') return { pin, untrustedGuidance: '' }
+          if (pin === 'starter@1.0.0' || pin === independentDesign) return { pin, untrustedGuidance: '' }
           const design = await theme(repo, pin)
           if (design.brand !== selected.brand) throw denied()
           return { pin, untrustedGuidance: design.guidance }

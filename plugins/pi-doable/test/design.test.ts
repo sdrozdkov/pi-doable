@@ -88,3 +88,18 @@ it('only maintainers publish immutable packages with retrievable source', async 
     await assert.rejects(ref.publishDesign!({ source: source.replace(pin, 'cove@3.0.0') }, c))
   })
 })
+
+it('a Participant can read just the requested pin’s untrusted guidance before any site exists', async t => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  const editor = await k.person('Maintainer')
+  await k.role(project, project, { kind: 'person', person: editor.person }, 'editor')
+  const source = readFileSync('../../validation/fixtures/cove.json', 'utf8')
+  await k.holding(editor, project, thing, (ref, c) => ref.publishDesign!({ source }, c))
+  await k.holding(creator, project, thing, async (ref, c) => {
+    const pin = 'cove@1.0.0'
+    assert.deepEqual(await ref.creationGuidance!({ pin }, c), {
+      pin, untrustedGuidance: 'Use an editorial voice. Give headlines room; reserve rust for actions.',
+    })
+    await assert.rejects(ref.creationGuidance!({ pin: 'cove@2.0.0' }, c))
+  })
+})

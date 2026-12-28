@@ -113,6 +113,9 @@ async function start(input: Source, cleanup: Cleanup) {
   }
 }
 
+export class PreviewCapacity extends Error {}
+export class PageFailure extends Error {}
+
 // Count launches and stopping projects against capacity, and invalidate old
 // grants before teardown: a loopback port can later belong to another relay.
 function pool(limit: number, idle: number) {
@@ -157,7 +160,7 @@ function pool(limit: number, idle: number) {
         entry = active.get(key)
       }
       if (!entry) {
-        if (active.size >= limit) throw Error('Preview capacity reached')
+        if (active.size >= limit) throw new PreviewCapacity('Preview capacity reached')
         const cleanup: Cleanup = {}
         entry = { cleanup, pending: start(input, cleanup) }
         active.set(key, entry)
@@ -223,6 +226,11 @@ export async function draftPreviews(repo: string) {
     if ((await readdir(dir)).includes('compose.yaml')) await runner(dir, project).close()
     else await rm(dir, { recursive: true, force: true })
   }
+  // Stop every orphan runner before removing its bind-mounted source.
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    if (entry.isDirectory() && /^check-[A-Za-z0-9]{6}$/.test(entry.name))
+      await rm(join(root, entry.name), { recursive: true, force: true })
+  }
   return {
     // One-shot generation gate: check the exact staged site, not a mutable
     // worktree. Use the same constrained pool and never issue a launch grant.
@@ -237,7 +245,7 @@ export async function draftPreviews(repo: string) {
             headers: { authorization: route.authorization, accept: 'text/html' },
             redirect: 'error', signal: AbortSignal.timeout(10000),
           })
-          if (!reply.ok || !(await reply.text()).includes('<h1')) throw Error('Page failed validation')
+          if (!reply.ok || !(await reply.text()).includes('<h1')) throw new PageFailure('Page failed validation')
         }
       } finally {
         await drafts.release(dir)

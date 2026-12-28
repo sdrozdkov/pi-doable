@@ -217,6 +217,7 @@ try {
     ],
   })
   const previews = []
+  let editorPage
   for (const [role, width] of websiteSessions ? [['editor', 1280], ['participant', 375]] : drafts
     ? [
         ['participant', 375],
@@ -261,10 +262,12 @@ try {
     if (websiteSessions) {
       const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
       if (generation) {
-        await (await import('./generation.mjs')).generateFlow({ page, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
-          script: website => testModelProvider(server, { workspace, by, script: [
-            callAnswer('codemode', { code: `return tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, website })})` }),
-            'Generation request finished.',
+        if (role === 'editor') { editorPage = page; continue }
+        const editor = (await store.persons(ctx)).find(p => p.name === 'editor')
+        await (await import('./generation.mjs')).generateFlow({ editor, editorPage, page, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
+          script: () => testModelProvider(server, { workspace, by, script: [
+            callAnswer('codemode', { code: `return tools.doable__sites__catalog__current(${JSON.stringify({ catalog: thing })})` }),
+            'Private generation unavailable in chat.',
           ] }, ctx),
           changeRole: role => store.setRole({ workspace, party: { kind: 'person', person: member.person },
             role, source: by, by, caller: by }, ctx),
