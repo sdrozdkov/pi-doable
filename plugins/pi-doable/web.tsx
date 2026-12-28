@@ -166,8 +166,9 @@ function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, read
       searchBox.current?.select()
     }
   }, [current])
-  // Library is keyed by visit; keep the destination pending through failed finds.
-  const pendingSite = useRef(route.value.startsWith('site-') ? route.value.split('/')[0].slice('site-'.length) : '')
+  // Consume the entry route once per visit, after a successful find.
+  // An empty route requests remembered focus; undefined means already consumed.
+  const pendingRoute = useRef<string | undefined>(route.value)
   async function load() {
     if (!browse) return
     rename(undefined)
@@ -192,11 +193,12 @@ function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, read
       }
       const available = await action.run((ctx) => browse.designs(ctx))
       if (available.kind === 'done') setDesigns(available.value)
-      const id = pendingSite.current
-      if (id) {
-        pendingSite.current = ''
+      const entry = pendingRoute.current
+      pendingRoute.current = undefined
+      if (entry?.startsWith('site-')) {
+        const id = entry.split('/')[0].slice('site-'.length)
         if (result.value.some(s => s.id === id && !s.archived)) openWebsite(id)
-      } else if (!route.value) {
+      } else if (entry === '') {
         const chosen = await action.run((ctx) => browse.focus(ctx))
         if (chosen.kind === 'done' && result.value.some((s) => s.id === chosen.value && (!s.archived || info.kind === 'done' && info.value.id === s.id)))
           openWebsite(chosen.value)
