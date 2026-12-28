@@ -9,6 +9,8 @@ Playwright captured these unmodified viewports on `4dda064` plus the capture hoo
 
 **Actual: passed, exit 0.** Both images decoded in each view. For `city`, the browser verified a nonuniform 512 × 320 thumbnail and 24 px favicon width. Requesting a thumbnail for the Editor’s saved Personal draft returned no image. The replay also passed empty states, retry, keyboard navigation, Brand and ID filtering, return focus and retained search, unsent comment recovery, release history, brief exit guards, rename, archive and restore.
 
+**Replay update (#21 / #24):** The PNGs above predate per-target status. The current discovery replay also checks Viewer Grid and List when route observations fail, then verifies confirmed absence and unconfigured production in both accessible descriptions. See the [identity replay](../24/README.md#replay) for a disabled target that still has a route. Omit `REDESIGN_EVIDENCE` to preserve these historical PNGs.
+
 ## Replay from the repository root
 
 Use a disposable checkout with [plugin and validation dependencies](../../README.md) and [local capture prerequisites](../../plugins/pi-doable/catalog.md#disposable-replay-from-repository-root). Tested with Node 26.15.1, Pi Roam 1.12.0, Docker Compose v2 and Chromium headless shell. Requires Git, OpenSSL, GNU `timeout` and a local Docker daemon.

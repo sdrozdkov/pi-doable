@@ -137,7 +137,16 @@ async function run({
     process.env.PI_DOABLE_STAGING = 'off'
     await v.page.reload()
     await button(v, 'Archived websites').click()
-    await button(v, 'Open Book arts · open-studio').click()
+    const card = button(v, 'Open Book arts · open-studio')
+    for (const view of ['Grid', 'List']) {
+      await button(v, view).click()
+      await card.getByText(/Shared /).waitFor()
+      const summary = await card.innerText()
+      assert.doesNotMatch(summary, /Not published/i)
+      assert.match(summary, /Staging: routed \(disabled\) · Production: no route \(unconfigured\)/)
+    }
+    console.log('PASS archived Viewer Grid and List retain observed staging route while disabled')
+    await card.click()
     await v.page.getByText('Deployment targets', { exact: true }).waitFor()
     assert.equal(await button(v, 'Staging releases').count(), 1, 'Viewer lost disabled staging history')
     await button(v, 'Staging releases').click()

@@ -42,6 +42,8 @@ DRAFTS=1 PUBLISH_FLOW=rollback RESTORE_SMOKE=1 REDESIGN_EVIDENCE=24 timeout -k 1
 GENERATION=edit PUBLISH_FLOW=disabled REDESIGN_EVIDENCE=24 timeout -k 10 390 sh validation/catalog.sh
 ```
 
+**Replay update (#21 / #24):** The current `PUBLISH_FLOW=identity` replay additionally checks the archived Viewer’s Grid and List before opening disabled staging history. Staging must still report the observed route, independently of deployment settings. The linked historical captures predate these assertions. See [discovery](../21/README.md) for failed observations and confirmed absence.
+
 ## Retrospective baseline and review checks
 
 The original pre-change operation run skipped both opt-in Compose tests. For the missing comparison, `git worktree add --detach <temporary-directory> 5680f2cd98395f83f9133874e7a2e99e099bc4f7` and install the same dependencies there. From that clean worktree, use the isolated HOME and `ops` definition above and run the exact `PUBLISH_SMOKE=1 ops …` command. For the 35-test operation comparison (two opt-in skips), run `ops test/{publish,production,rollback,release-bindings}.test.ts` instead of the five-file command: `5680f2c` has no `provider.test.ts`. Both original Compose tests passed in 48.394 s total: exact confirmed commit and image (33.648 s), and broken build/types/links never advancing shared (13.962 s). This is a later run on unchanged code, not a claim the original implementation process ran them first.
