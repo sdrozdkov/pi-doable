@@ -1,4 +1,4 @@
-// Disposable browser host only; invoke through edit-widget.test.ts.
+// Disposable browser host only; see evidence/14 for the isolated screenshot replay.
 import { sampleAssets } from './edit-assets.mjs'
 import { chromium } from 'playwright'
 import { join } from 'node:path'
@@ -12,6 +12,20 @@ const { BACKGROUND_CONTEXT: ctx, Workspace, sessionOf } = await api('index')
 const { WidgetKind } = await import(
   pathToFileURL(join(process.env.ROAM_ROOT, 'dist/plugins/html-widgets/contract.js'))
 )
+// Only the synthetic Widget toolbar and fixture; exclude session and browser chrome.
+async function capture(page, version, name) {
+  if (process.env.REDESIGN_EVIDENCE !== '14' || process.env.EDIT_WIDGET !== '1') return
+  const view = page.locator(`[data-html-widgets-view="${version}"]`)
+  await view.waitFor()
+  const box = await view.boundingBox()
+  assert(box)
+  await page.screenshot({
+    path: join('../evidence/14', `${name}.png`),
+    clip: { ...box, width: Math.min(box.width, 640), height: Math.min(box.height, 210) },
+    animations: 'disabled',
+  })
+}
+
 let server, browser
 try {
   server = await testServer({ plugins: [TEST_MODEL_PROVIDER] }, ctx)
@@ -195,6 +209,7 @@ try {
   await pick.click()
   const disclosure = frame(page).getByText('Send selection to Pi: Hero / Heading')
   await disclosure.waitFor()
+  await capture(page, 3, 'selection')
   await frame(viewer.page).getByText('Sample one').waitFor()
   await as(author.principal, async (widget, c) => {
     await assert.rejects(widget.writeVersion({ html: 'é'.repeat(1048577) }, c))
@@ -203,6 +218,7 @@ try {
   await frame(page).getByText('Refresh').waitFor()
   await frame(viewer.page).getByText('Sample one').waitFor()
   assert(await disclosure.isHidden())
+  await capture(page, 4, 'refresh')
   console.log('refresh reset selection')
   console.log('oversize refused; pinned v1 held across update')
   console.log(
@@ -307,6 +323,7 @@ try {
   await sideTab.waitFor()
   await frame(sessionPage).getByText('Later').waitFor()
   console.log('closed through v5; native reference reopened newest v5')
+  await capture(sessionPage, 5, 'reopened')
   gate.resolve()
   assert.equal(await older, 6)
   await frame(page).getByText('Earlier').waitFor()
@@ -316,6 +333,8 @@ try {
   assert.equal(final.html, '<p>Earlier</p>')
   await frame(viewer.page).getByText('Sample one').waitFor()
   console.log('older completion replaced newer')
+  await capture(sessionPage, 6, 'stale')
+  await capture(viewer.page, 1, 'pinned')
   for (const [name, place] of [
     ['same', session],
     ['parallel', parallel],
