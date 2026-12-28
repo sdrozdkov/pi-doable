@@ -51,7 +51,15 @@ export async function editDraft(
       await mkdir(join(dir, '..'), { recursive: true, mode: 0o700 })
       await git(repo, ['worktree', 'add', '--detach', dir, checkpoint ?? shared])
     }
-    const base = await git(dir, ['rev-parse', 'HEAD'])
+    let base = await git(dir, ['rev-parse', 'HEAD'])
+    if (person === null && checkpoint && checkpoint !== base) {
+      // Late Preview requests must not roll a live worktree backwards.
+      // Refresh only source; binding references belong to the person action.
+      await git(dir, ['merge-base', '--is-ancestor', base, checkpoint])
+      await git(dir, ['restore', `--source=${checkpoint}`, '--staged', '--worktree', '--', `sites/${id}/src`])
+      await git(dir, ['update-ref', 'HEAD', checkpoint, base])
+      base = checkpoint
+    }
     const file = join(src, 'hero.en.json')
     for (const p of [dir, join(dir, 'sites'), join(dir, 'sites', id), src])
       if (!(await lstat(p)).isDirectory()) throw Error('Unsafe directory')

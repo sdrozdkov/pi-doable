@@ -26,7 +26,7 @@ for (const name of Object.keys(process.env))
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
-const generation = attachments || (process.env.GENERATION === '1' && process.env.CATALOG === '1')
+const generation = attachments || (['1', 'iterate'].includes(process.env.GENERATION) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -134,8 +134,8 @@ try {
     PI_DOABLE_PORT: String(port),
     ...((generation || drafts || upgrade) && {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
-      PI_DOABLE_IDLE_SECONDS: integrations || generation ? '120' : '16',
-      PI_DOABLE_DRAFT_LIMIT: generation ? '1' : '2',
+      PI_DOABLE_IDLE_SECONDS: process.env.GENERATION === 'iterate' ? '40' : integrations || generation ? '120' : '16',
+      PI_DOABLE_DRAFT_LIMIT: process.env.GENERATION === 'iterate' ? '2' : generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {
@@ -293,7 +293,38 @@ try {
               return 'Retried checkpoint: ' + result.checkpoint
             ` }),
             'Retry checked.',
+            callAnswer('codemode', { code: `
+              const catalog = ${JSON.stringify(thing)}
+              const {id, checkpoint: base} = await tools.doable__sites__catalog__current({catalog})
+              const {input} = await tools.doable__sites__catalog__resume({catalog,id,base})
+              input.heading = 'River Week'
+              input.composition = 'stack'
+              input.pages.push({slug:'visit',title:'Visit',sections:[{id:'arrival',kind:'faq',heading:'Getting here',items:[{id:'bus',title:'By bus',text:'Take the blue line.'}]}]})
+              return tools.doable__sites__catalog__revise({catalog,id,base,input,request:'visit-route',summary:'Added travel FAQ, stacked hero and changed headline.'})
+            ` }),
+            'Travel edit checked.',
+            callAnswer('codemode', { code: `
+              const catalog = ${JSON.stringify(thing)}
+              const {id, checkpoint: base} = await tools.doable__sites__catalog__current({catalog})
+              const {history} = await tools.doable__sites__catalog__resume({catalog,id,base})
+              return tools.doable__sites__catalog__restore({catalog,id,base,request:'bring-back',restore:history[0].checkpoint})
+            ` }),
+            'Restore checked.',
           ] }, ctx),
+          relocate: async (session, check) => {
+            // Keep the same direct inheritance and native worker ticks, but
+            // move both items to an unrelated disposable parent.
+            const to = await store.makeWorkspace({ workspace: store.pi, kind: 'pi.coding.project',
+              name: 'Other', input: { folder: server.home }, by }, ctx)
+            await store.moveWorkspace({ parent: workspace, workspace: session, to, caller: by }, ctx)
+            await store.move({ workspace: to, from: workspace, thing, caller: by }, ctx)
+            try {
+              await check()
+            } finally {
+              await store.move({ workspace, from: to, thing, caller: by }, ctx)
+              await store.moveWorkspace({ parent: to, workspace: session, to: workspace, caller: by }, ctx)
+            }
+          },
           workerAccess: (id, enabled) => {
             const party = { kind: 'agent', session: sessionOf(id) }
             return enabled

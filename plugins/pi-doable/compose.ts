@@ -138,6 +138,7 @@ import nav from '../navigation.en.json'
     const intro = imports + sectionImports.join('\n') + '\n'
     const content = sections.join('\n')
     const code = page.slug === 'index' ? `${intro}
+${input.previewTests ? `import { PreviewTests } from '../integrations'` : ''}
 ${input.signup ? `import { useState } from 'react'
 import signup from '../signup.en.json'` : ''}
 export const Route = createFileRoute('/')({ component: Home })
@@ -146,6 +147,7 @@ function Home() {
   return <main className="brand-surface">${nav}
     ${home}
     ${content}
+    ${input.previewTests ? '{import.meta.env.DEV && <PreviewTests />}' : ''}
   </main>
 }
 ` : `${intro}

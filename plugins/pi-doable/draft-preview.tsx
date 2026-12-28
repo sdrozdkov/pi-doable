@@ -24,7 +24,7 @@ export function useDraftPreview({ held, id, sessionDraft }: Props) {
     setState('resume')
     setTicket(undefined)
     const prepareTicket = startPreviewRequest()
-    const issued = await action.run((ctx) => edit.previewDraft({ id }, ctx))
+    const issued = await action.run((ctx) => edit.previewDraft({ id, sessionDraft }, ctx))
     if (issued.kind !== 'done') {
       setState('failed')
       return

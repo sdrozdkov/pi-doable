@@ -50,6 +50,7 @@ export function SessionHint({ workspace }: { workspace: WorkspaceId }) {
 function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, 'route'>) {
   const open = useGuardedLink()
   const action = useAction(held)
+  const checkpoint = useWatch(held.can.browse?.draftVersion)
   const ready = useWatch(held.can.browse?.privateReady)
   const bound = useWatch(held.can.browse?.bound)
   const version = useRevision()
@@ -61,7 +62,7 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
       if (current) setInfo(result.kind === 'done' ? result.value : undefined)
     })
     return () => { current = false }
-  }, [!!held.can.browse, bound, ready, version])
+  }, [!!held.can.browse, bound, ready, version, checkpoint])
   const project = useWorkspace(info?.checkpoint ? info.project : undefined, [])
   if (!info || !held.can.browse) return <SessionDisclosure />
   if (info.checkpoint) return <div>
@@ -72,6 +73,7 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
       ) : null}
   </div>
   return info.creating || info.id ? <div>
+    {info.id && <SessionDisclosure />}
     {info.creating && <span>{info.confirmedOnly
       ? 'This older session supports confirmed creation only. Choose Create from brief in Websites.'
       : <>Describe your website, attach references, or choose a design system.{' '}
@@ -90,7 +92,7 @@ function FirstDraft({ held, id, info }: { held: CatalogHold; id: string; info: S
   const action = useAction(held)
   async function share() {
     if (!info.checkpoint || !window.confirm(
-      `Share ${info.name} · ${id} (first checkpoint ${info.checkpoint.slice(0, 10)}) with the project? This will not deploy it.`,
+      `Share ${info.name} · ${id} (checkpoint ${info.checkpoint.slice(0, 10)}) with the project? This will not deploy it.`,
     )) return
     const result = await action.run(ctx => held.can.createSite!.shareFirst({ id, checkpoint: info.checkpoint! }, ctx))
     if (result.kind === 'done') refreshWebsites()
@@ -98,9 +100,10 @@ function FirstDraft({ held, id, info }: { held: CatalogHold; id: string; info: S
   return <div>
     <strong>{info.sessionDraft ? 'Session draft by Pi' : 'Private draft'}: {info.name} · {id}</strong> · {info.designSystem}.{' '}
     {!!info.suggestedPins?.length && <span>Suggested for this brand (not applied): {info.suggestedPins.join(', ')}. </span>}
+    {info.sessionDraft && <span>Checkpoint {info.checkpoint?.slice(0, 10)}</span>}{' '}
     {info.assumptions} Verify claims and placeholders.{' '}
     <DraftPreview held={held} id={id} sessionDraft={info.sessionDraft} />{' '}
-    <button disabled={action.pending} onClick={share}>Share first draft</button>
+    {!info.sharedBase && <button disabled={action.pending} onClick={share}>Share first draft</button>}
     <ErrorLine text={action.error} />
   </div>
 }
