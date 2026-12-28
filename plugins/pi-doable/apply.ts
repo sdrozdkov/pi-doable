@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { checkValue, type PersonId, type WorkspaceId, type ThingId, type Static } from '@earendil-works/pi-roam/v1'
-import { DraftCopy, Generation, type ApplyPlan } from './contract.ts'
+import { DraftCopy, RevisionInput, type ApplyPlan } from './contract.ts'
 import { Confirmations } from './confirmations.ts'
-import { draftLocation, readDraftCopy, withDraftLock } from './drafts.ts'
-import { reconcile } from './reconcile.ts'
+import { draftLocation, personalBase, readDraftCopy, withDraftLock } from './drafts.ts'
+import { pick, reconcile } from './reconcile.ts'
 import { withIndex, recompose } from './generation.ts'
 import { commitTree, git } from './git.ts'
 import { secret } from './publish.ts'
@@ -24,7 +24,11 @@ function copy(raw: string): Static<typeof DraftCopy> {
   return data
 }
 
-type Model = Static<typeof Generation>
+export async function heroAt(repo: string, id: string, rev: string) {
+  return copy(await git(repo, ['show', `${rev}:sites/${id}/src/hero.en.json`]))
+}
+
+type Model = Static<typeof RevisionInput>
 type Session = { sharedBase?: string; sessionDraft?: boolean; checkpoint?: string;
   revisions?: { record: { checkpoint: string }; input: Model }[] }
 type Models = {
@@ -71,6 +75,11 @@ async function applySession(scope: Scope & Models) {
     return plan
   }
   const input = reconcile(plan, before, mine.input, shared)
+  // The model's brand is a design setting, not the editable hero brand.
+  const prior = await heroAt(repo, id, base), current = await heroAt(repo, id, head)
+  for (const field of ['brand', 'audience'] as const) {
+    pick(plan, `Home · Hero · ${field}`, prior[field], prior[field], current[field])
+  }
   if (plan.conflicts.length || !plan.changes.length) return plan
   if (secret.test(JSON.stringify(input))) throw Error('Unsupported content')
   const tree = await recompose(repo, id, head, input)
@@ -95,12 +104,9 @@ export async function applyChanges(scope: Scope & Models) {
     // Use the most recently shared snapshot as the merge base, never
     // replacing the editor's checkout or staging its Preview bindings.
     const label = `Apply ${id} from ${key}`
-    const last = await git(repo, ['log', head, '--first-parent', '-1', '--format=%H', '--fixed-strings',
-      '--grep=' + label, `--grep=Publish ${id} from ${key}`])
-    const base = last ? await git(repo, ['rev-parse', last + '^2']) : original
+    const base = await personalBase(repo, id, key, head, original)
     const plan: Plan = { head, draft, base, changes: [], newer: [], conflicts: [], candidate: '' }
-    const read = async (rev: string) => copy(await git(repo, ['show', `${rev}:${path}`]))
-    const before = await read(base), shared = await read(head), mine = copy(raw)
+    const before = await heroAt(repo, id, base), shared = await heroAt(repo, id, head), mine = copy(raw)
     const current = await scope.model(head)
     if (original !== head) {
       const prior = await scope.model(original)
@@ -117,12 +123,7 @@ export async function applyChanges(scope: Scope & Models) {
     }
     const merged = { ...shared }
     for (const field of Object.keys(before) as (keyof typeof before)[]) {
-      const name = `Home · Hero · ${field}`
-      if (shared[field] !== before[field]) plan.newer.push(`${name}: ${shared[field]}`)
-      if (mine[field] === before[field] || mine[field] === shared[field]) continue
-      if (shared[field] !== before[field]) plan.conflicts.push(name)
-      plan.changes.push(`${name}: ${shared[field]} → ${mine[field]}`)
-      merged[field] = mine[field]
+      merged[field] = pick(plan, `Home · Hero · ${field}`, before[field], mine[field], shared[field])
     }
     if (!plan.conflicts.length && plan.changes.length) {
       plan.candidate = await withIndex(repo, 'apply-', async (run, root) => {
@@ -139,7 +140,7 @@ export async function applyChanges(scope: Scope & Models) {
       })
       const { heading, description, cta } = merged
       const input = current && { ...current, heading, description, cta }
-      pending.set(token, { plan: structuredClone(plan), original, input: input && !checkValue(Generation, input) ? input : undefined })
+      pending.set(token, { plan: structuredClone(plan), original, input: input && !checkValue(RevisionInput, input) ? input : undefined })
     }
     return plan
   })

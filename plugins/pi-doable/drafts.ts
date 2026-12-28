@@ -89,3 +89,11 @@ export async function editDraft(
     return { base, shared, version: digest(raw), copy }
   })
 }
+
+// Both Personal actions put the accepted draft snapshot in parent two.
+// Continue that chain across Apply and direct Publish, never the worktree.
+export async function personalBase(repo: string, id: string, key: string, head: string, original: string) {
+  const last = await git(repo, ['log', head, '--first-parent', '-1', '--format=%H', '--fixed-strings',
+    `--grep=Apply ${id} from ${key}`, `--grep=Publish ${id} from ${key}`])
+  return last ? git(repo, ['rev-parse', last + '^2']) : original
+}

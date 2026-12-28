@@ -85,12 +85,15 @@ export const Card = obj({
   designSystem: str(),
   warning: str(),
 })
-export const DraftCopy = obj({
+const heroFields = {
   heading: str({ min: 1, max: 120 }),
   description: str({ min: 1, max: 500 }),
+  cta: str({ min: 1, max: 80 }),
+}
+export const DraftCopy = obj({
+  ...heroFields,
   brand: str({ min: 1, max: 80 }),
   audience: str({ min: 1, max: 240 }),
-  cta: str({ min: 1, max: 80 }),
 })
 export const CopyPatch = obj({
   heading: opt(str({ min: 1, max: 120 })),
@@ -150,8 +153,8 @@ const Section = obj({
   id: title, kind: title, heading: title,
   items: arr(obj({ id: title, title, text: paragraph }), { max: 20 }),
 })
-export const Generation = obj({
-  name: opt(title), heading: title, description: paragraph, cta: title, assumptions: paragraph,
+const structure = {
+  name: opt(title), assumptions: paragraph,
   designSystem: opt(title), brand: opt(title), accent: opt(title),
   typography: opt(union([lit('serif'), lit('sans'), lit('mono')])),
   composition: opt(union([lit('stack'), lit('split')])),
@@ -159,16 +162,19 @@ export const Generation = obj({
   home: opt(arr(Section, { max: 20 })), previewTests: opt(bool()),
   signup: opt(obj({ label: title, confirmation: paragraph })),
   pages: arr(obj({ slug: title, title, sections: arr(Section, { max: 20 }) }), { max: 6 }),
-})
+}
+export const Generation = obj({ ...structure, heading: title, description: paragraph, cta: title })
+// Resuming and editing shared copy must round-trip the full Personal range.
+export const RevisionInput = obj({ ...structure, ...heroFields })
 export const restoreFields = { id: title, base: title, request: title, restore: title }
 export const Restoration = obj(restoreFields)
-export const revisionFields = { id: title, base: title, request: title, summary: paragraph, input: Generation }
+export const revisionFields = { id: title, base: title, request: title, summary: paragraph, input: RevisionInput }
 export const Revision = obj(revisionFields)
 export const SessionBase = obj({ id: title, base: title })
 export const EditResult = obj({ widget: opt(str()), problem: opt(str()), created: opt(bool()) })
 export const Checkpoint = obj({ edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: WorkspaceId, summary: str() })
-export const FailedEdit = obj({ input: Generation, request: title, attempts: num(), remaining: num() })
-export const Composition = obj({ failed: opt(FailedEdit), input: Generation, history: arr(Checkpoint) })
+export const FailedEdit = obj({ input: RevisionInput, request: title, attempts: num(), remaining: num() })
+export const Composition = obj({ failed: opt(FailedEdit), input: RevisionInput, history: arr(Checkpoint) })
 export const SessionInfo = obj({
   edit: opt(EditResult),
   sharedBase: opt(str()), sessionDraft: opt(bool()), checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),

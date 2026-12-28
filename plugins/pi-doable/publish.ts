@@ -11,7 +11,7 @@ import type { Release } from './contract.ts'
 import { Confirmations } from './confirmations.ts'
 import { checkBindings } from './release-bindings.ts'
 import { commitTree, git } from './git.ts'
-import { draftLocation, withDraftLock } from './drafts.ts'
+import { draftLocation, personalBase, withDraftLock } from './drafts.ts'
 
 export type Scope = {
   repo: string
@@ -92,17 +92,8 @@ async function merge(
   // Chain snapshots via second parents so repeat publishes merge only changes
   // since this session's last release. Never reset or advance the worktree.
   const label = `Publish ${id} from ${key}`
-  const last = await git(repo, [
-    'log',
-    shared,
-    '--first-parent',
-    '-1',
-    '--format=%H',
-    '--fixed-strings',
-    '--grep=' + label,
-    '--grep=Apply ' + id + ' from ' + key,
-  ])
-  const draft = await commit(tree, '-p', last ? last + '^2' : base, '-m', `Snapshot ${id}`)
+  const parent = await personalBase(repo, id, key, shared, base)
+  const draft = await commit(tree, '-p', parent, '-m', `Snapshot ${id}`)
   const merged = await git(repo, ['merge-tree', '--write-tree', shared, draft])
   return commit(merged, '-p', shared, '-p', draft, '-m', label)
 }

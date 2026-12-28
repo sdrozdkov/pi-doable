@@ -1,4 +1,4 @@
-import { applyChanges } from './apply.ts'
+import { applyChanges, heroAt } from './apply.ts'
 import { lstat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { matchesWebsite } from './search.ts'
@@ -45,6 +45,7 @@ import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
   Catalog,
   Generation,
+  RevisionInput,
   Checkpoint,
   FailedEdit,
   type Revision,
@@ -70,7 +71,7 @@ const Identities = websites.thingValue(Catalog, 'identities', {
 // Indexed by exact Git site tree. A prepared record cannot authorize a
 // composition until its tree is actually present at the Shared revision.
 const AppliedModels = websites.thingValue(Catalog, 'applied-models', {
-  version: 1, schema: arr(obj({ id: str(), tree: str(), input: Generation })), empty: [],
+  version: 1, schema: arr(obj({ id: str(), tree: str(), input: RevisionInput })), empty: [],
 })
 
 const Sessions = websites.thingValue(Catalog, 'sessions', {
@@ -79,10 +80,10 @@ const Sessions = websites.thingValue(Catalog, 'sessions', {
     widget: opt(ThingId), editWrites: opt(num()), editVersion: opt(num()), rendered: opt(str()),
     session: WorkspaceId, project: opt(WorkspaceId), id: opt(str()), creating: opt(bool()),
     // A checkpoint belongs to the session OR a person, never both.
-    sharedModel: opt(obj({ tree: str(), input: Generation })), sharedBase: opt(str()),
+    sharedModel: opt(obj({ tree: str(), input: RevisionInput })), sharedBase: opt(str()),
     failed: opt(FailedEdit), failedBase: opt(str()),
     budgets: opt(arr(obj({ request: str(), attempts: num(), remaining: num() }))),
-    revisions: opt(arr(obj({ record: Checkpoint, input: Generation, restore: opt(str()) }))),
+    revisions: opt(arr(obj({ record: Checkpoint, input: RevisionInput, restore: opt(str()) }))),
     owner: opt(PersonId), sessionDraft: opt(bool()),
     checkpoint: opt(str()), assumptions: opt(str()),
   })),
@@ -498,9 +499,23 @@ export default defineFacet((host) => {
         }
       }
       async function modelAt(repo: string, id: string, rev: string) {
-        const tree = await git(repo, ['rev-parse', `${rev}:sites/${id}`])
-        return applied.value.value.find(r => r.id === id && r.tree === tree)?.input ??
-          sessions.value.value.find(r => r.id === id && r.sharedModel?.tree === tree)?.sharedModel?.input
+        const site = `sites/${id}`, hero = `${site}/src/hero.en.json`
+        const known = async (revision: string) => {
+          const tree = await git(repo, ['rev-parse', `${revision}:${site}`])
+          return applied.value.value.find(r => r.id === id && r.tree === tree)?.input ??
+            sessions.value.value.find(r => r.id === id && r.sharedModel?.tree === tree)?.sharedModel?.input
+        }
+        const exact = await known(rev)
+        if (exact) return exact
+        // Direct Publish doesn't register a model. Only reuse a verified tree
+        // from the shared lineage when nothing except hero copy has changed.
+        const structural = await git(repo, ['log', '--first-parent', '-1', '--format=%H', rev,
+          '--', site, `:(exclude)${hero}`])
+        if (!structural || structural === rev) return
+        const model = await known(structural)
+        if (!model || !(await git(repo, ['ls-tree', rev, hero])).startsWith('100644 blob ')) return
+        const copy = await heroAt(repo, id, rev).catch(() => undefined)
+        if (copy) return { ...model, heading: copy.heading, description: copy.description, cta: copy.cta }
       }
       async function sharedComposition(repo: string, id: string) {
         const base = await sharedCardRevision(repo, id)
