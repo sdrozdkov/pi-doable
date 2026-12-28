@@ -32,14 +32,26 @@ li { display:grid; grid-template-columns:minmax(6rem,1fr) 3fr; gap:1rem; padding
 @media(max-width:36rem){ li { grid-template-columns:1fr } }
 `
 
-function independentAccent(color: string) {
+function luminance(color: string) {
   if (!/^#[0-9a-fA-F]{6}$/.test(color)) throw Error('Invalid accent')
   const [r, g, b] = [1, 3, 5].map(i => {
     const c = parseInt(color.slice(i, i + 2), 16) / 255
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
   })
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-  return `.brand-action { background:${color}; color:${luminance > 0.179 ? 'black' : 'white'} }\n`
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+// Normal text uses ink on paper; actions use paper on accent (on ink at hover).
+export function readable({ paper, ink, accent }: { paper: string; ink: string; accent: string }) {
+  const background = luminance(paper) + 0.05
+  return [ink, accent].every(color => {
+    const foreground = luminance(color) + 0.05
+    return Math.max(background, foreground) / Math.min(background, foreground) >= 4.5
+  })
+}
+
+function independentAccent(color: string) {
+  return `.brand-action { background:${color}; color:${luminance(color) > 0.179 ? 'black' : 'white'} }\n`
 }
 
 export async function compose(src: string, input: Static<typeof Generation>) {

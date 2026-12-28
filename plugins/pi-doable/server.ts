@@ -11,7 +11,7 @@ import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
 import { draftPreviews, previewLinkMs, sharedPreviews, PreviewCapacity, PageFailure } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
 import type { Context, Static } from '@earendil-works/pi-roam/v1'
-import { adoptDesign, createWebsite, identifier, independentDesign, listWebsites } from './catalog.ts'
+import { DesignFailure, adoptDesign, createWebsite, identifier, independentDesign, listWebsites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
@@ -628,11 +628,6 @@ export default defineFacet((host) => {
             if (!row?.owner || (row.id && (!row.checkpoint || row.owner !== caller.person)))
               throw forbidden('Private creation unavailable. Check your access or use a new Website session.')
             if (row.checkpoint) return {}
-            if (input.designSystem && input.designSystem !== 'starter@1.0.0') {
-              const pin = await theme(repo, input.designSystem).catch(() => undefined)
-              if (!pin || (input.brand && input.brand.trim() !== pin.brand))
-                throw invalid('args', 'Check the design pin and brand against available versions.')
-            }
             const reserved = new Set(sessions.value.value.flatMap(r => r.id ? [r.id] : []))
             const first = await generate(repo, workspace, caller.person, input, reserved,
               async (tree, paths) => {
@@ -642,7 +637,7 @@ export default defineFacet((host) => {
                 ctx.abortSignal?.throwIfAborted()
               }).catch(error => {
                 if (error instanceof AccessLost) throw forbidden('Creation access changed. Ask a project Admin to check your role.')
-                if (error instanceof GenerationFailure) throw invalid('args', error.message)
+                if (error instanceof DesignFailure || error instanceof GenerationFailure) throw invalid('args', error.message)
                 throw invalid('args', 'Could not prepare the website. Check page data and section identifiers before retrying.')
               })
             await authorize()

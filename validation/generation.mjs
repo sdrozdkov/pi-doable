@@ -1,9 +1,10 @@
 import { checkPreviewExpiry, expectForbidden } from './navigation.mjs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
+import { routeFailures, interruptCheckpoint } from './generation-failures.mjs'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
-export async function generateFlow({ editor, editorPage, page, urlFor, script, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
+export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFor, script, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
   const call = (where, method, input, principal = { kind: 'person', ...member }) =>
     server().host.root(async c => {
       const ref = await c.get(Catalog.contract, { workspace: where, thing })
@@ -33,6 +34,34 @@ export async function generateFlow({ editor, editorPage, page, urlFor, script, c
       { id: 'sources', title: 'Headwaters', text: 'Trace seasonal snowmelt.' },
     ] },
   ] }
+  const historySize = () => Number(execFileSync('git', ['rev-list', '--count', '--all'],
+    { cwd: process.env.PI_DOABLE_REPO, encoding: 'utf8' }))
+  const interrupted = await start()
+  const contender = await start()
+  const estuary = { ...conference, name: 'Estuary' }
+  const before = historySize()
+  const retry = () => generate(interrupted, estuary)
+  await interruptCheckpoint(retry)
+  assert.equal(historySize(), before + 1)
+  assert.equal((await call(interrupted, 'sessionInfo')).creating, true)
+  await restart()
+  await generate(contender, estuary)
+  await retry()
+  assert.equal((await call(contender, 'sessionInfo')).id, 'estuary')
+  assert.equal((await call(interrupted, 'sessionInfo')).id, 'estuary-2')
+  assert.equal(historySize(), before + 2, 'one reachable checkpoint per session after retry')
+  assert.deepEqual(await call(workspace, 'find', { query: '' }), [])
+  console.log('PASS interrupted checkpoint retry after collision and restart')
+  await routeFailures(input => generate(session, input), conference)
+  const cove = JSON.parse((await import('node:fs')).readFileSync('fixtures/cove.json', 'utf8'))
+  const pin = 'faint@1.0.0'
+  cove.brand = 'Faint Press'
+  cove.pin = pin
+  cove.tokens.accent = cove.tokens.paper
+  await call(workspace, 'publishDesign', { source: JSON.stringify(cove) }, maker)
+  await assert.rejects(generate(session, { ...conference, designSystem: pin }), /contrast/i)
+  assert.equal((await call(session, 'sessionInfo')).creating, true)
+  console.log('PASS unreadable pin does not bind')
   await script()
   await editorPage.goto(urlFor(session))
   await editorPage.getByText('Private generation is unavailable in chat', { exact: false }).waitFor()
@@ -159,9 +188,18 @@ export async function generateFlow({ editor, editorPage, page, urlFor, script, c
   const cards = await call(workspace, 'find', { query: '' })
   assert.equal(cards.length, 1)
   assert.equal(cards[0].designSystem, 'Independent')
-  const navigation = execFileSync('git', ['show', 'HEAD:sites/river-assembly/src/navigation.en.json'],
-    { cwd: process.env.PI_DOABLE_REPO, encoding: 'utf8' })
-  assert.deepEqual(JSON.parse(navigation).pages, { agenda: 'Agenda' })
+  await page.goto(catalogUrl)
+  await page.getByRole('button', { name: 'Prepare preview' }).click()
+  const open = page.getByRole('link', { name: 'Open preview in new tab' })
+  await open.waitFor({ timeout: 90000 })
+  const [sharedTab] = await Promise.all([page.context().waitForEvent('page'), open.click()])
+  const agenda = sharedTab.getByRole('navigation').getByRole('link', { name: 'Agenda', exact: true })
+  await agenda.click()
+  await sharedTab.waitForURL('**/agenda')
+  await sharedTab.getByText('Restoring the delta').waitFor()
+  assert.equal(await sharedTab.title(), 'Agenda · River Assembly')
+  await sharedTab.close()
+  console.log('PASS shared Preview Agenda link, destination and title')
   const shared = await call(workspace, 'review', { id: info.id })
   assert.equal((await call(session, 'draft', { id: info.id })).copy.heading, 'River Assembly')
   await assert.rejects(call(session, 'shareFirst', { id: info.id, checkpoint: info.checkpoint }))

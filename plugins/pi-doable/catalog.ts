@@ -1,3 +1,4 @@
+import { readable } from './compose.ts'
 import { stageWorkspace } from './workspace.ts'
 import { commitTree, git } from './git.ts'
 export { git } from './git.ts'
@@ -86,6 +87,8 @@ export function createWebsite(repo: string, brief: Static<typeof Brief>, person:
   })
 }
 
+export class DesignFailure extends Error {}
+
 export async function scaffold<T>(repo: string, brief: Static<typeof Brief>,
   finish: (card: ReturnType<typeof validate>, tree: string, base: string,
     run: (...args: string[]) => Promise<string>) => Promise<T>,
@@ -95,9 +98,13 @@ export async function scaffold<T>(repo: string, brief: Static<typeof Brief>,
   const id = identifier(brief)
   if (!name || !brief.goal.trim() || !slug.test(id) || id.length > 48) throw Error('Invalid brief')
   const designSystem = brief.designSystem?.trim() || (compose ? null : 'starter@1.0.0')
-  const design = !designSystem || designSystem === 'starter@1.0.0' ? undefined : await theme(repo, designSystem)
+  const mismatch = 'Check the design pin and brand against available versions.'
+  const design = !designSystem || designSystem === 'starter@1.0.0' ? undefined :
+    await theme(repo, designSystem).catch(() => { throw new DesignFailure(mismatch) })
   const brand = brief.brand?.trim() || design?.brand || name
-  if (design && design.brand !== brand) throw Error('Brand mismatch')
+  if (design && design.brand !== brand) throw new DesignFailure(mismatch)
+  if (compose && design && !readable(design.colors))
+    throw new DesignFailure('Insufficient text or action contrast. Choose another design pin or use an independent design.')
   const manifest = {
     id,
     name,
@@ -109,6 +116,7 @@ export async function scaffold<T>(repo: string, brief: Static<typeof Brief>,
     targets: [],
   }
   const card = validate(manifest, id)
+  let tree: string, base: string
   const root = await mkdtemp(join(tmpdir(), 'create-'))
   try {
     const app = join(root, 'sites', id)
@@ -116,7 +124,7 @@ export async function scaffold<T>(repo: string, brief: Static<typeof Brief>,
     const starter = process.env.PI_DOABLE_STARTER!
     const env = { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root }
     const run = (...args: string[]) => git(repo, args, env)
-    const base = await run('rev-parse', 'HEAD')
+    base = await run('rev-parse', 'HEAD')
     if (await run('ls-tree', base, `sites/${id}`)) throw Error('Identifier taken')
     await run('read-tree', base)
     await stageWorkspace(run, base, root, starter, `sites/${id}`)
@@ -148,13 +156,15 @@ export async function scaffold<T>(repo: string, brief: Static<typeof Brief>,
     await run('add', '--', `sites/${id}`)
     // Only the final CAS makes the complete website discoverable. A second
     // creator racing on this base can never overwrite the winner's tree.
-    const tree = await run('write-tree')
+    tree = await run('write-tree')
     if (!(await listWebsites(repo, tree)).some((website) => website.id === id))
       throw Error('Invalid scaffold')
-    return await finish(card, tree, base, run)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+  // Validation may run for minutes or be interrupted. It only needs Git
+  // objects, so release the private staging copy and index first.
+  return finish(card, tree, base, (...args) => git(repo, args))
 }
 
 // Update only the manifest and reserved generated stylesheet. Never check out,
