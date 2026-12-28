@@ -344,6 +344,10 @@ scenario: try {
               return tools.doable__sites__catalog__restore({catalog,id,base,request:'bring-back',restore:history[0].checkpoint})
             ` }),
             'Restore checked.',
+            ...(process.env.GENERATION === 'edit' ? [callAnswer('codemode', {code:`
+              const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
+              return tools.pi__things__workspace__open({thing:result.widget})
+            `}), 'Open checked.'] : []),
             callAnswer('codemode', { code: `
               const catalog = ${JSON.stringify(thing)}
               const {id, sharedBase} = await tools.doable__sites__catalog__current({catalog})
