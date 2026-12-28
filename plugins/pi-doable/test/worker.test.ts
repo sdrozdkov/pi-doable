@@ -11,21 +11,28 @@ it('agents discover session generation and suggestions but no sharing or Preview
   try {
     const agent = await testHarness(server, { plugins: [root] }, context)
     try {
-      const call = fauxToolCall('codemode', { code: 'return await api("doable__sites__catalog")' })
-      agent.respond([
-        fauxAssistantMessage([call], { stopReason: 'toolUse' }),
-        fauxAssistantMessage([fauxText('Done.')]),
-      ])
-      assert.equal((await agent.ask('List the catalog tools.', context)).status, 'done')
-      const result = agent.results()[0]!
-      assert.equal(result.isError, false)
-      assert.match(result.text, /one website ID/)
-      assert.match(result.text, /tools\.doable__sites__catalog__current\(/)
-      assert.match(result.text, /tools\.doable__sites__catalog__generate\(/)
-      assert.match(result.text, /tools\.doable__sites__catalog__creation_guidance\(/)
-      assert.doesNotMatch(result.text, /tools\.doable__sites__catalog__(share_first|preview_draft|publish)\(/)
-      assert.match(result.text, /tools\.doable__sites__catalog__suggest_hook\(/)
-      assert.match(result.text, /tools\.doable__sites__catalog__suggest_edit\(/)
+      const discover = async (code: string) => {
+        const call = fauxToolCall('codemode', { code })
+        agent.respond([
+          fauxAssistantMessage([call], { stopReason: 'toolUse' }),
+          fauxAssistantMessage([fauxText('Done.')]),
+        ])
+        assert.equal((await agent.ask('List the catalog tools.', context)).status, 'done')
+        const result = agent.results().at(-1)!
+        assert.equal(result.isError, false)
+        return result.text
+      }
+      // Large namespaces list bare names instead of full signatures.
+      const listing = await discover('return await api("doable__sites__catalog")')
+      assert.match(listing, /(?:^|__|[\s,])generate(?=[\s,(]|$)/)
+      assert.doesNotMatch(listing, /(?:^|__|[\s,])(share_first|preview_draft|publish)(?=[\s,(]|$)/)
+      const details = await discover('return await api("current", "generate", "creation_guidance", "suggest_hook", "suggest_edit")')
+      assert.match(details, /one website ID/)
+      assert.match(details, /tools\.doable__sites__catalog__current\(/)
+      assert.match(details, /tools\.doable__sites__catalog__generate\(/)
+      assert.match(details, /tools\.doable__sites__catalog__creation_guidance\(/)
+      assert.match(details, /tools\.doable__sites__catalog__suggest_hook\(/)
+      assert.match(details, /tools\.doable__sites__catalog__suggest_edit\(/)
     } finally {
       await agent.close(context)
     }
