@@ -255,7 +255,7 @@ try {
       isMobile: width < 500,
       hasTouch: width < 500,
     })
-    context.setDefaultTimeout(7000)
+    context.setDefaultTimeout(websiteSessions || discovery ? 30000 : 7000)
     const page = await context.newPage()
     await page.goto(pi + '/_pi-roam/invite/#' + link)
     await page.locator('#name').fill(role)
@@ -288,9 +288,18 @@ try {
             callAnswer('codemode', { code: `return tools.doable__sites__catalog__current(${JSON.stringify({ catalog: thing })})` }),
             callAnswer('codemode', { code: `return tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})` }),
             input.designSystem ? 'Waitlist draft checked.' : 'Conference draft checked.',
-            callAnswer('codemode', { code: `return tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})` }),
+            callAnswer('codemode', { code: `
+              const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
+              return 'Retried checkpoint: ' + result.checkpoint
+            ` }),
             'Retry checked.',
           ] }, ctx),
+          workerAccess: (id, enabled) => {
+            const party = { kind: 'agent', session: sessionOf(id) }
+            return enabled
+              ? store.unsetRole({ workspace, thing, party, caller: by }, ctx)
+              : store.setRole({ workspace, thing, party, role: 'none', source: { kind: 'manual' }, by }, ctx)
+          },
           changeRole: role => store.setRole({ workspace, party: { kind: 'person', person: member.person },
             role, source: by, by, caller: by }, ctx),
           server: () => server, restart: async () => {

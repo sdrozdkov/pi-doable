@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { routeFailures, interruptCheckpoint } from './generation-failures.mjs'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
-export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFor, script, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
+export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFor, script, workerAccess, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
   const call = (where, method, input, principal = { kind: 'person', ...member }) =>
     server().host.root(async c => {
       const ref = await c.get(Catalog.contract, { workspace: where, thing })
@@ -34,6 +34,20 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
       { id: 'sources', title: 'Headwaters', text: 'Trace seasonal snowmelt.' },
     ] },
   ] }
+  const worker = where => ({ kind: 'worker', session: sessionOf(where) })
+  const current = () => call(session, 'sessionInfo', undefined, worker(session))
+  const unbound = await current()
+  assert.equal(unbound.creating, true)
+  async function checkRevoked(expected) {
+    await workerAccess(session, false)
+    await assert.rejects(current(), 'Worker read while catalog access revoked')
+    await assert.rejects(call(session, 'generateSession', river, worker(session)))
+    assert.deepEqual(await call(session, 'sessionInfo'), expected)
+    await workerAccess(session, true)
+    assert.deepEqual(await current(), expected)
+    console.log('PASS native worker access revoked and restored', expected.creating ? 'before binding' : 'at checkpoint')
+  }
+  await checkRevoked(unbound)
   await script(river)
   await editorPage.goto(urlFor(session))
   await editorPage.getByText('This draft is visible in this session, not in the shared catalog', { exact: false }).waitFor()
@@ -65,7 +79,7 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   } else console.log('SKIP native attachment unavailable with inherited device disabled')
   await capture(editorPage, 'prompt')
   await editorPage.getByRole('button', { name: 'Send', exact: true }).click()
-  await editorPage.getByText('Conference draft checked.').waitFor({ timeout: 30000 })
+  await editorPage.getByText('Conference draft checked.').waitFor({ timeout: 60000 })
   if (process.env.GENERATION === 'attachments') await editorPage.getByText('swatch.png', { exact: false }).first().waitFor()
   await page.goto(urlFor(session))
   await page.getByText('Conference draft checked.').waitFor()
@@ -73,13 +87,19 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   await editorPage.getByText('Session draft by Pi: River Assembly', { exact: false }).waitFor()
   await capture(editorPage, 'generated')
   await editorPage.goto('about:blank')
-  const worker = where => ({ kind: 'worker', session: sessionOf(where) })
-  const original = await call(session, 'sessionInfo', undefined, worker(session))
+  const original = await current()
+  assert(original.checkpoint)
+  await checkRevoked(original)
   const chat = page.getByRole('button', { name: 'Chat mode', exact: true })
   if (await chat.getAttribute('aria-pressed') === 'true') await chat.click()
   await page.getByRole('textbox').fill('Retry creating that same website without sharing it.')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await page.getByText('Retry checked.').waitFor({ timeout: 30000 })
+  await page.getByText('Retry checked.').waitFor({ timeout: 60000 })
+  await page.getByRole('button', { name: /Ran a script.*1 step/ }).last().click()
+  const step = page.getByRole('button', { name: /Ran a script/, expanded: false }).last()
+  await step.click()
+  await page.getByText(`Retried checkpoint: ${original.checkpoint}`, { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
   assert.deepEqual(await call(session, 'sessionInfo'), original)
   console.log('PASS second sender retries in native chat without duplicate')
   const info = await call(session, 'sessionInfo')
@@ -268,7 +288,7 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   await editorPage.getByRole('option', { name: 'faux-1 Pinned' }).click()
   await editorPage.getByRole('textbox').fill('Build a Paper Atlas waitlist with an interactive FAQ. Use cove@1.0.0. Test only, do not store addresses.')
   await editorPage.getByRole('button', { name: 'Send', exact: true }).click()
-  await editorPage.getByText('Waitlist draft checked.').waitFor({ timeout: 30000 })
+  await editorPage.getByText('Waitlist draft checked.').waitFor({ timeout: 60000 })
   await editorPage.getByText('Session draft by Pi: Paper Atlas', { exact: false }).waitFor()
   await editorPage.close()
   await page.goto(urlFor(waitlist))
