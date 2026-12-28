@@ -7,6 +7,19 @@ async function shot(page, name) {
     await page.screenshot({ path: `../evidence/26/${name}.png`, animations: 'disabled' })
 }
 const button = (scope, name) => scope.getByRole('button', { name, exact:true })
+
+async function expectEmptyCreationSession(page) {
+  await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
+  await page.getByText('Start of conversation', { exact:true }).waitFor()
+  assert.equal(await page.getByLabel('Website name').count(), 0)
+  assert.equal(await page.getByText('Create from brief').count(),0)
+}
+
+async function expectWorkshopResume(page, session) {
+  await button(page,'Website: Workshop · west').waitFor()
+  assert(page.url().includes(session))
+}
+
 export async function railFlow({ seedCove, page, url, role, member, server, ctx, workspace, thing, store, by, visibility }) {
   await page.goto(url)
   const rail = page.getByRole('navigation', { name:'Websites in Team' })
@@ -66,10 +79,7 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
     process.env.PI_DOABLE_REPO = repo
   }
   await create.press('Enter')
-  await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
-  await page.getByText('Start of conversation', { exact:true }).waitFor()
-  assert.equal(await page.getByLabel('Website name').count(), 0)
-  assert.equal(await page.getByText('Create from brief').count(),0)
+  await expectEmptyCreationSession(page)
   await shot(page,'creation')
   await rail.locator('summary').filter({hasText:/^Sessions$/}).press('Enter', {timeout:4500})
   await rail.getByRole('link',{name:'Review',exact:true}).waitFor()
@@ -142,8 +152,7 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
   console.log('PASS session loses inherited Catalog: drop association, stay on grid and recover')
   console.log('PASS five, six, archive refresh, duplicate names and bound session')
   await grouped.press('Enter')
-  await button(page,'Website: Workshop · west').waitFor()
-  assert(page.url().includes(session))
+  await expectWorkshopResume(page, session)
   console.log('PASS keyboard resume of associated session')
 
   // Keep the same authorized person and switch from desktop to the touch drawer.
@@ -155,8 +164,7 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
   await more.tap()
   await button(page, 'Open Workshop · west').waitFor()
   await create.tap()
-  await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
-  await page.getByText('Start of conversation', { exact:true }).waitFor()
+  await expectEmptyCreationSession(page)
   assert(!page.url().includes(session))
   await shot(page, 'phone-creation')
   await drawer.tap()
@@ -165,8 +173,7 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
   await west.waitFor()
   if (!await button(rail,'Website').isVisible()) await west.tap()
   await grouped.tap()
-  await button(page,'Website: Workshop · west').waitFor()
-  assert(page.url().includes(session))
+  await expectWorkshopResume(page, session)
   await shot(page,'phone-resume')
   console.log('PASS Editor touch drawer → Show more → New and resume existing session by ID')
 }
