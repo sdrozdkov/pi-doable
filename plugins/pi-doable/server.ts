@@ -1,5 +1,5 @@
 import { localProvider } from './staging.ts'
-import { enabled, identity, type Resolve } from './deployment.ts'
+import { discoveryRoute, enabled, identity, type Resolve } from './deployment.ts'
 import { applyChanges, heroAt, withHero } from './apply.ts'
 import { lstat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
@@ -1312,12 +1312,12 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           const repo = await access('launchSite')
           const revision = await sharedCardRevision(repo, id)
           const changed = (await sharedHistory(repo, revision, id))[0]?.at
-          const live = []
-          for (const target of ['staging', 'production'] as const) {
-            if (enabled(target) && await resolve({ repo, id, target }).observe().catch(() => undefined))
-              live.push(target)
-          }
-          return { revision, changed, live }
+          const routes = await Promise.all([
+            discoveryRoute(resolve, { repo, id, target: 'staging' }),
+            discoveryRoute(resolve, { repo, id, target: 'production' }),
+          ])
+          const live = routes.filter(route => route.state === 'observed').map(route => route.target)
+          return { revision, changed, live, routes }
         },
         find: async ({ query, includeArchived }) =>
           (await catalogCards(await access('browse')))

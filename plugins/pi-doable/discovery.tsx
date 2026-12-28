@@ -1,11 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
-import type { Catalog, Card } from './contract.ts'
+import type { Catalog, Card, DiscoveryRoute } from './contract.ts'
 import styles from './catalog.module.css'
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { site: Static<typeof Card>; list: boolean; prefix: string }
-type Details = { changed?: string; live: readonly string[]; image?: string; icon?: string }
+type Details = { changed?: string; routes: readonly Static<typeof DiscoveryRoute>[]; image?: string; icon?: string }
+
+function describeRoute({ target, state, configuration }: Static<typeof DiscoveryRoute>) {
+  const label = target === 'staging' ? 'Staging' : 'Production'
+  const status = {
+    observed: 'routed',
+    absent: 'no route',
+    unknown: 'route unknown',
+    unsupported: 'status unavailable',
+  }[state]
+  return `${label}: ${status}${configuration === 'enabled' ? '' : ` (${configuration})`}`
+}
 
 // Keep slow captures off the catalog's action and loading/error path. A refresh
 // replaces the card, so never paint a late answer over a newer Shared revision.
@@ -48,7 +59,7 @@ export function WebsiteSummary({ held, site, list, prefix }: Props) {
     <span id={`${prefix}-brand`}>{site.brand} · {site.id}</span>
     {details && <span id={`${prefix}-status`}>
       {details.changed && <time dateTime={details.changed}>Shared {new Date(details.changed).toLocaleDateString()} · </time>}
-      {details.live.length ? `Live: ${details.live.join(', ')}` : 'Not published'}
+      {details.routes.map(describeRoute).join(' · ')}
     </span>}
   </>
 }
