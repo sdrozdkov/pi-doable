@@ -47,8 +47,17 @@ export async function seed({ server, ctx, session, thing, person, previous }) {
 }
 
 export async function reopen({ page, context, role, url }) {
+  const capture = async (target, state) => {
+    if (process.env.REDESIGN_EVIDENCE !== '13') return
+    const width = target.viewportSize().width
+    await target.screenshot({ path: `../evidence/13/${state}-${width}.png`, animations: 'disabled' })
+  }
   await page.goto(url)
   await page.getByRole('heading', { name: 'Websites', exact: true }).waitFor()
+  if (process.env.REDESIGN_EVIDENCE === '13' && role === 'viewer') {
+    await page.getByRole('button', { name: `Open ${name} · ` }).waitFor()
+    await capture(page, 'catalog')
+  }
   await openWebsite(page, name)
   await page.getByRole('heading', { name, exact: true }).waitFor()
   const button = (name) => page.getByRole('button', { name, exact: true })
@@ -59,12 +68,14 @@ export async function reopen({ page, context, role, url }) {
     assert.notEqual(new URL(tab.url()).origin, new URL(url).origin)
     await tab.getByRole('heading', { name: title, exact: true }).waitFor()
     await tab.getByText(goal, { exact: true }).waitFor()
+    await capture(tab, title === name ? 'shared' : 'draft')
     await tab.close()
   }
   await button('Prepare preview').click()
   await launch('Open preview in new tab', name)
   await page.getByText('Keep the workshop title.').waitFor()
   if (role === 'participant') {
+    await capture(page, 'workshop')
     await button('Edit session draft').click()
     await launch('Open draft in new tab', heading)
     await createWebsite(page, 'Another workshop', 'A separate event.')
