@@ -1,6 +1,6 @@
 # [#27](https://github.com/sdrozdkov/pi-doable/issues/27) · Design System in a creation session
 
-Tested revision: `756f857` (integrated with #26 `f5c1af4`). Real Pi Roam 1.12, disposable project and Git store, Chromium and local Compose. A deterministic Faux provider sends the prescribed tool calls, not a production model. Original synthetic examples only.
+Browser capture: `756f857` (integrated with #26 `f5c1af4`). Upgrade replay: `6fc941e` (after integration `0549ce8`). Real Pi Roam 1.12, disposable project and Git store, Chromium and local Compose. A deterministic Faux provider sends the prescribed tool calls, not a production model. Original synthetic examples only.
 
 [Editor mapping and rights review](review.png) → [approved pin back in the same session, **not** selected](returned.png). The Editor explicitly asks for that version in chat. A [one-off request](attachments.png) uses native references instead. The browser exercises the same generated conference and agenda at 1280×844 and 390×844 CSS pixels on authenticated Preview origins.
 
@@ -20,9 +20,14 @@ From a disposable checkout with [plugin dependencies](../../plugins/pi-doable/RE
 export CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 (cd plugins/pi-doable && timeout 60 npm run check && timeout 60 node --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=1 test/design.test.ts test/worker.test.ts)
 DESIGN_FLOW=1 timeout -k 10 500 sh validation/catalog.sh
+GENERATION=design-upgrade timeout -k 10 240 sh validation/catalog.sh
 REDESIGN_EVIDENCE=27 GENERATION=design-session timeout -k 10 500 sh validation/catalog.sh
 ```
 
 - Public Catalog tests cover rights refusal, upload byte and count limits, invalid mapping, same-pin collision, immutable retrieval, role loss and worker denials. Two existing Websites stay pinned until a separate authorized adoption; the existing-site browser replay verifies this with both Editor and Participant, including the mapped WOFF2.
 - In the [Session replay](../../validation/design-session.mjs), a failed oversize upload followed by successful review preserves exact originals. The script checks no automatic generation, unavailable guidance, rejected legacy starter, ambiguous Brand summaries and exact-pin guidance, Brand mismatch, source-derived `sessionInfo.designSystem`, stable retry and earlier Checkpoint, unchanged shared catalog and denied Release preparation for drafts. No live deployment, rollback, or Personal draft access requested.
 - The native one-off upload includes long text and an unsupported binary. The script demonstrates transport and an agreed approximation, **not** a model reading the whole attachment, making a clarification decision or resisting prompt injection. Worker discovery tests check the guidance for truncated and unsupported mentions. Natural-language selection and consent are agent instructions, not inference from a human identity on worker calls. The trusted library independently enforces human publication. Return suggestions are local to the current browser visit; otherwise copy the pin. No vendor import, arbitrary paths or archive unpacking. [Supported mapping and limits](../../plugins/pi-doable/designs.md).
+
+## Previously pinned Checkpoints
+
+The `design-upgrade` replay requires Git history through `0549ce8`. It runs that reviewed plugin and starter from a disposable archive, publishes the synthetic Cove package, and generates an actual pinned Session draft via the old public contract. It restarts Pi on the current plugin **before the first Edit request**. With just the new layout grammar this failed with “Unsupported layout or styles.” The passing replay checks a newly created Widget and identical `sessionInfo` including pin and Checkpoint. The only additional stylesheet accepted is the old generated token sequence for a pinned layout. There is no CSS import from the draft into the widget, silent migration, or new shared revision.
