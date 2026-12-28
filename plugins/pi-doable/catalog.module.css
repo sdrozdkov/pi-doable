@@ -3,6 +3,8 @@
   overflow: auto;
   min-width: 0;
   padding: 18px;
+  width: 100%;
+  box-sizing: border-box;
   max-width: 1120px;
   container-type: inline-size;
   --line: color-mix(in srgb, currentColor 16%, transparent);

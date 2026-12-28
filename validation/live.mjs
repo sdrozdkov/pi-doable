@@ -1,3 +1,4 @@
+import { expectForbidden } from './navigation.mjs'
 // Run via live.sh with a disposable Compose directory containing key and starter/.
 import { chromium } from 'playwright'
 import { execFileSync } from 'node:child_process'
@@ -85,9 +86,11 @@ try {
   const host = `pi.test:${await ingress(() => piPort)}`,
     pi = `https://${host}`
   stage = 'testServer'
+  const upgrade = process.env.UPGRADE_SMOKE === '1' && await import('./upgrade.mjs')
+  const previous = upgrade ? upgrade.previousVersion(dir) : undefined
   server = await testServer(
     {
-      plugins: [resolve('../plugins/pi-doable')],
+      plugins: [previous?.plugin ?? resolve('../plugins/pi-doable')],
       facets: [
         {
           name: 'test.admission',
@@ -119,7 +122,7 @@ try {
     PI_DOABLE_PI_ORIGIN: pi,
     PI_DOABLE_ORIGIN: origin,
     PI_DOABLE_PORT: String(port),
-    ...(drafts && {
+    ...((drafts || upgrade) && {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
       PI_DOABLE_IDLE_SECONDS: integrations ? '120' : '16',
       PI_DOABLE_DRAFT_LIMIT: '2',
@@ -148,7 +151,7 @@ try {
     git('update-ref', 'HEAD', base)
     Object.assign(process.env, {
       PI_DOABLE_REPO: repo,
-      PI_DOABLE_STARTER: resolve(root, 'starter'),
+      PI_DOABLE_STARTER: previous?.starter ?? resolve(root, 'starter'),
     })
   }
   server = await server.restart(ctx)
@@ -182,7 +185,7 @@ try {
     {
       workspace,
       kind: catalog ? 'doable.sites.catalog' : 'doable.sites.preview',
-      name: catalog ? 'Landing sites' : 'Shared starter',
+      name: upgrade ? 'Event team' : catalog ? 'Websites' : 'Shared starter',
       input: {},
       by,
     },
@@ -261,6 +264,22 @@ try {
       }
     }, ctx)
     stage = `${role} prepare`
+    if (upgrade) {
+      const url = pi + path
+      if (role === 'participant') {
+        await page.goto(url)
+        await page.getByRole('heading', { name: 'Landing sites', exact: true }).waitFor()
+        await upgrade.seed({ server, ctx, session, thing, person: member.person })
+        await page.goto('about:blank')
+        previous.update()
+        process.env.PI_DOABLE_STARTER = resolve(root, 'starter')
+        server = await server.restart(ctx)
+        piPort = server.port
+        store = await thingsStore(server.host, ctx)
+      }
+      await upgrade.reopen({ page, context, role, url })
+      continue
+    }
     if (drafts || review) {
       previews.push({ role, width, context, page, person: member.person })
       continue
@@ -303,7 +322,7 @@ try {
         { workspace, party: { kind: 'person', person: member.person }, caller: by },
         ctx,
       )
-      assert.equal((await preview.reload()).status(), 403)
+      await expectForbidden(preview, preview.url(), () => preview.reload())
       continue
     }
     await page.goto(pi + path)
@@ -317,6 +336,7 @@ try {
     stage = `${role} starter`
     const ws = await preview.waitForEvent('websocket')
     await preview.getByRole('heading', { name: JSON.parse(before).heading }).waitFor()
+    await preview.getByText(/first draft of your website/).waitFor()
     await preview.waitForLoadState('networkidle')
     assert(await preview.evaluate(() => window.opener === null))
     assert.equal(preview.url(), origin + '/')
@@ -386,7 +406,7 @@ try {
       const closed = ws.waitForEvent('close', { timeout: 5000 })
       await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
       await closed
-      assert.equal((await preview.reload()).status(), 403)
+      await expectForbidden(preview, preview.url(), () => preview.reload())
     }
     console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
   }

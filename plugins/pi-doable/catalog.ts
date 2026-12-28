@@ -44,7 +44,7 @@ export function validate(m: Manifest, id: string) {
   if (m.designSystem !== 'starter@1.0.0') validateDesignPin(m.designSystem)
   return { id, name: m.name, brand: m.brand, designSystem: m.designSystem, warning }
 }
-export async function listSites(repo: string, revision?: string) {
+export async function listWebsites(repo: string, revision?: string) {
   revision ??= await git(repo, ['rev-parse', 'HEAD'])
   const paths = await git(repo, ['ls-tree', '-r', '--name-only', revision, 'sites/'])
   const cards = []
@@ -55,7 +55,7 @@ export async function listSites(repo: string, revision?: string) {
         validate(JSON.parse(await git(repo, ['show', `${revision}:${path}`])), path.split('/')[1]),
       )
     } catch {
-      /* Ignore malformed manifests without hiding healthy sites. */
+      /* Ignore malformed manifests without hiding healthy websites. */
     }
   }
   return cards
@@ -72,7 +72,7 @@ async function commitShared(
   await run('update-ref', 'HEAD', sha, base)
 }
 
-export async function createSite(repo: string, brief: Static<typeof Brief>, person: PersonId) {
+export async function createWebsite(repo: string, brief: Static<typeof Brief>, person: PersonId) {
   const name = brief.name.trim()
   const id =
     brief.id?.trim() ||
@@ -135,10 +135,10 @@ export async function createSite(repo: string, brief: Static<typeof Brief>, pers
     await put('landing.json', manifest)
     await put('brief.json', brief)
     await run('add', '--', `sites/${id}`)
-    // Only the final CAS makes the complete site discoverable. A second
+    // Only the final CAS makes the complete website discoverable. A second
     // creator racing on this base can never overwrite the winner's tree.
     const tree = await run('write-tree')
-    if (!(await listSites(repo, tree)).some((site) => site.id === id))
+    if (!(await listWebsites(repo, tree)).some((site) => site.id === id))
       throw Error('Invalid scaffold')
     await commitShared(run, tree, base, `Create ${id}`, person)
     return card
@@ -155,7 +155,7 @@ export async function adoptDesign(
   person: PersonId,
 ) {
   const base = await git(repo, ['rev-parse', 'HEAD'])
-  const current = (await listSites(repo, base)).find((s) => s.id === id)
+  const current = (await listWebsites(repo, base)).find((s) => s.id === id)
   if (
     !current ||
     current.designSystem !== from ||

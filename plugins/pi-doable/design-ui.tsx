@@ -59,7 +59,7 @@ export function DesignManager({
     <details className={styles.design}>
       <summary>Design systems</summary>
       <p>
-        Publish a reviewed adaptation. Existing sites stay pinned until someone changes their
+        Publish a reviewed adaptation. Existing websites stay pinned until someone changes their
         version.
       </p>
       {designs.map((d) => (
@@ -199,7 +199,7 @@ export function DesignPicker({
       ) : (
         <label>
           Brand
-          <input name="brand" defaultValue={proposal?.brand} placeholder="Site name" />
+          <input name="brand" defaultValue={proposal?.brand} placeholder="Website name" />
         </label>
       )}
     </>
@@ -208,17 +208,17 @@ export function DesignPicker({
 
 export function Adoption({
   held,
-  site,
+  website,
   designs,
   updated,
-}: Library & { site: Static<typeof Card>; updated: (card: Static<typeof Card>) => void }) {
+}: Library & { website: Static<typeof Card>; updated: (card: Static<typeof Card>) => void }) {
   const action = useAction(held)
   const create = held.can.createSite
   const options = designs.filter(
     (d) =>
-      d.brand === site.brand &&
-      d.pin !== site.designSystem &&
-      d.pin.split('@')[0] === site.designSystem.split('@')[0],
+      d.brand === website.brand &&
+      d.pin !== website.designSystem &&
+      d.pin.split('@')[0] === website.designSystem.split('@')[0],
   )
   if (!create || !options.length) return null
   return (
@@ -229,13 +229,13 @@ export function Adoption({
           e.preventDefault()
           const to = String(new FormData(e.currentTarget).get('pin'))
           const result = await action.run((ctx) =>
-            create.adoptDesign({ id: site.id, from: site.designSystem, to }, ctx),
+            create.adoptDesign({ id: website.id, from: website.designSystem, to }, ctx),
           )
           if (result.kind === 'done') updated(result.value)
         }}
       >
         <label>
-          Replace styles on {site.name}
+          Replace styles on {website.name}
           <select name="pin">
             {options.map((d) => (
               <option key={d.pin}>{d.pin}</option>
@@ -243,7 +243,7 @@ export function Adoption({
           </select>
         </label>
         <p>Updates the shared revision immediately, not existing drafts or deployments.</p>
-        <button disabled={action.pending}>Apply to shared site</button>
+        <button disabled={action.pending}>Apply to shared website</button>
       </form>
       <ErrorLine text={action.error} />
     </details>

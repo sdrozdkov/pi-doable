@@ -212,20 +212,20 @@ export async function release(scope: Scope, candidate?: string, request?: string
     result.shared = shared
     // Check both parents' new content, even if the merge drops a draft change.
     result.message =
-      'Possible secret or unsupported file. Remove credentials and check site files and dependencies.'
+      'Possible secret or unsupported file. Remove credentials and check website files and dependencies.'
     await materialize(isolated, id, tree, join(root, 'snapshot'))
     result.message =
-      'Merge conflict. Compare your draft with the latest shared site before retrying.'
+      'Merge conflict. Compare your draft with the latest shared website before retrying.'
     const revision = await merge(isolated, scope.person, id, snap)
     result.candidate = revision
     result.checks.push('Merge')
-    result.message = 'Invalid landing manifest. Check the integration references.'
+    result.message = 'Invalid website manifest. Check the integration references.'
     const bindings = await checkBindings(isolated, revision, id, scope.target)
     if (bindings.error !== undefined) return { ...result, message: bindings.error }
     const bindingCheckIndex = result.checks.length
     result.checks.push(bindings.check)
     result.message =
-      'Possible secret or unsupported file. Remove credentials and check site files and dependencies.'
+      'Possible secret or unsupported file. Remove credentials and check website files and dependencies.'
     await materialize(isolated, id, revision, root)
     await git(repo, ['fetch', '--no-write-fetch-head', '--no-tags', isolated, revision])
     result.checks.push('Secrets')

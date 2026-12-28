@@ -19,6 +19,7 @@ it('agents discover both catalog suggestion tools in code mode', async () => {
       assert.equal((await agent.ask('List the catalog tools.', context)).status, 'done')
       const result = agent.results()[0]!
       assert.equal(result.isError, false)
+      assert.match(result.text, /one website ID/)
       assert.match(result.text, /tools\.doable__sites__catalog__suggest_hook\(/)
       assert.match(result.text, /tools\.doable__sites__catalog__suggest_edit\(/)
     } finally {

@@ -1,9 +1,9 @@
 import { arr, invalid, type Static } from '@earendil-works/pi-roam/v1'
 import { Catalog, messages, ReleaseRecord } from './contract.ts'
-import { sites } from './plugin.ts'
+import { websites } from './plugin.ts'
 import { current, type Target } from './staging.ts'
 
-export const ReleaseLog = sites.thingValue(Catalog, 'releases', {
+export const ReleaseLog = websites.thingValue(Catalog, 'releases', {
   version: 1,
   schema: arr(ReleaseRecord),
   empty: [],
@@ -13,7 +13,7 @@ export type Journal = { log: Log; ctx: Parameters<Log['update']>[1] }
 type Destination = { repo: string; id: string; target: Target }
 
 // One Pi server owns the repository. Serialize both promotions and recovery
-// against the same route switch, without blocking unrelated sites or builds.
+// against the same route switch, without blocking unrelated websites or builds.
 const tails = new Map<string, Promise<unknown>>()
 export async function coordinated<T>({ repo, id, target }: Destination, work: () => Promise<T>) {
   const key = JSON.stringify([repo, id, target])

@@ -51,15 +51,15 @@ async function run({
       },
     ])
   await a.page.goto(a.path)
-  await button(a, 'New site').click()
-  await a.page.getByLabel('Site name').fill('Open Studio')
+  await button(a, 'New website').click()
+  await a.page.getByLabel('Website name').fill('Open Studio')
   await a.page
     .getByLabel('Campaign brief')
     .fill('A Saturday workshop in paper, ink and hand-bound books.')
-  await button(a, 'Create site').click()
+  await button(a, 'Create website').click()
   await a.page.getByRole('heading', { name: 'Open Studio' }).waitFor()
   const base = refs()
-  console.log('Site created')
+  console.log('Website created')
   await server.host.root(
     async (c) => {
       const ref = await c.get(Catalog.contract, { workspace: a.workspace, thing })

@@ -41,13 +41,13 @@ The project-level list of discoverable websites and entry point for opening or c
 A project-defined identity that a website can use. The plugin itself does not assume a brand.
 
 **Design system**:
-A versioned set of reusable tokens, components, assets, and guidelines that a site explicitly selects.
+A versioned set of reusable tokens, components, assets, and guidelines that a website explicitly selects.
 
 **Integration**:
 A versioned service implementation that declares operations, input schemas, and execution phases.
 
 **Connection**:
-A configured instance of an integration, with credentials managed outside editable site code.
+A configured instance of an integration, with credentials managed outside editable website code.
 
 **Binding**:
 Authorization for a website to use selected operations on a connection in a specific deployment target. It never grants Pi Roam membership.

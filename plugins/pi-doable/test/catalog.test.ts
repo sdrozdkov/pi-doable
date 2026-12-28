@@ -4,11 +4,11 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ids } from '@earendil-works/pi-roam/v1/testing'
 import { Catalog } from '../contract.ts'
-import { siteFixture } from './site-fixture.ts'
+import { websiteFixture } from './website-fixture.ts'
 import { KindTools } from '@earendil-works/pi-roam/v1/worker/harness'
 
-it('a Participant creates a shared site that another project member finds by name', async (t) => {
-  const { repo, git, k, project, creator, reader, thing } = await siteFixture(t)
+it('a Participant creates a shared website that another project member finds by name', async (t) => {
+  const { repo, git, k, project, creator, reader, thing } = await websiteFixture(t)
   const brief = { name: 'Open studio', goal: 'A weekend for local makers' }
   const create = (who = creator) =>
     k.holding(who, project, thing, (ref, c) => ref.create!(brief, c))

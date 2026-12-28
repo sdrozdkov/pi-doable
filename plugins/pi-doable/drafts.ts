@@ -3,12 +3,12 @@ import { mkdir, lstat, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { PersonId, Static, WorkspaceId } from '@earendil-works/pi-roam/v1'
 import type { DraftChange } from './contract.ts'
-import { git, listSites } from './catalog.ts'
+import { git, listWebsites } from './catalog.ts'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 export function draftLocation(repo: string, workspace: WorkspaceId, person: PersonId, id: string) {
-  if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw Error('Bad site')
-  // A site editing session is scoped more narrowly than a shared chat.
+  if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw Error('Bad website')
+  // A website editing session is scoped more narrowly than a shared chat.
   const key = digest(
     JSON.stringify([resolve(repo), process.env.PI_DOABLE_PROJECT, workspace, person, id]),
   )
@@ -37,7 +37,7 @@ export async function editDraft(
   const { dir, src } = draftLocation(repo, workspace, person, id)
   return withDraftLock(dir, async () => {
     const shared = await git(repo, ['rev-parse', 'HEAD'])
-    if (!(await listSites(repo, shared)).some((s) => s.id === id)) throw Error('Unknown site')
+    if (!(await listWebsites(repo, shared)).some((s) => s.id === id)) throw Error('Unknown website')
     if (!(await lstat(dir).catch(() => undefined))) {
       await mkdir(join(dir, '..'), { recursive: true, mode: 0o700 })
       await git(repo, ['worktree', 'add', '--detach', dir, shared])

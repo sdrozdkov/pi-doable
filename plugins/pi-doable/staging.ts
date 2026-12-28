@@ -18,7 +18,7 @@ async function docker(cwd: string, ...args: string[]) {
   ).stdout.trim()
 }
 
-// Resolve dependencies exclusively from the trusted starter. The separate site
+// Resolve dependencies exclusively from the trusted starter. The separate website
 // build receives no network, mounts, host environment, Git data or lifecycle scripts.
 export async function build(root: string, revision: string, phase: (name: string) => void) {
   const base = 'doable-base-' + token()
@@ -223,7 +223,7 @@ export async function current(
   id: string,
   target: Target = 'staging',
 ): Promise<Deployment | undefined> {
-  if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw Error('Invalid site')
+  if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw Error('Invalid website')
   try {
     return JSON.parse(await readFile(descriptor(repo, id, target), 'utf8'))
   } catch (e) {

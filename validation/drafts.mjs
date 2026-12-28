@@ -44,15 +44,15 @@ export async function draftFlow({
   }
   const button = (p, name) => p.page.getByRole('button', { name, exact: true })
   await a.page.goto(a.path)
-  await button(a, 'New site').click()
-  await a.page.getByLabel('Site name').fill('Open Studio')
+  await button(a, 'New website').click()
+  await a.page.getByLabel('Website name').fill('Open Studio')
   await a.page
     .getByLabel('Campaign brief')
     .fill('A Saturday workshop in paper, ink and hand-bound books.')
-  await button(a, 'Create site').click()
+  await button(a, 'Create website').click()
   await a.page.getByRole('heading', { name: 'Open Studio' }).waitFor()
   const base = refs()
-  console.log('Site created')
+  console.log('Website created')
   await server.host.root(
     async (c) => {
       const ref = await c.get(Catalog.contract, { workspace: a.workspace, thing })
@@ -126,10 +126,10 @@ export async function draftFlow({
   await button(a, 'Review suggestion').click()
   assert.equal(await heading(a).inputValue(), 'Ink on paper')
   await heading(b).fill('Bookbinding by hand')
-  await button(b, 'Focus site').click()
-  await b.page.getByLabel('Search sites').fill('unmatched')
-  await b.page.getByText('No matching sites.').waitFor()
-  await button(b, 'All sites').click()
+  await button(b, 'Focus website').click()
+  await b.page.getByLabel('Search websites').fill('unmatched')
+  await b.page.getByText('No matching websites.').waitFor()
+  await button(b, 'All websites').click()
   assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
   for (const p of [a, b]) {
     await p.page.getByRole('combobox', { name: 'Target', exact: true }).selectOption('staging')

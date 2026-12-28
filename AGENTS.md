@@ -1,6 +1,6 @@
 # pi-doable
 
-pi-doable adds landing-site creation, editing, preview, and publishing to a shared Pi Roam project. Read the relevant sections of `SPEC.md` before implementation. Keep the plugin brand-agnostic and treat user- and agent-generated application code as untrusted.
+pi-doable adds website creation, editing, preview, and publishing to a shared Pi Roam project. Read the relevant sections of `SPEC.md` before implementation. Keep the plugin brand-agnostic and treat user- and agent-generated application code as untrusted.
 
 ## Agent skills
 

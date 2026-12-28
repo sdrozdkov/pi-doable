@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
-import { git, listSites } from './catalog.ts'
+import { git, listWebsites } from './catalog.ts'
 
 const execute = promisify(execFile)
 // Only regular Git blobs under the selected src/. No checkout, symlinks,
@@ -15,7 +15,7 @@ async function source(repo: string, tree: string, dir: string) {
   for (const entry of entries.split('\0').filter(Boolean)) {
     const match = /^100(?:644|755) blob ([a-f0-9]+)\t(src\/[a-zA-Z0-9_.$@\[\]/-]+)$/.exec(entry)
     if (!match || match[2].split('/').some((p) => p.startsWith('.')))
-      throw Error('Unsupported site file')
+      throw Error('Unsupported website file')
     const file = join(dir, match[2])
     await mkdir(join(file, '..'), { recursive: true })
     const { stdout } = await execute('git', ['cat-file', 'blob', match[1]], {
@@ -189,7 +189,7 @@ export function sharedPreviews() {
   return {
     async resolve(repo: string, id: string) {
       const rev = await git(repo, ['rev-parse', 'HEAD'])
-      if (!(await listSites(repo, rev)).some((s) => s.id === id)) throw Error('Unknown site')
+      if (!(await listWebsites(repo, rev)).some((s) => s.id === id)) throw Error('Unknown website')
       const tree = await git(repo, ['rev-parse', `${rev}:sites/${id}`])
       return { ...(await shared.resolve(tree, { repo, tree })).route, revision: rev }
     },

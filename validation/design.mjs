@@ -86,12 +86,12 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
       ['First Editions', 'Discover rare works from our independent bookshop.'],
       ['Print Club', 'A weekend of ink and paper with local artists.'],
     ]) {
-      await button('New site').click()
-      await page.getByLabel('Site name').fill(name)
+      await button('New website').click()
+      await page.getByLabel('Website name').fill(name)
       await page.getByLabel('Campaign brief').fill(goal)
       await page.getByLabel('Design system version').selectOption('cove@1.0.0')
-      await button('Create site').click()
-      await card(name).getByText('Cove Press / cove@1.0.0').waitFor()
+      await button('Create website').click()
+      await card(name).getByText(/Cove Press .*cove@1\.0\.0/).waitFor()
     }
     await publish(
       source
@@ -103,13 +103,13 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
     )
     await preview('First Editions')
     await card('First Editions').getByText('Change version').click()
-    await button('Apply to shared site', card('First Editions')).click()
-    await card('First Editions').getByText('Cove Press / cove@2.0.0').waitFor()
-    await card('Print Club').getByText('Cove Press / cove@1.0.0').waitFor()
+    await button('Apply to shared website', card('First Editions')).click()
+    await card('First Editions').getByText('Cove Press · first-editions · cove@2.0.0').waitFor()
+    await card('Print Club').getByText('Cove Press · print-club · cove@1.0.0').waitFor()
     await shot(page, 'adoption')
     last = await preview('First Editions', true)
   } else {
-    await card('Print Club').getByText('Cove Press / cove@1.0.0').waitFor()
+    await card('Print Club').getByText('Cove Press · print-club · cove@1.0.0').waitFor()
     assert.equal(await systems.count(), 0)
     last = await preview('Print Club')
   }

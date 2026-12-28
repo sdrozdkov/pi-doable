@@ -9,7 +9,7 @@ import { ids, kindServer } from '@earendil-works/pi-roam/v1/testing'
 import { Catalog } from '../contract.ts'
 import server from '../server.ts'
 
-export async function siteFixture(t: TestContext) {
+export async function websiteFixture(t: TestContext) {
   const repo = mkdtempSync(join(tmpdir(), 'sites-'))
   t.after(() => rmSync(repo, { recursive: true, force: true }))
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })

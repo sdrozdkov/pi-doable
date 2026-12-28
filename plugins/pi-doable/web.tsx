@@ -144,7 +144,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   return (
     <section className={styles.library}>
       <div className={styles.row}>
-        <h1>Landing sites</h1>
+        <h1>Websites</h1>
         {create && (
           <button
             className={styles.primary}
@@ -153,7 +153,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               edit(!editing)
             }}
           >
-            {editing ? 'Cancel' : 'New site'}
+            {editing ? 'Cancel' : 'New website'}
           </button>
         )}
       </div>
@@ -172,9 +172,9 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
             }
           }}
         >
-          {proposal && <p>Suggested in chat. Review the brief before creating this shared site.</p>}
+          {proposal && <p>Suggested in chat. Review the brief before creating this shared website.</p>}
           <label>
-            Site name
+            Website name
             <input defaultValue={proposal?.name} name="name" maxLength={80} required />
           </label>
           <label>
@@ -188,7 +188,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
             />
           </label>
           <p>
-            Defaults: English, your site name as brand, starter@1.0.0, general audience and a
+            Defaults: English, your website name as brand, starter@1.0.0, general audience and a
             details page.
           </p>
           <DesignPicker designs={designs} proposal={proposal} />
@@ -210,7 +210,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
           </details>
           <p>Notes are saved for later edits. Do not include credentials.</p>
           <button className={styles.primary} disabled={action.pending}>
-            Create site
+            Create website
           </button>
         </form>
       ) : (
@@ -223,8 +223,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
           <div className={styles.row}>
             <input
               type="search"
-              aria-label="Search sites"
-              placeholder="Search sites"
+              aria-label="Search websites"
+              placeholder="Search websites"
               value={query}
               onChange={(e) => search(e.target.value)}
             />
@@ -233,26 +233,26 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
           <div className={styles.row}>
             <span role="status">
               {filtered.size
-                ? `${filtered.size} of ${cards.length} sites`
-                : action.pending ? 'Loading…' : query ? 'No matching sites.' : 'No sites yet.'}
+                ? `${filtered.size} of ${cards.length} ${cards.length === 1 ? 'website' : 'websites'}`
+                : action.pending ? 'Loading…' : query ? 'No matching websites.' : 'No websites yet.'}
             </span>
-            {query && <button onClick={() => search('')}>All sites</button>}
+            {query && <button onClick={() => search('')}>All websites</button>}
           </div>
-          {cards.map((site) => (
-            <article key={site.id} hidden={!filtered.has(site)}>
+          {cards.map((website) => (
+            <article key={website.id} hidden={!filtered.has(website)}>
               <header className={styles.row}>
                 <div>
-                  <h2>{site.name}</h2>
-                  <span>{site.brand} · {site.id} · {site.designSystem}</span>
+                  <h2>{website.name}</h2>
+                  <span>{website.brand} · {website.id} · {website.designSystem}</span>
                 </div>
-                {!exact && <button onClick={() => search(site.id, true)}>Focus site</button>}
+                {!exact && <button onClick={() => search(website.id, true)}>Focus website</button>}
               </header>
               <div className={styles.workbench}>
                 <section className={styles.shared}>
                   <strong>Shared revision</strong>
                   <Adoption
-                    key={site.designSystem}
-                    site={site}
+                    key={website.designSystem}
+                    website={website}
                     held={held}
                     designs={designs}
                     updated={(card) => {
@@ -260,8 +260,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                       setCards((old) => old.map((s) => (s.id === card.id ? card : s)))
                     }}
                   />
-                  {site.warning && <p>{site.warning}</p>}
-                  {held.can.launchSite && (launch?.id === site.id ? (
+                  {website.warning && <p>{website.warning}</p>}
+                  {held.can.launchSite && (launch?.id === website.id ? (
                     <a
                       href={`${launch.ticket.origin}/_preview/launch#${launch.ticket.code}`}
                       target="_blank"
@@ -275,32 +275,32 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                       disabled={action.pending}
                       onClick={async () => {
                         const result = await action.run((ctx) =>
-                          held.can.launchSite!.prepare({ id: site.id }, ctx),
+                          held.can.launchSite!.prepare({ id: website.id }, ctx),
                         )
-                        if (result.kind === 'done') setLaunch({ id: site.id, ticket: result.value })
+                        if (result.kind === 'done') setLaunch({ id: website.id, ticket: result.value })
                       }}
                     >
                       {action.pending ? 'Preparing…' : 'Prepare preview'}
                     </button>
                   ))}
-                  {filtered.has(site) && <ReviewPanel
+                  {filtered.has(website) && <ReviewPanel
                     key={'review:' + workspace}
                     held={held}
-                    id={site.id}
-                    pinned={pins.get(`${workspace}:${site.id}`)}
+                    id={website.id}
+                    pinned={pins.get(`${workspace}:${website.id}`)}
                     pin={(revision) =>
-                      setPins((old) => new Map(old).set(`${workspace}:${site.id}`, revision))
+                      setPins((old) => new Map(old).set(`${workspace}:${website.id}`, revision))
                     }
-                    prepared={launch?.id === site.id ? launch.ticket : undefined}
+                    prepared={launch?.id === website.id ? launch.ticket : undefined}
                   />}
                 </section>
-                <DraftEditor production={production} key={workspace} held={held} id={site.id} />
+                <DraftEditor production={production} key={workspace} held={held} id={website.id} />
               </div>
               {held.can.launchSite && (
                 <footer className={styles.targets}>
                   <small>Deployment targets</small>
-                  <DeploymentLink held={held} id={site.id} target="staging" />
-                  {production && <DeploymentLink held={held} id={site.id} target="production" />}
+                  <DeploymentLink held={held} id={website.id} target="staging" />
+                  {production && <DeploymentLink held={held} id={website.id} target="production" />}
                 </footer>
               )}
             </article>

@@ -45,7 +45,7 @@ it('rechecks approval at confirmation even for an unchanged candidate', async (t
   assert.equal(git('rev-parse', 'HEAD'), shared)
 })
 
-it('rejects duplicate references and cannot inherit preview or another site or target approval', async (t) => {
+it('rejects duplicate references and cannot inherit preview or another website or target approval', async (t) => {
   const { bind, check, confirm, git, shared, src } = await fixture(t)
   await stagingFixture(t)
   await bind('mock-analytics')
@@ -100,4 +100,12 @@ it('checks references inherited by the merge even when absent from the publishin
   assert.equal(rejected.state, 'blocked')
   assert.match(rejected.message, /mock-analytics.*staging/)
   assert.equal(git('rev-parse', 'HEAD'), ready.candidate)
+})
+
+it('release checks identify a malformed website manifest', async (t) => {
+  const { src, check } = await fixture(t)
+  writeFileSync(join(src, '..', 'landing.json'), '{')
+  const result = await check()
+  assert.equal(result.state, 'blocked')
+  assert.match(result.message, /invalid website manifest/i)
 })

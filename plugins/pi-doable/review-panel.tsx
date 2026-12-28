@@ -46,7 +46,7 @@ export function ReviewPanel({ held, id, prepared, pinned, pin }: Props) {
           </div>
           <details aria-label="Shared revision history">
             <summary>Shared revision history</summary>
-            <small>Latest 50 changes to this site</small>
+            <small>Latest 50 changes to this website</small>
             {snapshot.history.map(({ revision, actor, at }) => (
               <div className={styles.note} key={revision}>
                 <div className={styles.row}>

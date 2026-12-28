@@ -10,7 +10,7 @@ import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
 import { draftPreviews, sharedPreviews } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
 import type { Context, Static } from '@earendil-works/pi-roam/v1'
-import { adoptDesign, createSite, listSites } from './catalog.ts'
+import { adoptDesign, createWebsite, listWebsites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
@@ -39,11 +39,11 @@ import {
   Ticket,
 } from './contract.ts'
 import { startPreview } from './gateway.ts'
-import { sites } from './plugin.ts'
+import { websites } from './plugin.ts'
 import { projectRole } from './project-role.ts'
 
 // Server-only singleton: the listener and its permission reader must outlive a page hold.
-const Gateway = sites.local('gateway', {
+const Gateway = websites.local('gateway', {
   version: 1,
   params: {},
   members: {
@@ -464,7 +464,7 @@ export default defineFacet((host) => {
           if (
             caller.kind !== 'person' ||
             workspace === process.env.PI_DOABLE_PROJECT ||
-            !(await listSites(await access('manageHooks'))).some((site) => site.id === id)
+            !(await listWebsites(await access('manageHooks'))).some((site) => site.id === id)
           )
             throw denied()
           if (hookProposals.size >= 128) hookProposals.delete(hookProposals.keys().next().value!)
@@ -509,7 +509,7 @@ export default defineFacet((host) => {
         suggestEdit: async ({ id, copy }) => {
           if (
             workspace === process.env.PI_DOABLE_PROJECT ||
-            !(await listSites(await access('propose'))).some((site) => site.id === id)
+            !(await listWebsites(await access('propose'))).some((site) => site.id === id)
           )
             throw denied()
           if (edits.size >= 256) edits.delete(edits.keys().next().value!)
@@ -545,7 +545,7 @@ export default defineFacet((host) => {
           return brief ? [brief] : []
         },
         select: async ({ name }) => {
-          const cards = await listSites(await access('propose'))
+          const cards = await listWebsites(await access('propose'))
           const matches = cards.filter(
             (s) => s.id === name || s.name.toLowerCase() === name.trim().toLowerCase(),
           )
@@ -565,18 +565,18 @@ export default defineFacet((host) => {
           return gateway.issue({ person: caller.person, workspace, thing, site: id }, ctx)
         },
         find: async ({ query }) =>
-          (await listSites(await access('browse'))).filter((s) =>
+          (await listWebsites(await access('browse'))).filter((s) =>
             [s.name, s.id].some((v) => v.toLowerCase().includes(query.toLowerCase())),
           ),
         create: async (brief) => {
           if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')
           try {
-            const site = await createSite(repo, brief, caller.person)
+            const site = await createWebsite(repo, brief, caller.person)
             proposals.delete(key)
             return site
           } catch {
-            throw invalid('args', 'Cannot create site', { message: messages.message('failed') })
+            throw invalid('args', 'Cannot create website', { message: messages.message('failed') })
           }
         },
         publishDesign: async ({ source }) =>
@@ -588,7 +588,7 @@ export default defineFacet((host) => {
           designAction('createSite', (repo, person) => adoptDesign(repo, request, person)),
         guidance: async () => {
           const repo = await access('propose')
-          const selected = (await listSites(repo)).find((site) => site.id === focus.get(key))
+          const selected = (await listWebsites(repo)).find((site) => site.id === focus.get(key))
           if (!selected) throw denied()
           const pin = selected.designSystem
           if (pin === 'starter@1.0.0') return { pin, untrustedGuidance: '' }
