@@ -166,12 +166,13 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
   const makes = useWatch(place.kind === 'ready' ? place.held.can.present?.makes : undefined)
   const create = held.can.createSite
   async function start(id?: string) {
-    if (!create || !mayLeave()) return
+    if (!create || make.pending || !mayLeave()) return
     const result = await make.run((ctx) => create.startSession(id ? { id } : {}, ctx))
     if (result.kind === 'done') links.open({ kind: 'workspace', workspace: result.value })
   }
   const canStart = create && makes?.includes(SessionWorkspace.name)
-  return { onToggle, sessions, canStart, start, pending: make.pending, error: make.error || action.error }
+  const error = make.error ? 'Could not start a session. Check your project access and try again.' : action.error
+  return { onToggle, sessions, canStart, start, pending: make.pending, error }
 }
 
 export function SessionButtons({ navigation, id, rail }: {

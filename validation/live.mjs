@@ -258,7 +258,7 @@ scenario: try {
   })
   const previews = []
   let editorPage
-  for (const [role, width] of discovery ? [['viewer', 375], ['editor', 1280]] : websiteSessions ? [['editor', 1280], ['participant', 375]] : drafts
+  for (const [role, width] of discovery ? [['viewer', 375], ['editor', 1280]] : websiteSessions ? [['editor', 1280], [process.env.WEBSITE_SESSIONS === 'rail' ? 'viewer' : 'participant', 375]] : drafts
     ? [
         ['participant', 375],
         ['editor', 1280],
