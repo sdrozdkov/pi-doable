@@ -290,3 +290,25 @@
 .entry { display: flex; gap: 4px; align-items: center; min-width: 0; }
 .entry > button:last-child { padding: 8px; flex: none; }
 .list .entry { border-bottom: 1px solid var(--line); }
+.apply {
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.apply section {
+  padding: 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.apply code {
+  display: block;
+  font-size: 12px;
+  white-space: normal;
+  margin-bottom: 12px;
+}
+.apply ul {
+  padding-inline-start: 18px;
+  margin-block: 4px 12px;
+}
+.apply .row { margin-bottom: 0; }
