@@ -231,14 +231,16 @@ export async function draftFlow({ previews: [a, b, v], server, store, workspace,
     await p.page.screenshot({ path: `../evidence/23/${file}.png` })
   }
   const where = await call(b, workspace, 'startSession', {})
-  const chat = (method, input) => server.host.root(async c => {
-    const ref = await c.get(Catalog.contract, { workspace: where, thing })
+  const chat = (method, input, session = where) => server.host.root(async c => {
+    const ref = await c.get(Catalog.contract, { workspace: session, thing })
     return input === undefined ? ref[method](c) : ref[method](input, c)
-  }, ctx, { principal: { kind: 'worker', session: sessionOf(where) } })
+  }, ctx, { principal: { kind: 'worker', session: sessionOf(session) } })
   const input = { heading: 'Open Gardens', description: 'A neighbourhood walking tour.', cta: 'See stops',
     assumptions: 'Demo itinerary', pages: [{ slug: 'tour', title: 'Tour', sections: [
       { id: 'stops', kind: 'schedule', heading: 'Stops', items: [{ id: 'garden', title: 'Garden', text: 'Meet at noon.' }] },
     ] }] }
+  await assert.rejects(chat('generateSession', { ...input, heading: 'W'.repeat(81) }), /heading.*80/)
+  await assert.rejects(chat('generateSession', { ...input, description: 'D'.repeat(321) }), /description.*320/)
   await chat('generateSession', input)
   const { id, checkpoint } = await chat('sessionInfo')
   await call(b, where, 'shareFirst', { id, checkpoint })
@@ -264,6 +266,36 @@ export async function draftFlow({ previews: [a, b, v], server, store, workspace,
   await b.page.getByText(/Applied to shared/).waitFor()
   assert.equal((await call(b, where, 'draft', { id })).copy.heading, 'The garden walk')
   console.log('PASS Session changes confirmed by Editor without opening Personal editor')
+
+  // Exercise Edit before the two Personal editor previews occupy both draft slots.
+  const start = () => call(b, workspace, 'startSession', { id })
+  const editor = await start()
+  const draft = await call(b, editor, 'draft', { id })
+  const heading = 'W'.repeat(120), description = 'D'.repeat(500)
+  await call(b, editor, 'saveDraft', { id, version: draft.version, copy: { ...draft.copy, heading, description } })
+  const applied = await call(b, editor, 'planApply', personal)
+  await call(b, editor, 'confirmApply', { ...personal, candidate: applied.candidate })
+  const fresh = await start()
+  const worker = (method, args) => chat(method, args, fresh)
+  const revise = async (base, title) => {
+    const { input } = structuredClone(await worker('resumeSession', { id, base }))
+    input.pages[0].title = title
+    const { checkpoint } = await worker('reviseSession', { id, base, input, request: title, summary: title })
+    const edit = await worker('editSession', { checkpoint })
+    assert.ok(edit.widget, edit.problem)
+    return { checkpoint, widget: edit.widget }
+  }
+  const first = await revise(applied.candidate, 'First tour')
+  await b.page.goto(pi + targetPath([store.pi, workspace, fresh], { kind: 'thing', workspace: fresh, thing: first.widget }))
+  const frame = b.page.frameLocator('[data-html-widgets-view] iframe')
+  await frame.getByText(heading, { exact: true }).waitFor()
+  await frame.getByText(description, { exact: true }).waitFor()
+  const second = await revise(first.checkpoint, 'Forest tour')
+  assert.equal(second.widget, first.widget)
+  await frame.getByText('Forest tour', { exact: true }).waitFor()
+  assert.equal((await worker('editSession', {})).widget, first.widget)
+  console.log('PASS unchanged creation limits and applied maximum Personal copy in fresh Session Edit, refresh and reopen')
+
   for (const p of [a, b, v]) {
     p.page.setDefaultTimeout(12000)
     p.session = await call(b, workspace, 'startSession', site)

@@ -111,7 +111,7 @@ const Gateway = websites.local('gateway', {
   params: {},
   members: {
     validate: method(
-      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: Generation, checkpoint: str(), design: str() })) }),
+      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str() })) }),
       obj({ html: opt(str()), failure: opt(str()), pageFailed: opt(bool()) }),
     ),
     issue: method(
