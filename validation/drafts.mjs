@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readdirSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { createWebsite, expectForbidden } from './navigation.mjs'
 
 export async function draftFlow({
+  fixtureRoot,
   previews: [a, b, v],
   server,
   store,
@@ -231,10 +233,27 @@ export async function draftFlow({
   await button(a, 'Resume preview').waitFor({ timeout: 2000 })
   for (let i = 0; i < 30 && projects().length; i++) await delay(500)
   for (const project of initial) assert.equal(containers(project), '')
+  const savedUrl = a.tab.url()
   await expectForbidden(a.tab, a.tab.url(), () => a.tab.reload())
   console.log('Revocation and idle expiry')
-  await a.page.reload()
-  await launch(a, 'Ink on paper')
+  const expired = a.page.getByText('Preview link expired. Resume to prepare a fresh link.', { exact: true })
+  assert(await expired.isVisible(), 'Explain grant expiry before resume')
+  const tabs = a.context.pages().length
+  await button(a, 'Resume preview').click()
+  const renewed = a.page.getByRole('link', { name: 'Open draft in new tab' })
+  await renewed.waitFor({ timeout: 90000 })
+  assert.equal(a.context.pages().length, tabs)
+  const [resumed] = await Promise.all([a.context.waitForEvent('page'), renewed.click()])
+  await resumed.getByRole('heading', { name: 'Ink on paper' }).waitFor()
+  assert.equal(resumed.url(), savedUrl)
+  await resumed.getByRole('link', { name: 'Find out more' }).click()
+  await resumed.waitForURL('**/details')
+  await resumed.getByRole('heading', { name: 'Who it’s for' }).waitFor()
+  await resumed.getByRole('link', { name: 'Back to home' }).click()
+  await resumed.getByRole('heading', { name: 'Ink on paper' }).waitFor()
+  await button(a, 'Staging releases').click()
+  await a.page.getByText('No releases recorded.').waitFor()
+  console.log('PASS native renewal after idle, separate gesture and route navigation')
   await restart()
   await a.page.goto(a.path)
   await launch(a, 'Ink on paper')
@@ -249,4 +268,37 @@ export async function draftFlow({
   console.log(
     'PASS: edits preserved on idle resume and Pi restart; concurrent sessions in one profile',
   )
+
+  // A synthetic starter with a render failure on cold start. Only change the
+  // disposable test host's template; creation and launch use native actions.
+  const broken = join(fixtureRoot, 'broken-starter')
+  cpSync(process.env.PI_DOABLE_STARTER, broken, {
+    recursive: true,
+    filter: (path) => !/(node_modules|dist|\.tanstack|\.env.*)$/.test(path),
+  })
+  writeFileSync(join(broken, 'src/router.tsx'), `
+    export function getRouter() { throw Error('Synthetic rendering failure') }
+  `)
+  process.env.PI_DOABLE_STARTER = broken
+  await restart()
+  await a.page.goto(a.path)
+  await createWebsite(a.page, 'Broken page', 'Synthetic rendering example')
+  await a.page.getByLabel('Search websites').fill('broken-page')
+  await button(a, 'Preview my session draft').click()
+  await Promise.race([
+    renewed.waitFor({ timeout: 90000 }),
+    button(a, 'Retry draft preview').waitFor({ timeout: 90000 }).then(() => {
+      console.log('Render failure reported as host unavailable')
+      assert.fail('Expected application error in Preview')
+    }),
+  ])
+  const [failed] = await Promise.all([a.context.waitForEvent('page'), renewed.click()])
+  await failed.getByRole('heading', { name: 'Website failed to render' }).waitFor()
+  await failed.getByText('Ask Pi to fix').click()
+  await failed.getByText(/Review and send/).waitFor()
+  await failed.getByRole('link', { name: 'Retry' }).click()
+  await failed.getByRole('heading', { name: 'Website failed to render' }).waitFor()
+  await button(a, 'Staging releases').click()
+  await a.page.getByText('No releases recorded.').waitFor()
+  console.log('PASS cold application error, manual repair request and no release')
 }

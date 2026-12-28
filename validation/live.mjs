@@ -422,10 +422,29 @@ try {
   }
   if (!catalog && !baseline) {
     stage = 'edit'
+    const [desktop, mobile] = previews
+    await desktop.preview.getByRole('link', { name: 'Find out more' }).click()
+    await desktop.preview.getByRole('heading', { name: 'Who it’s for' }).waitFor()
+    for (const entry of previews) {
+      entry.route = entry.preview.url()
+      entry.scroll = await entry.preview.evaluate(() => {
+        window.scrollTo(0, 80)
+        return window.scrollY
+      })
+    }
+    assert(previews.some(({ scroll }) => scroll > 0))
     changed = true
-    writeFileSync(hero, JSON.stringify({ heading: 'Changed in session', description: 'Live edit' }))
-    for (const { preview } of previews)
-      await preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
+    writeFileSync(hero, JSON.stringify({
+      ...JSON.parse(before), heading: 'Changed in session', audience: 'Live edit on details',
+    }))
+    await mobile.preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
+    await desktop.preview.getByText('Live edit on details').waitFor()
+    for (const { preview, route, scroll } of previews) {
+      assert.equal(preview.url(), route)
+      const position = await preview.evaluate(() => window.scrollY)
+      assert.equal(position, scroll)
+    }
+    console.log('PASS route and scroll retained on hot reload')
     stage = 'revocation'
     for (const { preview, person, ws } of previews) {
       assert(!ws.isClosed())

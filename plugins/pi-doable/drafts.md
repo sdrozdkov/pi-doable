@@ -20,3 +20,20 @@ The native editor updates the five English hero messages used across the starter
 - `drafts.ts` is **server-only**. After checking current session and project access, `editDraft(repo, workspace, person, id)` yields `{base, shared, version, copy}`; `draftLocation(repo, workspace, person, id)` yields `{key, dir, src}`. `dir` is a detached Git root per project/session/person/website, `src` the selected `sites/<id>/src` mounted read-only. Neither helper grants access. #6: keep binding permissions outside this tree. #7: base is the detached commit; capture the website changes against it in an isolated index and reauthorize. `version` protects only the copy file, **not** a publish candidate. Never reset or commit the user's worktree to collect a release.
 
 For mock analytics, test webhooks and mock forms in a private draft, see [preview integrations](integrations.md).
+
+### Resume Preview from Websites
+
+In your website session, choose **Preview my session draft** without opening the copy form, or use **Resume preview** in the editor. This starts the same isolated draft after idle. Only saved changes appear. Click **Open draft in new tab** separately; if the link expires, resume again. The alternative **Prepare preview** under **Shared revision** names the prepared commit before opening it. Neither action publishes anything. Do not copy launch links into chat or Edit.
+
+The development starter uses TanStack scroll restoration during hot reload. A fresh tab starts at `/`; after renewing a draft, you can reload an existing tab at its previous route. For a rendering error (HTTP 500), **Retry** reloads the current page. **Ask Pi to fix** on a private draft offers a request to review and send yourself in the website session. No automatic message, logs or URLs. For an unavailable host, retry preparation or ask the host administrator to check access, origins, Compose and capacity. Application-handled errors returned as successful pages remain under the website's control.
+
+Verification from `validation/` with the dependencies and Chrome described in the repository README, Docker Compose and port 5174 free. Run serially with disposable test hosts:
+
+```sh
+npm test -- gateway.test.ts draft-origin.test.ts
+WEBSITE_SESSIONS=1 sh catalog.sh
+sh catalog.sh
+COMPOSE_SMOKE=1 npm test -- browser.test.ts
+DRAFT_SMOKE=1 npm test -- drafts.test.ts
+INTEGRATION_SMOKE=1 npm test -- integrations.test.ts
+```
