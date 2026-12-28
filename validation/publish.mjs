@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, copyFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
-import { createWebsite, openWebsite } from './navigation.mjs'
+import { existingWebsite, openWebsite } from './navigation.mjs'
 
 async function run({
   previews: [a, b, v],
@@ -52,7 +52,7 @@ async function run({
       },
     ])
   await a.page.goto(a.path)
-  await createWebsite(
+  await existingWebsite(
     a.page,
     'Open Studio',
     'A Saturday workshop in paper, ink and hand-bound books.',

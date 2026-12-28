@@ -12,11 +12,17 @@ export async function expectForbidden(page, url, navigate) {
   assert.equal(response.status(), 403)
 }
 
-export async function createWebsite(page, name, brief) {
-  await page.getByRole('button', { name: 'Create from brief', exact: true }).click()
-  await page.getByLabel('Website name').fill(name)
-  await page.getByLabel('Campaign brief').fill(brief)
-  await page.getByRole('button', { name: 'Create website', exact: true }).click()
+// Existing-project fixtures only. Production creation is exercised by the native
+// chat, generation and Share first draft replays, not by these seed commits.
+const people = new WeakMap()
+export function fixtureActor(context, person) { people.set(context, person) }
+export async function existingWebsite(page, name, goal, designSystem) {
+  const { seedWebsite } = await import('../plugins/pi-doable/test/seed.ts')
+  const person = people.get(page.context())
+  assert(person && process.env.PI_DOABLE_REPO)
+  await seedWebsite(process.env.PI_DOABLE_REPO, person, { name, goal, designSystem })
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await openWebsite(page, name)
   await page.getByRole('heading', { name, exact: true }).waitFor()
 }
 

@@ -1,4 +1,4 @@
-import { checkExpiredMiddleClick, checkPreviewExpiry, createWebsite, expectForbidden, openWebsite } from './navigation.mjs'
+import { checkExpiredMiddleClick, checkPreviewExpiry, existingWebsite, expectForbidden, openWebsite } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { mkdirSync } from 'node:fs'
@@ -19,24 +19,13 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
     assert(box && box.width > 0 && box.x >= 0 && box.x + box.width <= width)
     console.log('Catalog viewport', width, 'control width', box.width)
   }
-  const create = page.getByRole('button', { name: 'New website' })
+  const create = page.getByRole('button', { name: 'New', exact: true })
   if (role === 'participant') {
     for (const [name, goal] of [
       ['Field Notes', 'A monthly journal of quiet places and wild trails.'],
       ['Open Studio', 'Spend a Saturday learning to print, bind and share your own books.'],
     ]) {
-      if (name === 'Field Notes') {
-        await page.getByText(/Suggested in chat/).waitFor()
-        assert.equal(await page.getByLabel('Website name').inputValue(), name)
-        assert.equal(await page.getByLabel('Campaign brief').inputValue(), goal)
-        await page.getByLabel('Call to action').fill('   ')
-        await checkWidth(page.getByLabel('Website name'))
-        await shot(page, 'brief')
-        await page.getByRole('button', { name: 'Create website' }).click()
-        await page.getByRole('heading', { name }).waitFor()
-      } else {
-        await createWebsite(page, name, goal)
-      }
+      await existingWebsite(page, name, goal)
     }
     await page
       .getByText(/unverified/).filter({visible:true})

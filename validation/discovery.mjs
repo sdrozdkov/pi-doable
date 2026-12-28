@@ -1,3 +1,4 @@
+import { seedWebsite } from '../plugins/pi-doable/test/seed.ts'
 import assert from 'node:assert/strict'
 import { writeFile, unlink } from 'node:fs/promises'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
@@ -7,7 +8,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
   await page.goto(url)
   const viewer = role === 'viewer'
   await page.getByText(viewer ? 'No shared websites yet.' : 'Create your first website', { exact: true }).waitFor()
-  if (!viewer) await page.getByRole('button', { name: 'New website', exact: true }).waitFor()
+  if (!viewer) await page.getByRole('button', { name: 'New', exact: true }).waitFor()
   console.log('PASS empty catalog', role)
   if (viewer) { phone = page; return }
   // Temporarily disconnect only this synthetic server's repository.
@@ -27,39 +28,12 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     document.documentElement.style.setProperty('--semantic-color-background-fill-primary', '#6143ac')
     document.documentElement.style.setProperty('--semantic-color-text-primary', '#112859')
   })
-  const create = page.getByRole('button', { name: 'New website', exact: true })
+  const create = page.getByRole('button', { name: 'New', exact: true })
   assert.equal(await create.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(97, 67, 172)')
-  const brief = page.getByRole('button', { name: 'Create from brief', exact: true })
-  const name = page.getByLabel('Website name')
-  const goal = page.getByLabel('Campaign brief')
-  await brief.press('Enter')
-  await name.fill('Pier workshop')
-  await goal.fill('Hands-on demo')
-  async function leaveBrief(action) {
-    let prompt = ''
-    page.once('dialog', async dialog => {
-      prompt = dialog.message()
-      await dialog[action]()
-    })
-    await create.press('Enter')
-    assert.match(prompt, /brief/i)
-  }
-  async function expectCleanBriefExit() {
-    await create.press('Enter')
-    await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
-  }
-  await leaveBrief('dismiss')
-  assert.equal(await name.inputValue(), 'Pier workshop')
-  assert.equal(await goal.inputValue(), 'Hands-on demo')
-  await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
-  await brief.press('Enter')
-  assert.equal(await name.inputValue(), '')
-  assert.equal(await goal.inputValue(), '')
-  await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
   const editor = { principal: { kind: 'person', person: member.person, name: member.name } }
   await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
-    await sites.create({ id: 'city', name: 'Studio', goal: 'Urban makers', brand: 'North' }, c)
+    await seedWebsite(repo, member.person, { id: 'city', name: 'Studio', goal: 'Urban makers', brand: 'North' })
     await sites.archiveWebsite({ id: 'city', version: '', action: 'confirmArchive' }, c)
   }, ctx, editor)
   await onlyArchived(page, phone)
@@ -85,7 +59,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
   await button(phone, 'Open Studio · city').waitFor()
   const citySession = await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
-    await sites.create({ id: 'rural', name: 'Studio', goal: 'Country makers', brand: 'South' }, c)
+    await seedWebsite(repo, member.person, { id: 'rural', name: 'Studio', goal: 'Country makers', brand: 'South' })
     const id = 'city'
     const session = await sites.startSession({ id }, c)
     const drafts = await c.get(Catalog.contract, { workspace: session, thing })
@@ -186,7 +160,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     await tab.getByRole('textbox', { name: 'Comment' }).fill('Keep my note')
     await button('Switch website').click()
     await tab.getByRole('menuitem', { name: 'All websites' }).waitFor()
-    assert.equal(await tab.getByRole('menuitem', { name: 'New website' }).count(), tab === page ? 1 : 0)
+    assert.equal(await tab.getByRole('menuitem', { name: 'New' }).count(), tab === page ? 1 : 0)
     await tab.getByRole('menuitem', { name: 'Studio · rural' }).click()
     if (tab === page) {
       await button('Switch website').press('Enter')
@@ -195,7 +169,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
         warning = dialog.message()
         await dialog.dismiss()
       })
-      await tab.getByRole('menuitem', { name: 'New website' }).press('Enter')
+      await tab.getByRole('menuitem', { name: 'New' }).press('Enter')
       assert.match(warning, /unsent comment/i)
     }
     await button('Switch website').click()
@@ -207,46 +181,12 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     if (tab === page) {
       await tab.getByRole('textbox', { name: 'Comment' }).fill('')
       await button('Switch website').press('Enter')
-      await tab.getByRole('menuitem', { name: 'New website' }).press('Enter')
+      await tab.getByRole('menuitem', { name: 'New' }).press('Enter')
       await tab.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
       assert.equal(await tab.getByText('Website idea', { exact: true }).count(), 1)
     }
     console.log('PASS search, list and return', tab.viewportSize())
   }
-  await page.goto(url)
-  await brief.press('Enter')
-  await name.fill('Workshop')
-  await leaveBrief('accept')
-  await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
-  await page.goto(url)
-  await brief.press('Enter')
-  assert.equal(await name.inputValue(), '')
-  const design = page.getByLabel('Design system version')
-  const initialPin = await design.inputValue()
-  await design.selectOption('cove@1.0.0')
-  await leaveBrief('dismiss')
-  assert.equal(await design.inputValue(), 'cove@1.0.0')
-  await design.selectOption(initialPin)
-  await expectCleanBriefExit()
-  console.log('PASS leave brief: changed and reverted design pin')
-  await page.goto(url)
-  await brief.press('Enter')
-  const brand = page.getByLabel('Brand')
-  await brand.fill('Bay')
-  await design.selectOption('cove@1.0.0')
-  await design.selectOption(initialPin)
-  assert.equal(await brand.inputValue(), 'Bay')
-  await leaveBrief('dismiss')
-  assert.equal(await brand.inputValue(), 'Bay')
-  await brand.fill('')
-  await expectCleanBriefExit()
-  console.log('PASS custom Brand survives design change and guards exit until cleared')
-  await page.goto(url)
-  await brief.press('Enter')
-  await goal.fill('Temporary')
-  await goal.fill('')
-  await expectCleanBriefExit()
-  console.log('PASS leave brief: dismiss, Cancel, confirm')
   await rename(page, phone, url, besideChat(citySession))
   await archive(page, phone, url, server, ctx, workspace, thing, editor, sessionOf)
 }

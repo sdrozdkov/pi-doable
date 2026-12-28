@@ -1,4 +1,4 @@
-import { expectForbidden } from './navigation.mjs'
+import { expectForbidden, fixtureActor } from './navigation.mjs'
 // Run via live.sh with a disposable Compose directory containing key and starter/.
 import { chromium } from 'playwright'
 import { execFileSync } from 'node:child_process'
@@ -34,7 +34,7 @@ if (attachments) {
   assert(!process.env.PI_HOME && !process.env.PI_ROAM_HOME)
 }
 const discovery = process.env.WEBSITE_SESSIONS === 'discovery' && process.env.CATALOG === '1'
-const websiteSessions = generation || process.env.WEBSITE_SESSIONS === '1' && process.env.CATALOG === '1'
+const websiteSessions = generation || ['1', 'rail'].includes(process.env.WEBSITE_SESSIONS) && process.env.CATALOG === '1'
 const baseline = process.env.EDIT_BASELINE === '1'
 const review = process.env.REVIEW_FLOW === '1'
 const integrations = process.env.INTEGRATIONS === '1'
@@ -294,6 +294,7 @@ scenario: try {
     await page.waitForURL((url) => !url.pathname.includes('invite'))
     const member = (await store.persons(ctx)).find((p) => p.name === role)
     assert(member)
+    fixtureActor(context, member.person)
     assert(
       (await store.rolesOf({ kind: 'person', person: member.person }, ctx)).some(
         (r) => r.at === workspace && r.role === role,
@@ -406,13 +407,24 @@ scenario: try {
           } })
         break
       }
+      if (process.env.WEBSITE_SESSIONS === 'rail') {
+        await (await import('./rail.mjs')).railFlow({page, url, role, member, server, ctx, workspace, thing, store, by})
+        continue
+      }
       const flow = await import('./sessions.mjs')
       if (role === 'participant') {
         const editor = (await store.persons(ctx)).find((p) => p.name === 'editor')
         await flow.collaboration({ sessionOf, page, url, member, editor, server, workspace, thing, ctx, Workspace, store, by })
         continue
       }
-      await flow.websiteSessions({ page, url, restart: async () => {
+      await flow.websiteSessions({ page, url, renameFirst: async () => {
+        const { Catalog } = await import('../plugins/pi-doable/contract.ts')
+        await server.host.root(async c => {
+          const ref = await c.get(Catalog.contract, { workspace, thing })
+          const [first] = await ref.websiteSessions(c)
+          await (await c.get(Workspace, { workspace: first.session })).setName({ name:'First concept' }, c)
+        }, ctx, { principal: { kind:'person', person:member.person } })
+      }, restart: async () => {
         server = await server.restart(ctx)
         piPort = server.port
         store = await thingsStore(server.host, ctx)
@@ -468,16 +480,7 @@ scenario: try {
           async (c) => {
             const ref = await c.get(Catalog.contract, { workspace: fresh, thing })
             assert.equal(ref.create, undefined)
-            if (role === 'participant')
-              await ref.suggest(
-                {
-                  id: 'open-studio-summer',
-                  name: 'Field Notes',
-                  goal: 'A monthly journal of quiet places and wild trails.',
-                },
-                c,
-              )
-            else assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
+assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
           },
           ctx,
           { principal: { kind: 'worker', session: sessionOf(fresh) } },

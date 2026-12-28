@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
-import { createWebsite, expectForbidden, openWebsite } from './navigation.mjs'
+import { existingWebsite, expectForbidden, openWebsite } from './navigation.mjs'
 
 export async function draftFlow({
   fixtureRoot,
@@ -64,7 +64,7 @@ export async function draftFlow({
     })
   })
   await a.page.goto(a.path)
-  await createWebsite(
+  await existingWebsite(
     a.page,
     'Open Studio',
     'A Saturday workshop in paper, ink and hand-bound books.',
@@ -170,10 +170,6 @@ export async function draftFlow({
   await button(b, 'Clear search').click()
   await button(b, 'Open Open Studio · open-studio').click()
   assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
-  await button(b, 'Create from brief').press('Enter')
-  await button(b, 'Cancel').press('Enter')
-  assert(await heading(b).isVisible(), 'Cancel should return to the open Personal draft')
-  assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
   for (const p of [a, b]) {
     await p.page.getByRole('combobox', { name: 'Target', exact: true }).selectOption('staging')
     assert.ok(await button(p, 'Check release').isDisabled())
@@ -216,7 +212,7 @@ export async function draftFlow({
   const previous = refs().slice(0, 8)
   const other = await a.context.newPage()
   await other.goto(a.path)
-  await createWebsite(other, 'Summer Studio', 'A summer school')
+  await existingWebsite(other, 'Summer Studio', 'A summer school')
   await other.close()
   const current = refs().slice(0, 8)
   assert.notEqual(previous, current)
@@ -234,7 +230,7 @@ export async function draftFlow({
   assert.equal(await revision.innerText(), expected)
   assert.equal(await heading(b).inputValue(), 'Still editing')
   console.log('Overlapping refreshes updated Shared revision without replacing dirty copy')
-  await createWebsite(b.page, 'Winter Studio', 'A winter school')
+  await existingWebsite(b.page, 'Winter Studio', 'A winter school')
   await openWebsite(b.page, 'Open Studio')
   const latest = refs().slice(0, 8)
   assert.notEqual(latest, current)
@@ -317,7 +313,7 @@ export async function draftFlow({
   process.env.PI_DOABLE_STARTER = broken
   await restart()
   await a.page.goto(a.path)
-  await createWebsite(a.page, 'Broken page', 'Synthetic rendering example')
+  await existingWebsite(a.page, 'Broken page', 'Synthetic rendering example')
   await button(a, 'Preview personal draft').click()
   await Promise.race([
     renewed.waitFor({ timeout: 90000 }),
