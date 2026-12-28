@@ -29,6 +29,11 @@ export async function heroAt(repo: string, id: string, rev: string) {
 }
 
 type Model = Static<typeof RevisionInput>
+// Hero brand is copy, not a selection of the composition's design brand.
+export function withHero(model: Model, { heading, description, cta }: Pick<Model, 'heading' | 'description' | 'cta'>): Model {
+  return { ...model, heading, description, cta }
+}
+
 type Session = { sharedBase?: string; sessionDraft?: boolean; checkpoint?: string;
   revisions?: { record: { checkpoint: string }; input: Model }[] }
 type Models = {
@@ -113,8 +118,7 @@ export async function applyChanges(scope: Scope & Models) {
       if (current && prior) {
         // Personal editing covers hero fields only, but reviewers must also
         // see intervening structural edits preserved by the candidate.
-        const { heading, description, cta } = current
-        const other = { ...prior, heading, description, cta }
+        const other = withHero(prior, current)
         reconcile(plan, other, other, current)
       } else {
         const files = await git(repo, ['diff', '--name-only', original, head, '--', `sites/${id}`, `:(exclude)${path}`])
@@ -138,8 +142,7 @@ export async function applyChanges(scope: Scope & Models) {
         const snapshot = await run(...commitTree(person), await stage(base, mine), '-p', base, '-m', `Snapshot ${id}`)
         return run(...commitTree(person), await stage(head, merged), '-p', head, '-p', snapshot, '-m', label)
       })
-      const { heading, description, cta } = merged
-      const input = current && { ...current, heading, description, cta }
+      const input = current && withHero(current, merged)
       pending.set(token, { plan: structuredClone(plan), original, input: input && !checkValue(RevisionInput, input) ? input : undefined })
     }
     return plan

@@ -1,4 +1,4 @@
-import { applyChanges, heroAt } from './apply.ts'
+import { applyChanges, heroAt, withHero } from './apply.ts'
 import { lstat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { matchesWebsite } from './search.ts'
@@ -515,7 +515,7 @@ export default defineFacet((host) => {
         const model = await known(structural)
         if (!model || !(await git(repo, ['ls-tree', rev, hero])).startsWith('100644 blob ')) return
         const copy = await heroAt(repo, id, rev).catch(() => undefined)
-        if (copy) return { ...model, heading: copy.heading, description: copy.description, cta: copy.cta }
+        if (copy) return withHero(model, copy)
       }
       async function sharedComposition(repo: string, id: string) {
         const base = await sharedCardRevision(repo, id)
