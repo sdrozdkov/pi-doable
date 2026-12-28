@@ -137,7 +137,7 @@ scenario: try {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
       PI_DOABLE_IDLE_SECONDS: iteration ? '40' : integrations || generation ? '120' : '16',
       ...(process.env.GENERATION === 'edit-limits' && {PI_DOABLE_EDIT_LIMIT:'2'}),
-      PI_DOABLE_DRAFT_LIMIT: iteration || process.env.GENERATION.startsWith('edit') ? '2' : generation ? '1' : '2',
+      PI_DOABLE_DRAFT_LIMIT: iteration || process.env.GENERATION?.startsWith('edit') ? '2' : generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {

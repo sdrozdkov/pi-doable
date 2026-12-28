@@ -109,7 +109,10 @@ const Gateway = websites.local('gateway', {
   version: 1,
   params: {},
   members: {
-    validate: method(obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: Generation, checkpoint: str(), design: str() })) }), obj({ html: opt(str()), failure: opt(str()), pageFailed: opt(bool()) })),
+    validate: method(
+      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: Generation, checkpoint: str(), design: str() })) }),
+      obj({ html: opt(str()), failure: opt(str()), pageFailed: opt(bool()) }),
+    ),
     issue: method(
       obj({
         person: PersonId,
@@ -190,7 +193,8 @@ export default defineFacet((host) => {
         const unavailable = 'Preview is unavailable. Ask the host administrator to check the runtime.'
         if (!drafts) return { failure: unavailable }
         try {
-          const html = await drafts.validate(tree, paths, edit && ((pages, css) => snapshot(edit.input, edit.checkpoint, pages, css, edit.design)))
+          const html = await drafts.validate(tree, paths, edit && ((pages, css) =>
+            snapshot(edit.input, edit.checkpoint, pages, css, edit.design)))
           return html ? { html } : {}
         } catch (error) {
           if (error instanceof PreviewCapacity) return { failure: 'Preview is at capacity. Try again later without changing the website.' }
@@ -941,6 +945,9 @@ export default defineFacet((host) => {
         editSession: async ({ checkpoint: requested }, ctx) => {
           if (caller.kind !== 'agent' || caller.session !== workspace) throw denied()
           const repo = await access('propose')
+          // Serialize per surface; don't hold the repository during SSR.
+          // Duplicate completions reuse the saved version, superseded ones
+          // fail the requested/commit checks. Never take these locks in reverse.
           return withDraftLock(`edit:${workspace}`, async () => {
             const row = association()
             const input = row?.revisions?.at(-1)?.input
@@ -963,9 +970,11 @@ export default defineFacet((host) => {
             if ((row.editWrites ?? 0) >= limit) return { problem: 'Edit history limit reached. Open Preview session draft.' }
             const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
             const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
-            const { html, failure } = await gateway.validate({ tree, paths: ['/', ...input.pages.map(p => '/' + p.slug)], edit: { input, checkpoint, design } }, ctx)
+            const paths = ['/', ...input.pages.map(p => '/' + p.slug)]
+            const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
             if (!html) return { problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
             return withDraftLock(repo, async () => {
+              if (await access('propose') !== repo) throw denied()
               // Charge before the external write. Cancellation or lost
               // acknowledgement must not give the budget back.
               await sessions.update(rows => {

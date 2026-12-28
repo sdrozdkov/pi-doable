@@ -1,10 +1,10 @@
 import { DomUtils, parseDocument } from 'htmlparser2'
-type Element = ReturnType<typeof DomUtils.getElementsByTagName>[number]
 import { WIDGET_BYTES_MAX } from '@earendil-works/pi-roam/v1/html-widgets'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import type { Generation } from './contract.ts'
 import { generatedStyles } from './compose.ts'
 
+type Element = ReturnType<typeof DomUtils.getElementsByTagName>[number]
 type Input = Static<typeof Generation>
 export class EditFailure extends Error {}
 function unsupported(): never {

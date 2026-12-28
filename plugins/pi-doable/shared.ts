@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
+import { EditFailure } from './edit.ts'
 import { git, listWebsites } from './catalog.ts'
 
 // Leave five seconds of the gateway’s 30-second grant for redemption.
@@ -245,6 +246,26 @@ function limit(name: string, fallback: number, max: number) {
   if (!Number.isInteger(value) || value < 1 || value > max) throw Error('Invalid resource limit')
   return value
 }
+// Bound raw Edit responses (including development scripts) independently
+// of the final, stricter Widget budget. Never persist partial input.
+async function boundedText(response: Response, limit: number) {
+  if (!response.body) throw Error('No response')
+  const chunks: Uint8Array[] = []
+  let length = 0
+  const reader = response.body.getReader()
+  while (true) {
+    const { value: chunk, done } = await reader.read()
+    if (done) break
+    length += chunk.byteLength
+    if (length > limit) {
+      await reader.cancel()
+      throw new EditFailure('Edit input too large.')
+    }
+    chunks.push(chunk)
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
+}
+
 export async function draftPreviews(repo: string) {
   const root = resolve(repo) + '.runners'
   const drafts = pool(limit('DRAFT_LIMIT', 4, 64), limit('IDLE_SECONDS', 1800, 86400) * 1000)
@@ -269,6 +290,7 @@ export async function draftPreviews(repo: string) {
     // worktree. Use the same constrained pool and never issue a launch grant.
     async validate(tree: string, paths: string[], render?: (pages: string[], css: string) => string) {
       const pages: string[] = []
+      let remaining = 8 * 1024 * 1024
       const dir = await mkdtemp(join(root, 'check-'))
       try {
         await source(repo, tree, dir)
@@ -284,7 +306,8 @@ export async function draftPreviews(repo: string) {
             if (reply.headers.get('x-preview-source') !== 'app') throw Error('Relay unavailable')
             throw new PageFailure('Page failed validation')
           }
-          const html = await reply.text()
+          const html = render ? await boundedText(reply, remaining) : await reply.text()
+          if (render) remaining -= Buffer.byteLength(html)
           if (!html.includes('<h1')) throw new PageFailure('Page failed validation')
           if (render) pages.push(html)
         }
@@ -293,7 +316,7 @@ export async function draftPreviews(repo: string) {
             headers: { authorization: route.authorization }, redirect: 'error', signal: AbortSignal.timeout(10000),
           })
           if (!styles.ok) throw Error('Styles unavailable')
-          return render(pages, await styles.text())
+          return render(pages, await boundedText(styles, 512 * 1024))
         }
       } finally {
         await drafts.release(dir)

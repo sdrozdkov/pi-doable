@@ -221,6 +221,7 @@ export async function boundary({
     cpSync(root, dir, { recursive: true, filter: (path) => !path.endsWith('/node_modules') })
     process.env.PI_DOABLE_STARTER = dir
     for (const rewrite of [
+      "req.url.endsWith('?direct') ? body + ' '.repeat(524288) : body",
       "body.replace('</main>','<p>Unrelated fixture note</p></main>')",
       "req.url.endsWith('?direct') ? body + 'p { line-height: 3 }' : body",
     ]) {
@@ -231,7 +232,7 @@ export async function boundary({
       writeFileSync(join(dir, 'relay.mjs'), relay)
       const result = await show()
       assert.equal(result.widget, undefined)
-      assert.match(result.problem, /unsupported.*retry.*preview/i)
+      assert.match(result.problem, /(unsupported|too large).*retry.*preview/i)
     }
   } finally {
     process.env.PI_DOABLE_STARTER = root
