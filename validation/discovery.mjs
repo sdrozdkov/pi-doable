@@ -28,6 +28,26 @@ export async function discover({ page, role, url, member, server, ctx, workspace
   })
   const create = page.getByRole('button', { name: 'New website', exact: true })
   assert.equal(await create.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(97, 67, 172)')
+  const brief = page.getByRole('button', { name: 'Create from brief', exact: true })
+  const name = page.getByLabel('Website name')
+  const goal = page.getByLabel('Campaign brief')
+  await brief.press('Enter')
+  await name.fill('Pier workshop')
+  await goal.fill('Hands-on demo')
+  let prompt = ''
+  page.once('dialog', async dialog => {
+    prompt = dialog.message()
+    await dialog.dismiss()
+  })
+  await create.press('Enter')
+  assert.match(prompt, /brief/i)
+  assert.equal(await name.inputValue(), 'Pier workshop')
+  assert.equal(await goal.inputValue(), 'Hands-on demo')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
+  await brief.press('Enter')
+  assert.equal(await name.inputValue(), '')
+  assert.equal(await goal.inputValue(), '')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
   await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
     await sites.create({ id: 'city', name: 'Studio', goal: 'Urban makers', brand: 'North' }, c)
@@ -148,4 +168,23 @@ export async function discover({ page, role, url, member, server, ctx, workspace
     }
     console.log('PASS search, list and return', tab.viewportSize())
   }
+  await page.goto(url)
+  await brief.press('Enter')
+  await name.fill('Workshop')
+  prompt = ''
+  page.once('dialog', async dialog => {
+    prompt = dialog.message()
+    await dialog.accept()
+  })
+  await create.press('Enter')
+  assert.match(prompt, /brief/i)
+  await page.getByText('Private generation is unavailable in chat.').waitFor()
+  await page.goto(url)
+  await brief.press('Enter')
+  assert.equal(await name.inputValue(), '')
+  await goal.fill('Temporary')
+  await goal.fill('')
+  await create.press('Enter')
+  await page.getByText('Private generation is unavailable in chat.').waitFor()
+  console.log('PASS leave brief: dismiss, Cancel, confirm')
 }
