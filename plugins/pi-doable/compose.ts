@@ -6,6 +6,23 @@ import { DraftCopy, type Generation } from './contract.ts'
 
 export class CompositionFailure extends Error {}
 
+export const homeLabel = 'Home'
+export const signupNotice = 'Demo only · No data is sent or saved.'
+
+// Only fixed markup from this vocabulary enters generated JSX. Edit checks
+// each actual SSR text run and its enclosing tag independently.
+const sectionTags = new Map([
+  ['schedule', { title: 'strong', text: 'li' }],
+  ['faq', { title: 'summary', text: 'p' }],
+  ['cards', { title: 'h3', text: 'p' }],
+])
+
+export function itemTags(kind: string) {
+  const tags = sectionTags.get(kind)
+  if (!tags) throw new CompositionFailure('Unknown section')
+  return tags
+}
+
 // Only validated route identifiers and numeric indices enter code. All prose
 // goes through JSON imports and React text nodes, never HTML or templates.
 const layout = `@import './design.css';
@@ -73,7 +90,7 @@ export async function compose(src: string, input: Static<typeof Generation>) {
   for (const { sections } of [...pages, ...(input.home ? [{ sections: input.home }] : [])]) {
     check(sections.map(s => s.id))
     for (const section of sections) {
-      if (!['schedule', 'faq', 'cards'].includes(section.kind)) throw new CompositionFailure('Unknown section')
+      itemTags(section.kind)
       check(section.items.map(i => i.id))
     }
   }
@@ -89,14 +106,14 @@ export async function compose(src: string, input: Static<typeof Generation>) {
     audience: 'Everyone is welcome.', brand: input.brand }
   if (checkValue(DraftCopy, hero)) throw new CompositionFailure('Invalid draft copy')
   await put('hero', hero)
-  await put('navigation', { home: 'Home', pages: Object.fromEntries(pages.map(p => [p.slug, p.title])) })
+  await put('navigation', { home: homeLabel, pages: Object.fromEntries(pages.map(p => [p.slug, p.title])) })
   const imports = `import { createFileRoute, Link } from '@tanstack/react-router'
 import hero from '../hero.en.json'
 import nav from '../navigation.en.json'
 `
   const nav = `<nav><Link to="/">{nav.home}</Link>${pages.map(p =>
     `<Link to="/${p.slug}">{nav.pages["${p.slug}"]}</Link>`).join('')}</nav>`
-  if (input.signup) await put('signup', { ...input.signup, notice: 'Demo only · No data is sent or saved.' })
+  if (input.signup) await put('signup', { ...input.signup, notice: signupNotice })
   const home = input.signup ? `<div className="signup"><header>
       <h1>{hero.heading}</h1><p>{hero.description}</p></header>
       <form onSubmit={event => { event.preventDefault(); event.currentTarget.reset(); setDone(true) }}>
@@ -124,16 +141,18 @@ import nav from '../navigation.en.json'
       const copy = `block${i}`
       sectionImports.push(`import ${copy} from '../${file}.en.json'`)
       const items = `${copy}.items`
+      const { title, text } = itemTags(section.kind)
+      const heading = `<${title}>{item.title}</${title}>`
       const body = section.kind === 'cards'
         ? `<div className="cards">{${items}.map(item => <article key={item.id}>
            <svg aria-hidden="true" viewBox="0 0 160 52">
              ${art}
            </svg>
-           <h3>{item.title}</h3><p>{item.text}</p>
+           ${heading}<${text}>{item.text}</${text}>
          </article>)}</div>`
         : section.kind === 'faq'
-          ? `{${items}.map(item => <details key={item.id}><summary>{item.title}</summary><p>{item.text}</p></details>)}`
-          : `<ol>{${items}.map(item => <li key={item.id}><strong>{item.title}</strong>{item.text}</li>)}</ol>`
+          ? `{${items}.map(item => <details key={item.id}>${heading}<${text}>{item.text}</${text}></details>)}`
+          : `<ol>{${items}.map(item => <${text} key={item.id}>${heading}{item.text}</${text}>)}</ol>`
       sections.push(`<section id="${section.id}"><h2>{${copy}.heading}</h2>${body}</section>`)
     }
     const intro = imports + sectionImports.join('\n') + '\n'

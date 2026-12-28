@@ -1,6 +1,6 @@
 import type { Static } from '@earendil-works/pi-roam/v1'
 import type { RevisionInput } from './contract.ts'
-import { routePaths } from './compose.ts'
+import { homeLabel, itemTags, routePaths, signupNotice } from './compose.ts'
 
 type Model = Static<typeof RevisionInput>
 export type Field = {
@@ -16,7 +16,7 @@ export function fields(input: Model, index: number) {
     if (!/^[a-z0-9.-]+$/.test(key) || !/^[a-zA-Z0-9 ·-]+$/.test(label)) throw Error('Unsupported mapping')
     runs.push({ tag, key, label, value, limit, change })
   }
-  add('a', 'home', 'Navigation · Home', 'Home')
+  add('a', 'home', 'Navigation · Home', homeLabel)
   for (const p of input.pages) add('a', 'nav.' + p.slug, 'Navigation · ' + p.slug, p.title)
   const page = input.pages[index - 1]
   if (page) {
@@ -27,7 +27,7 @@ export function fields(input: Model, index: number) {
     add('p', 'description', 'Hero · Description', input.description, 500, v => input.description = v)
     const signup = input.signup
     if (signup) {
-      add('p', 'notice', 'Signup · Notice', 'Demo only · No data is sent or saved.')
+      add('p', 'notice', 'Signup · Notice', signupNotice)
       add('label', 'label', 'Signup · Label', signup.label, 80, v => signup.label = v)
     }
     add(signup ? 'button' : 'a', 'cta', 'Hero · Action', input.cta, 80, v => input.cta = v)
@@ -35,13 +35,12 @@ export function fields(input: Model, index: number) {
   for (const section of page ? page.sections : input.home ?? []) {
     const key = 'section.' + section.id
     add('h2', key, section.id + ' · Heading', section.heading, 80, v => section.heading = v)
+    const tags = itemTags(section.kind)
     for (const item of section.items) {
       const name = section.id + ' · ' + item.id
       const path = key + '.' + item.id
-      const schedule = section.kind === 'schedule'
-      add(schedule ? 'strong' : section.kind === 'faq' ? 'summary' : 'h3',
-        path + '.title', name + ' · Title', item.title, 80, v => item.title = v)
-      add(schedule ? 'li' : 'p', path + '.text', name + ' · Text', item.text, 320, v => item.text = v)
+      add(tags.title, path + '.title', name + ' · Title', item.title, 80, v => item.title = v)
+      add(tags.text, path + '.text', name + ' · Text', item.text, 320, v => item.text = v)
     }
   }
   return runs
