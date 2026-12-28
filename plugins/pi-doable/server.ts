@@ -118,7 +118,7 @@ const Gateway = websites.local('gateway', {
   params: {},
   members: {
     validate: method(
-      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str() })) }),
+      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str(), shared: bool() })) }),
       obj({ html: opt(str()), failure: opt(str()), pageFailed: opt(bool()) }),
     ),
     issue: method(
@@ -204,7 +204,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         if (!drafts) return { failure: unavailable }
         try {
           const html = await drafts.validate(tree, paths, edit && ((pages, css) =>
-            snapshot(edit.input, edit.checkpoint, pages, css, edit.design)))
+            snapshot(edit.input, edit.checkpoint, pages, css, edit.design, edit.shared)))
           return html ? { html } : {}
         } catch (error) {
           if (error instanceof PreviewCapacity) return { failure: 'Preview is at capacity. Try again later without changing the website.' }
@@ -583,7 +583,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           if ((row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: `Edit history limit reached. Open ${preview}.` }
           const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
           const paths = routePaths(input)
-          const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
+          const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design, shared: !!shared } }, ctx)
           if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open ${preview}.` }
           return withDraftLock(repo, async () => {
             await current()
@@ -694,7 +694,8 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           if (prior && prior.restore === restore && prior.record.base === base && prior.record.summary === summary && isDeepStrictEqual(input, prior.input)) {
             // Initial sharing clears checkpoint, not the live Session tab.
             // Replay may acknowledge an older edit; never rewind the worktree.
-            return refresh(prior.record, row.checkpoint ?? revisions.at(-1)!.record.checkpoint)
+            const receipt = await refresh(prior.record, row.checkpoint ?? revisions.at(-1)!.record.checkpoint)
+            return row.checkpoint === receipt.checkpoint ? receipt : { ...receipt, superseded: true }
           }
           const shared = !row.checkpoint ? await sharedComposition(repo, id) : undefined
           const previous = shared?.input ?? revisions.at(-1)?.input

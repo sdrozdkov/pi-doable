@@ -42,6 +42,17 @@ export function unsupported({ guarantees: g }: Provider) {
 
 export const missing = 'Image missing or unavailable. Restore the original artifact by digest.'
 
+// A read cannot recover a promotion or establish health.
+export async function observeRoute(provider: Provider) {
+  if (!provider.guarantees.reconcile) return { state: 'unsupported' } as const
+  try {
+    const route = await provider.observe()
+    return route === undefined ? { state: 'absent' } as const : { state: 'observed', route } as const
+  } catch {
+    return { state: 'unknown' } as const
+  }
+}
+
 // Discovery reads only the route. No recovery, health checks or private ingress.
 export async function discoveryRoute(resolve: Resolve, destination: Destination) {
   const { target } = destination
@@ -49,10 +60,8 @@ export async function discoveryRoute(resolve: Resolve, destination: Destination)
     : target === 'production' && process.env.PI_DOABLE_PRODUCTION === undefined ? 'unconfigured' : 'disabled'
   const summary = { target, configuration } as const
   try {
-    const provider = resolve(destination)
-    if (!provider.guarantees.reconcile) return { ...summary, state: 'unsupported' } as const
-    const route = await provider.observe()
-    return { ...summary, state: route === undefined ? 'absent' : 'observed' } as const
+    const { state } = await observeRoute(resolve(destination))
+    return { ...summary, state }
   } catch {
     return { ...summary, state: 'unknown' } as const
   }
