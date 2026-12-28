@@ -1,5 +1,7 @@
 import {
   arr,
+  lit,
+  union,
   PersonId,
   WorkspaceId,
   bool,
@@ -137,8 +139,8 @@ export const Review = obj({
 })
 const ConnectionList = obj({ available: arr(str()), bound: arr(str()), inactive: arr(str()) })
 export const WebsiteSession = obj({ session: WorkspaceId, id: str() })
-const title = str({ min: 1, max: 80 })
-const paragraph = str({ min: 1, max: 320 })
+const title = str({ min: 1, max: 80, pattern: '\\S' })
+const paragraph = str({ min: 1, max: 320, pattern: '\\S' })
 const Section = obj({
   id: title, kind: title, heading: title,
   items: arr(obj({ id: title, title, text: paragraph })),
@@ -146,13 +148,16 @@ const Section = obj({
 export const Generation = obj({
   name: opt(title), heading: title, description: paragraph, cta: title, assumptions: paragraph,
   designSystem: opt(title), brand: opt(title), accent: opt(title),
+  typography: opt(union([lit('serif'), lit('sans'), lit('mono')])),
+  composition: opt(union([lit('stack'), lit('split')])),
+  illustration: opt(union([lit('waves'), lit('mountains'), lit('orbit')])),
   home: opt(arr(Section)),
   signup: opt(obj({ label: title, confirmation: paragraph })),
   pages: arr(obj({ slug: title, title, sections: arr(Section) })),
 })
 export const SessionInfo = obj({
   checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),
-  project: WorkspaceId, creating: bool(), id: opt(str()), name: opt(str()), selected: opt(str()),
+  project: WorkspaceId, creating: bool(), confirmedOnly: opt(bool()), id: opt(str()), name: opt(str()), selected: opt(str()),
 })
 export const Catalog = websites.thing('catalog', {
   version: 1,
@@ -203,6 +208,7 @@ export const Catalog = websites.thing('catalog', {
     designSource: method(obj({ pin: str() }), str()),
     designs: method(undefined, arr(Design)),
     adoptDesign: method(obj({ id: str(), from: str(), to: str() }), Card),
+    creationGuidance: method(obj({ pin: title }), Guidance),
     guidance: method(undefined, Guidance),
   },
   ticks: {
@@ -255,12 +261,12 @@ export const Catalog = websites.thing('catalog', {
     },
     propose: {
       label: messages.message('catalog'),
-      gives: ['browse', 'generate', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
+      gives: ['browse', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
       atLeast: participant,
     },
     createSite: {
       label: messages.message('createSite'),
-      gives: ['propose', 'startSession', 'pending', 'create', 'shareFirst', 'adoptDesign'],
+      gives: ['propose', 'creationGuidance', 'generate', 'startSession', 'pending', 'create', 'shareFirst', 'adoptDesign'],
       atLeast: participant,
       for: 'people',
     },

@@ -62,7 +62,9 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
     <PrivateDraft held={held} id={info.id} key={workspace + info.id} info={info} />
   ) : null
   return (info?.creating || info?.id) && held.can.browse ? <div>
-    {info.creating && <span>Describe your website, attach references, or choose a design system.</span>}{' '}
+    {info.creating && <span>Private generation is unavailable in chat. Don't send private details.{' '}
+      {info.confirmedOnly && 'This older session supports confirmed creation only. '}
+      For a shared website, choose Create from brief in Websites.</span>}{' '}
     <button onClick={() => open({ kind: 'thing', workspace, thing })}>
       {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
     </button>

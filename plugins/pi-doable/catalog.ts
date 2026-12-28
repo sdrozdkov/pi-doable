@@ -9,6 +9,7 @@ import type { PersonId, Static } from '@earendil-works/pi-roam/v1'
 import type { Brief } from './contract.ts'
 
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+export const independentDesign = 'Independent'
 const warning = 'Check placeholder copy and unverified claims before release.'
 type Manifest = {
   id: string
@@ -42,7 +43,7 @@ export function validate(m: Manifest, id: string) {
   )
     throw Error('Invalid manifest')
   if (m.designSystem && m.designSystem !== 'starter@1.0.0') validateDesignPin(m.designSystem)
-  return { id, name: m.name, brand: m.brand, designSystem: m.designSystem ?? 'Independent', warning }
+  return { id, name: m.name, brand: m.brand, designSystem: m.designSystem ?? independentDesign, warning }
 }
 export async function listWebsites(repo: string, revision?: string) {
   revision ??= await git(repo, ['rev-parse', 'HEAD'])
