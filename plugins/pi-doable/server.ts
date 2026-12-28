@@ -954,16 +954,18 @@ export default defineFacet((host) => {
             if (!row?.project || !row.sessionDraft || !row.id || !row.checkpoint || !input) throw denied()
             const { checkpoint, id, widget } = row
             if (requested && requested !== checkpoint) throw denied()
+            const replaced = { problem: 'Edit was replaced independently. Refresh stopped. Open Preview session draft.' }
             const surface = async () => {
               if (!widget) return
               const answer = await things.answerOf({ workspace, thing: widget, callerKey: callerKeyOf(caller) }, ctx)
               if (answer?.depth !== 0 || !answer.ticks.includes('write')) throw denied()
               const ref = await ctx.get(WidgetKind.contract, { workspace, thing: widget as WidgetId })
-              if (!ref.writeVersion || ref.newest?.value.version !== row.editVersion) throw denied()
+              if (!ref.writeVersion || !ref.newest) throw denied()
+              if (ref.newest.value.version !== row.editVersion) return null
               return ref
             }
             if (await access('propose') !== repo) throw denied()
-            await surface()
+            if (await surface() === null) return replaced
             if (widget && row.rendered === checkpoint) return { widget }
             const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
             const limit = Number.isInteger(configured) && configured > 0 && configured <= 12 ? configured : 12
@@ -984,6 +986,7 @@ export default defineFacet((host) => {
                 return rows
               }, ctx)
               const target = await surface()
+              if (target === null) return replaced
               const destination = await ctx.get(Workspace, { workspace })
               if (ctx.principal?.kind !== 'worker' || await access('propose') !== repo || association()?.checkpoint !== checkpoint) throw denied()
               const version = target ? await target.writeVersion!({ html }, ctx) : 1
