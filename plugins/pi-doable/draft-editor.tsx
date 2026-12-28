@@ -85,7 +85,7 @@ export function DraftEditor({ held, website, staging, production }: Props & { st
         <strong>Personal draft</strong>
         <p>Only you can see your copy until you apply or publish it.</p>
         <button className={styles.primary} disabled={action.pending} onClick={open}>
-          Edit session draft
+          Edit personal draft
         </button>
         {control}
       </div>

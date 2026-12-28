@@ -105,12 +105,12 @@ export async function draftFlow({
     await openWebsite(p.page, 'Open Studio')
     await p.page.getByRole('heading', { name: 'Open Studio' }).waitFor()
   }
-  assert.equal(await button(v, 'Edit session draft').count(), 0)
+  assert.equal(await button(v, 'Edit personal draft').count(), 0)
   const heading = (p) => p.page.getByLabel('Headline', { exact: true })
   const launch = async (p, name) => {
     await openWebsite(p.page, 'Open Studio')
-    await button(p, 'Edit session draft').click()
-    const link = p.page.getByRole('link', { name: 'Open draft in new tab' })
+    await button(p, 'Edit personal draft').click()
+    const link = p.page.getByRole('link', { name: 'Open personal draft in new tab', exact: true })
     await Promise.race([
       link.waitFor({ timeout: 90000 }),
       p.page
@@ -172,7 +172,7 @@ export async function draftFlow({
   assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
   await button(b, 'Create from brief').press('Enter')
   await button(b, 'Cancel').press('Enter')
-  assert(await heading(b).isVisible(), 'Cancel should return to the open Session draft')
+  assert(await heading(b).isVisible(), 'Cancel should return to the open Personal draft')
   assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
   for (const p of [a, b]) {
     await p.page.getByRole('combobox', { name: 'Target', exact: true }).selectOption('staging')
@@ -192,7 +192,7 @@ export async function draftFlow({
   }
   assert.equal(refs(), base)
   console.log('Isolated live edits; shared refs unchanged')
-  await a.page.getByRole('link', { name: 'Open draft in new tab' }).waitFor()
+  await a.page.getByRole('link', { name: 'Open personal draft in new tab', exact: true }).waitFor()
   const deep = await a.context.newPage()
   await deep.setViewportSize({ width: 375, height: 240 })
   const detailsUrl = new URL('/details', a.tab.url()).href
@@ -250,7 +250,7 @@ export async function draftFlow({
   await closed
   await expectForbidden(b.tab, b.tab.url(), () => b.tab.reload())
   await a.ws.waitForEvent('close', { timeout: 25000 })
-  await button(a, 'Resume preview').waitFor({ timeout: 2000 })
+  await button(a, 'Resume personal draft preview').waitFor({ timeout: 2000 })
   for (let i = 0; i < 30 && projects().length; i++) await delay(500)
   for (const project of initial) assert.equal(containers(project), '')
   const savedUrl = a.tab.url()
@@ -263,8 +263,8 @@ export async function draftFlow({
     await previewShot(a.page, 'expired-375')
   }
   const tabs = a.context.pages().length
-  await button(a, 'Resume preview').click()
-  const renewed = a.page.getByRole('link', { name: 'Open draft in new tab' })
+  await button(a, 'Resume personal draft preview').click()
+  const renewed = a.page.getByRole('link', { name: 'Open personal draft in new tab', exact: true })
   await renewed.waitFor({ timeout: 90000 })
   await previewShot(a.page, 'renewed-375')
   assert.equal(a.context.pages().length, tabs)
@@ -318,23 +318,23 @@ export async function draftFlow({
   await restart()
   await a.page.goto(a.path)
   await createWebsite(a.page, 'Broken page', 'Synthetic rendering example')
-  await button(a, 'Preview my session draft').click()
+  await button(a, 'Preview personal draft').click()
   await Promise.race([
     renewed.waitFor({ timeout: 90000 }),
-    button(a, 'Retry draft preview').waitFor({ timeout: 90000 }).then(() => {
+    button(a, 'Retry personal draft preview').waitFor({ timeout: 90000 }).then(() => {
       console.log('Render failure reported as host unavailable')
       assert.fail('Expected application error in Preview')
     }),
   ])
   const [failed] = await Promise.all([a.context.waitForEvent('page'), renewed.click()])
   await failed.getByRole('heading', { name: 'Website failed to render' }).waitFor()
-  await failed.getByText('Ask Pi to fix').click()
-  await failed.getByText(/Review and send/).waitFor()
+  await failed.getByText(/Personal draft.*Edit personal draft/).waitFor()
+  assert.equal(await failed.getByText(/Ask Pi to fix|session draft/i).count(), 0)
   await failed.getByRole('link', { name: 'Retry' }).click()
   await failed.getByRole('heading', { name: 'Website failed to render' }).waitFor()
   await button(a, 'Staging releases').click()
   await a.page.getByText('No releases recorded.').waitFor()
-  console.log('PASS cold application error, manual repair request and no release')
+  console.log('PASS cold Personal draft application error, local recovery and no release')
 
   const revisionId = refs().slice(0, 8)
   for (const p of [v, a]) {
@@ -354,7 +354,7 @@ export async function draftFlow({
       await repair.click()
       await previewShot(tab, 'repair-375')
       const prompt = await tab.locator('blockquote').innerText()
-      assert(prompt.includes(revisionId) && prompt.includes('broken-page') && prompt.includes('my session draft'))
+      assert(prompt.includes(revisionId) && prompt.includes('broken-page') && prompt.includes('Session draft') && prompt.includes('cannot inspect my Personal draft'))
     }
     await tab.close()
   }

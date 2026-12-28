@@ -99,7 +99,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     await button('Refresh').click()
     await button('Open Studio · city').waitFor()
     await button('Open Studio · rural').waitFor()
-    assert.equal(await button('Edit session draft').count(), 0)
+    assert.equal(await button('Edit personal draft').count(), 0)
     const city = button('Open Studio · city')
     if (tab === page) assert.equal(await city.evaluate(el => getComputedStyle(el).color), 'rgb(17, 40, 89)')
     const checkSummary = async () => {

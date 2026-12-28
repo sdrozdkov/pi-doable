@@ -29,3 +29,15 @@ Omit `REDESIGN_EVIDENCE` to run without captures. Synthetic revision IDs vary. T
 Scope: [draftFlow](../../validation/drafts.mjs), including editor clock skew and an intentionally broken starter. No physical phone, actual device sleep, integration replay, Publish test or comprehensive public fallback audit.
 
 Historical evidence, not this run: [static review](https://github.com/sdrozdkov/pi-doable/pull/25#issuecomment-8140574712) · [follow-up review and independent QA, including expiry gestures and local mock integrations](https://github.com/sdrozdkov/pi-doable/pull/25#issuecomment-8141138927).
+
+## Draft scope follow-up · #17 / #20 / #23
+
+The captures above predate the explicit Personal and Session labels. No images were replaced. With `REDESIGN_EVIDENCE` unset, Node 26.15.1, Pi Roam 1.12.0, local headless Chromium and disposable test projects, run each command separately from the repository root:
+
+```sh
+WEBSITE_SESSIONS=1 timeout -k 10 410 sh validation/catalog.sh
+DRAFTS=1 timeout -k 10 410 sh validation/catalog.sh
+DRAFTS=apply timeout -k 10 410 sh validation/catalog.sh
+```
+
+At `1ef1032`, the first two exited 0 (16 and 4 PASS markers). The native Personal editor, unavailable-host retry and idle renewal named the Personal draft. A failing Personal page offered local recovery, not a chat request. The same broken Shared revision offered a Participant a reviewable request limited to available generated source and Session work; the Viewer could only retry. At `3b7a8a9`, Apply exited 0 (4 markers), including Session changes without opening the Personal editor and separate Personal draft confirmation. At `8f0a634`, both typechecks and `npm test -- draft-origin.test.ts gateway.test.ts` in `validation/` passed (6 tests, Node 26.15.0). The Session application-error request was checked at the Preview HTTP boundary using a local synthetic relay, not in a live failing Session app. These replays did not publish or roll back a release.

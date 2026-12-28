@@ -207,7 +207,7 @@ export async function selection({ editorPage: tab, current, call, session, maker
   await button('Preview session draft').click()
   const [preview] = await Promise.all([
     tab.context().waitForEvent('page',{ timeout:60000 }),
-    tab.getByRole('link',{name:'Open draft in new tab'}).click({timeout:60000}),
+    tab.getByRole('link',{name:'Open session draft in new tab', exact: true }).click({timeout:60000}),
   ])
   await preview.getByRole('heading',{name:literal}).waitFor()
   await preview.getByRole('link',{name:'Agenda',exact:true}).click()

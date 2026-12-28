@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { createServer, request, type IncomingMessage } from 'node:http'
 
 type Route = {
-  source?: 'draft' | 'release'
+  source?: 'personal' | 'session' | 'release'
   shared?: { site: string; revision: string; canRepair: () => Promise<boolean> }
   integration?: (body: unknown) => Promise<unknown>
   touch?: () => void
@@ -222,13 +222,13 @@ export function startPreview({
     const { source, shared } = grant
     async function failure(status: number, app = false) {
       let repair = ''
-      // A private draft has already passed the live editDraft check. A
+      // A draft has already passed the live editDraft check. A
       // Shared revision is readable by Viewers too; check edit rights now.
-      if (app && source === 'draft') {
-        repair = 'Please fix the rendering error in my session draft without publishing it.'
+      if (app && source === 'session') {
+        repair = 'Please fix the rendering error in the Session draft for this website without sharing or publishing it.'
       } else if (app && shared && await shared.canRepair().catch(() => false)) {
         // Only the validated catalog slug and Git revision, never site output.
-        repair = `Shared revision ${shared.revision.slice(0, 12)} of ${shared.site} failed to render. Compare it with my session draft and help me fix the draft without publishing or changing the Shared revision.`
+        repair = `Shared revision ${shared.revision.slice(0, 12)} of ${shared.site} failed to render. Verify the website and revision first. Compare only available generated source with the Session draft and suggest a fix. If unavailable, explain what I can check locally. You cannot inspect my Personal draft. Do not change or publish anything.`
       }
       if (res.destroyed || res.headersSent) return
       const title = app ? 'Website failed to render' : 'Preview host unavailable'
@@ -236,6 +236,8 @@ export function startPreview({
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <title>${title}</title><main><h1>${title}</h1>
         <p>${app ? 'The website returned an application error.' : 'Check the Preview service with your host administrator.'} (HTTP ${status})</p>
+        ${source === 'personal' ? '<p>Personal draft. Pi cannot see this draft. Retry here or, if available, use Edit personal draft in Websites to review saved changes.</p>' : ''}
+        ${source === 'session' ? '<p>Session draft</p>' : ''}
         <a href="">Retry</a>
         ${repair ? `<details><summary>Ask Pi to fix</summary>
           <p>Review and send this request in your website session. No diagnostics are sent automatically.</p>

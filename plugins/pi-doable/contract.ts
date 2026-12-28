@@ -27,7 +27,7 @@ export const messages = websites.messages({
     reviewFailed: 'Review unavailable. Check the comment and refresh the shared revision.',
     configureHook: 'Approve preview webhooks',
     integrationError: 'Connection unavailable. Check website approvals and refresh.',
-    draft: 'Edit session draft',
+    draft: 'Edit Personal and Session drafts',
     draftFailed: 'Draft unavailable or changed. Reopen it in your session and try again.',
     title: 'Shared starter',
     catalog: 'Websites',

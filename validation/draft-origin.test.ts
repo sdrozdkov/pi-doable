@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { test, expect } from 'vitest'
 import { startPreview } from '../plugins/pi-doable/gateway.ts'
 
-test('draft launches and cookies are scoped to the assigned TLS hostname', async ({
+test.for(['personal', 'session', 'shared'] as const)('%s Preview scopes launch, cookie and render recovery', async (source, {
   onTestFinished,
 }) => {
   let broken = false
@@ -25,7 +25,12 @@ test('draft launches and cookies are scoped to the assigned TLS hostname', async
   const port = await gateway.ready
   const first = 'https://a.drafts.test',
     other = 'https://b.drafts.test'
-  const issue = () => gateway.issue(() => true, { target, authorization: 'Bearer test', source: 'draft' }, first)
+  const issue = () => gateway.issue(() => true, {
+    target, authorization: 'Bearer test',
+    ...(source === 'shared'
+      ? { shared: { site: 'studio', revision: '123456789abcdef', canRepair: async () => true } }
+      : { source }),
+  }, first)
   const send = async (origin: string, code?: string, cookie?: string) => {
     const { request } = await import('node:http')
     const req = request({
@@ -55,6 +60,16 @@ test('draft launches and cookies are scoped to the assigned TLS hostname', async
   const response = await send(first, undefined, cookie)
   let page = ''
   for await (const chunk of response) page += chunk
-  expect(page).toContain('Ask Pi to fix')
-  expect(page).toContain('website session')
+  if (source !== 'personal') {
+    expect(page).toContain('Ask Pi to fix')
+    expect(page).toContain('Session draft')
+    if (source === 'shared') {
+      expect(page).toContain('Shared revision 123456789abc of studio')
+      expect(page).toContain('cannot inspect my Personal draft')
+    } else expect(page).not.toContain('Personal draft')
+    return
+  }
+  expect(page).toContain('Personal draft')
+  expect(page).toContain('Edit personal draft')
+  expect(page).not.toMatch(/Ask Pi to fix|session draft/i)
 })
