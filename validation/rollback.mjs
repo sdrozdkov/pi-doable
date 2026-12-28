@@ -32,6 +32,11 @@ export async function draftFlow({
   const head = () =>
     execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
   const shot = async (page, name) => {
+    if (process.env.REDESIGN_EVIDENCE === '24') {
+      mkdirSync('../evidence/24', { recursive: true })
+      await page.screenshot({ path: `../evidence/24/${name}.png`, animations: 'disabled' })
+      return
+    }
     if (!process.env.EVIDENCE) return
     mkdirSync('../evidence/10', { recursive: true })
     await page.screenshot({ path: `../evidence/10/${name}.png` })
@@ -229,6 +234,7 @@ export async function draftFlow({
       .evaluate((e) => e.scrollIntoView({ block: 'start' }))
     assert.equal(await button(viewer.page, 'Roll back').count(), 0)
     assert.equal(await viewer.page.getByText(first, { exact: true }).count(), 3)
+    await viewer.page.getByText('Health: healthy', { exact: true }).waitFor()
     await shot(viewer.page, 'history')
     await server.host.root(
       async (c) => {
@@ -236,6 +242,8 @@ export async function draftFlow({
         const site = { id: 'open-studio', target: 'production' }
         const rows = await ref.releases(site, c)
         assert.equal(rows.length, 4)
+        assert.equal(rows[0].observedRevision, first)
+        assert.equal(rows[0].health, 'healthy')
         const [rollback, attempt, newer, original] = rows.map((row) => row.result)
         assert.equal(attempt.state, 'blocked')
         assert.equal(attempt.action, 'rollback')

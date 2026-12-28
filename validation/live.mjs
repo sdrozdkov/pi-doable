@@ -127,6 +127,7 @@ scenario: try {
   )
   Object.assign(process.env, {
     PI_DOABLE_PROJECT: workspace,
+    ...(process.env.PUBLISH_FLOW === 'disabled' && { PI_DOABLE_STAGING: 'off' }),
     ...(['production', 'rollback'].includes(process.env.PUBLISH_FLOW) && {
       PI_DOABLE_PRODUCTION: 'local',
     }),

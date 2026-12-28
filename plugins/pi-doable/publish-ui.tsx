@@ -90,7 +90,7 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
               {review.message}
             </p>
           )}
-          {rows.map(({ actor, at, result, routed }) => (
+          {rows.map(({ actor, at, result, routed, health, observedRevision }) => (
             <div key={result.request} className={styles.note}>
               <div className={styles.row}>
                 <strong>
@@ -99,10 +99,21 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
                     : result.action === 'retry'
                       ? 'Retry'
                       : 'Publish'}{' '}
-                  · {result.state === 'live' ? 'Successful release' : 'Failed attempt'}
+                  ·{' '}
+                  {result.state === 'live'
+                    ? 'Successful release'
+                    : result.state === 'promoting'
+                      ? 'Awaiting verification'
+                      : 'Failed attempt'}
                 </strong>
                 {routed && <small>Current route</small>}
+                {health && <small>Health: {health}</small>}
               </div>
+              {observedRevision && !routed && (
+                <p>
+                  Observed route: <code>{observedRevision}</code>
+                </p>
+              )}
               <p>{result.message}</p>
               <p>
                 {new Date(at).toLocaleString()} · Actor <span>{actor}</span>
@@ -169,14 +180,15 @@ export function Publish({
   held,
   id,
   disabled,
+  staging,
   production,
-}: Props & { disabled: boolean; production: boolean }) {
+}: Props & { staging: boolean; disabled: boolean; production: boolean }) {
   const action = useAction(held)
   const [result, set] = useState<Static<typeof Release>>()
   const tick = held.can.publishStage
   const ready = result?.state === 'ready'
   const [target, choose] = useState('')
-  if (!tick) return null
+  if (!tick || (!staging && !(production && held.can.publishProduction))) return null
   async function run() {
     const response = await action.run((c) =>
       ready
@@ -200,7 +212,7 @@ export function Publish({
           }}
         >
           <option value="">Select target…</option>
-          <option value="staging">Staging · local</option>
+          {staging && <option value="staging">Staging · local</option>}
           {production && held.can.publishProduction && (
             <option value="production">Production · local Compose</option>
           )}

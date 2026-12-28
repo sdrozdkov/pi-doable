@@ -99,6 +99,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const [pins, setPins] = useState(new Map<string, string>())
   const [launch, setLaunch] = useState<{ id: string; ticket: PreparedPreview }>()
   const [designs, setDesigns] = useState<Static<typeof Design>[]>([])
+  const [staging, setStaging] = useState(false)
   const [production, setProduction] = useState(false)
   const [cards, setCards] = useState<Static<typeof Card>[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -168,6 +169,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
       if (info.kind === 'done') setSession(info.value)
       if (held.can.launchSite) {
         const enabled = await action.run((ctx) => held.can.launchSite!.productionEnabled(ctx))
+        const stage = await action.run((ctx) => held.can.launchSite!.stagingEnabled(ctx))
+        setStaging(stage.kind === 'done' && stage.value)
         setProduction(enabled.kind === 'done' && enabled.value)
       }
       const available = await action.run((ctx) => browse.designs(ctx))
@@ -474,13 +477,13 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   />
                 </section>
                 {session && project !== workspace && !session.creating && (!session.id || session.id === website.id) && (
-                  <DraftEditor production={production} key={workspace} held={held} website={website} />
+                  <DraftEditor staging={staging} production={production} key={workspace} held={held} website={website} />
                 )}
               </div>
               {held.can.launchSite && (
                 <footer className={styles.targets}>
                   <small>Deployment targets</small>
-                  <DeploymentLink held={held} id={website.id} target="staging" />
+                  {staging && <DeploymentLink held={held} id={website.id} target="staging" />}
                   {production && <DeploymentLink held={held} id={website.id} target="production" />}
                 </footer>
               )}

@@ -2,8 +2,18 @@ import { randomUUID } from 'node:crypto'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import type { Release } from './contract.ts'
 import type { Scope } from './publish.ts'
-import { coordinated, matches, published, record, recover, type Journal } from './releases.ts'
-import { current, deploy, retained } from './staging.ts'
+import {
+  unresolved,
+  switchRoute,
+  uncertain,
+  coordinated,
+  matches,
+  published,
+  record,
+  recover,
+  type Journal,
+} from './releases.ts'
+import { missing, unsupported, identity } from './deployment.ts'
 import { Confirmations } from './confirmations.ts'
 import { checkBindings } from './release-bindings.ts'
 
@@ -13,7 +23,7 @@ const pending = new Confirmations<{ scope: string; previous?: string }>()
 // The browser selects a receipt, never a Docker reference or a Git revision.
 export function redeploy(scope: Scope & { journal: Journal }, source: string, request?: string) {
   return coordinated(scope, async (): Promise<Result> => {
-    const { repo, workspace, person: actor, id, target, journal, authorize } = scope
+    const { repo, workspace, person: actor, id, target, journal, authorize, provider } = scope
     const denied: Result = {
       state: 'blocked',
       message: 'Review the release again. Confirmation expired or invalid.',
@@ -31,14 +41,19 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
         (row) =>
           row.actor === actor && row.result.source === source && row.result.request === request,
       )
-      if (receipt) return receipt.result
+      if (receipt)
+        return receipt.result.state === 'promoting' ? uncertain(receipt.result) : receipt.result
       if (!job || job.scope !== key || job.expired()) return denied
     }
+    if (rows.some((row) => row.result.state === 'promoting'))
+      return { ...denied, message: unresolved }
+    const blocker = unsupported(provider)
+    if (blocker) return { ...denied, message: blocker }
     const prior = rows.find((row) => row.result.request === source)?.result
     const retry = prior?.state === 'blocked' && prior.merged
     if (!prior || (prior.state !== 'live' && !retry))
       return { ...denied, message: 'Not an eligible release for this target.' }
-    const live = await current(repo, id, target).catch(() => null)
+    const live = await provider.observe().catch(() => null)
     if (live === null)
       return {
         ...denied,
@@ -46,10 +61,11 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
       }
     if (request === undefined && matches(live, prior))
       return { ...denied, message: 'This release is already routed.' }
-    const previous = live && JSON.stringify([live.project, live.request, live.revision, live.artifact])
-    const warning = live && !rows.some((row) => matches(live, row.result))
-      ? 'Live route mismatch: no matching release receipt. '
-      : ''
+    const previous = identity(live)
+    const warning =
+      live && !rows.some((row) => matches(live, row.result))
+        ? 'Live route mismatch: no matching release receipt. '
+        : ''
     const label = retry ? 'Retry' : 'Rollback'
     const { candidate, artifact, shared } = prior
     const result: Result = {
@@ -65,10 +81,8 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
         : `Deploy this image to ${target}?`,
       checks: [],
     }
-    const missing =
-      'Local image missing or unavailable. Check Docker and restore the original image by digest.'
     if (request === undefined) {
-      if (!(await retained(repo, artifact)))
+      if (!(await provider.available(artifact).catch(() => false)))
         return { ...result, state: 'blocked', message: missing }
       pending.set(result.request!, { scope: key, previous })
       return result
@@ -82,7 +96,7 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
     const block = (message: string) => save({ ...result, state: 'blocked', message })
     if (!job || job.previous !== previous)
       return block('Deployment changed. Review release history again.')
-    if (!(await retained(repo, artifact))) return block(missing)
+    if (!(await provider.available(artifact).catch(() => false))) return block(missing)
     result.checks.push('Image digest')
     const approvals = () =>
       checkBindings(repo, candidate, id, target).catch(() => ({
@@ -93,14 +107,17 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
     result.checks.push(bindings.check)
     await save({ ...result, state: 'promoting', message: `${label} in progress.` })
     let revoked: string | undefined
-    const outcome = await deploy(
-      { repo, id, target, revision: candidate, artifact, request },
+    const outcome = await switchRoute(
+      provider,
+      'restore',
+      { revision: candidate, artifact, request },
       async () => {
         revoked = (await approvals()).error
         if (revoked !== undefined) throw Error('Approval changed')
-        return authorize()
+        if ((await authorize()) !== repo) throw Error('Access changed')
       },
     )
+    if (outcome === 'unknown') return uncertain(result)
     if (outcome === 'live') return save(published(result, target))
     const reason = {
       access: 'Access changed. Verify your project role and target permissions.',

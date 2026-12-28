@@ -153,6 +153,8 @@ export async function compare({ page, frame, paths, heading = 'River Week' }) {
       const w = await frame.locator('main').evaluate((el) => el.offsetWidth)
       await tab.setViewportSize({ width: w, height: 900 })
       assert.deepEqual(await geometry(frame), await geometry(tab))
+      if (process.env.REDESIGN_EVIDENCE === '24' && process.env.PUBLISH_FLOW === 'disabled' && width === '390' && path === '/')
+        await tab.screenshot({ path: '../evidence/24/preview.png', animations: 'disabled' })
       console.log('PASS Preview geometry', path, width, w)
     }
   }
