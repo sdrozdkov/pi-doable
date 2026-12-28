@@ -254,7 +254,7 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
   console.log('PASS session checkpoint; empty catalog')
   const preview = async (button, label) => {
     const prepare = page.getByRole('button', { name: label, exact: true })
-    const link = page.getByRole('link', { name: 'Open draft in new tab' })
+    const link = page.getByRole('link', { name: 'Open session draft in new tab', exact: true })
     if (iteration) {
       await prepare.click()
       await link.waitFor({ timeout: 90000 })
@@ -262,7 +262,7 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
       return tab
     }
     await checkPreviewExpiry(prepare, link, 'transit')
-    const resume = page.getByRole('button', { name: 'Resume preview' })
+    const resume = page.getByRole('button', { name: 'Resume session draft preview', exact: true })
     await checkExpiredMiddleClick(resume, link)
     await checkPreviewExpiry(resume, link, 'sleep')
     await resume.click()

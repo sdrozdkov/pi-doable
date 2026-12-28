@@ -44,7 +44,7 @@ export async function draftFlow({
     await createWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
     await openWebsite(page, name)
     const base = head()
-    await button(page, 'Edit session draft').click()
+    await button(page, 'Edit personal draft').click()
     await page.getByLabel('Headline', { exact: true }).fill(heading, { timeout: 90000 })
     await button(page, 'Save draft').click({ timeout: 90000 })
     await page.getByText('Draft saved.').waitFor()

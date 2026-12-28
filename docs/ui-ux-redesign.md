@@ -10,7 +10,7 @@ The old catalog repeated a vertical sequence for every website: design version, 
 
 | Onlook pattern | Websites decision | Boundary |
 | --- | --- | --- |
-| Frames put the work in view side by side | Put the shared revision and session draft next to each other with independent preview actions. | These are controls, not screenshots. The running website opens on its authenticated origin, never embedded. |
+| Frames put the work in view side by side | Put the shared revision and Personal draft next to each other with independent preview actions. | These are controls, not screenshots. The running website opens on its authenticated origin, never embedded. |
 | Selected frame or element gives chat its subject | Focus a website by stable ID. Show which revision a comment targets and which base a draft uses. | No DOM inspection, element annotations or additional Viewer agent permissions. |
 | Panels preserve the work beneath them | Retain draft fields during search; keep release history below the working area. | A share link or agent message is not authorization to publish. |
 
@@ -25,8 +25,8 @@ Design systems ▸
 │ Field Notes                                                     │
 │ Brand · field-notes · starter@1.0.0                             │
 ├───────────────────────────────┬─────────────────────────────────┤
-│ Shared revision               │ My session draft · based on …  │
-│ Change version ▸              │ Open draft in new tab           │
+│ Shared revision               │ Personal draft · based on …    │
+│ Change version ▸              │ Open personal draft in new tab  │
 │ Prepare preview               │ Headline / Introduction         │
 │ Review comments · revision    │ Save draft · Unsaved changes    │
 │                               │ Integrations / Publish          │

@@ -68,7 +68,7 @@ async function run({
     ctx,
     { principal: { kind: 'worker', session: sessionOf(a.workspace) } },
   )
-  const edit = button(a, 'Edit session draft')
+  const edit = button(a, 'Edit personal draft')
   await edit.click()
   const heading = a.page.getByLabel('Headline', { exact: true })
   await heading.fill('Saturday print club', { timeout: 90000 })
@@ -99,7 +99,7 @@ async function run({
   await v.page.goto(v.path)
   await openWebsite(v.page, 'Open Studio')
   await button(v, 'Prepare staging').waitFor()
-  assert.equal(await button(v, 'Edit session draft').count(), 0)
+  assert.equal(await button(v, 'Edit personal draft').count(), 0)
   assert.equal(await button(v, 'Check release').count(), 0)
   await button(v, 'Prepare staging').click()
   const link = v.page.getByRole('link', { name: 'Open staging in new tab' })
@@ -186,7 +186,7 @@ async function run({
     await button(a, 'Save draft').click()
     await a.page.getByText('Draft saved.').waitFor({ timeout: 90000 })
     await a.page.locator('fieldset:not([disabled])').first().waitFor({ timeout: 90000 })
-    const draftLink = a.page.getByRole('link', { name: 'Open draft in new tab' })
+    const draftLink = a.page.getByRole('link', { name: 'Open personal draft in new tab', exact: true })
     const [draft] = await Promise.all([
       a.context.waitForEvent('page'),
       draftLink.click({ timeout: 30000 }),

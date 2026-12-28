@@ -37,23 +37,24 @@ export function useDraftPreview({ held, id, sessionDraft }: Props) {
     setTicket(undefined)
     setState('initial')
   }
+  const source = sessionDraft ? 'session draft' : 'personal draft'
   const label = {
-    initial: sessionDraft ? 'Preview session draft' : 'Preview my session draft',
-    failed: 'Retry draft preview',
-    resume: 'Resume preview',
-    expired: 'Resume preview',
+    initial: `Preview ${source}`,
+    failed: `Retry ${source} preview`,
+    resume: `Resume ${source} preview`,
+    expired: `Resume ${source} preview`,
   }[state]
   const launch = !edit ? null : ticket ? (
     <PreviewLink
       ticket={ticket}
-      label="Open draft in new tab"
+      label={`Open ${source} in new tab`}
       clear={(expired) => expired ? expire() : setTicket(undefined)}
     />
   ) : (
     <>
       {state === 'expired' && <span role="status">Preview link expired. Resume to prepare a fresh link.</span>}
       <button type="button" disabled={action.pending} onClick={prepare}>
-        {action.pending ? 'Preparing…' : label}
+        {action.pending ? `Preparing ${source}…` : label}
       </button>
     </>
   )

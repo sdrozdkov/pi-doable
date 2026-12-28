@@ -353,7 +353,7 @@ export async function draftFlow({ previews: [a, b, v], server, store, workspace,
   assert.equal(await button(v, 'Apply changes').count(), 0)
   console.log('PASS Viewer cannot plan Apply')
   for (const p of [a, b]) {
-    await button(p, 'Edit session draft').click()
+    await button(p, 'Edit personal draft').click()
     await p.page.getByLabel('Headline', { exact: true }).fill(p === a ? 'Draw outdoors' : 'Field sketching', { timeout: 80000 })
     await button(p, 'Save draft').click()
     await p.page.getByText('Draft saved.').waitFor()
