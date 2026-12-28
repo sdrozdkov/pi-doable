@@ -59,8 +59,17 @@ export async function draftFlow({
     await button(page, 'Save draft').click({ timeout: 90000 })
     await page.getByText('Draft saved.').waitFor()
     await page.getByRole('combobox', { name: 'Target' }).selectOption('production')
+    // Saving also refreshes Preview. Let its controls settle before activating
+    // the release button below them, especially on an already running draft.
+    await page.getByRole('link', { name: 'Open draft in new tab' }).waitFor({ timeout: 60000 })
     await button(page, 'Check release').click({ timeout: 30000 })
-    await button(page, 'Confirm publish').click({ timeout: 110000 })
+    const confirm = button(page, 'Confirm publish')
+    const blocked = page.getByRole('status').filter({
+      hasText: /Build failed|Type check failed|Image missing|Merge conflict|did not load|revision changed/i,
+    })
+    await confirm.or(blocked).first().waitFor({ timeout: 110000 })
+    if (await blocked.count()) throw Error('Release preflight blocked')
+    await confirm.click()
     await page.getByText('Published to production.').waitFor({ timeout: 30000 })
     console.log('Published', heading, head())
     return head()
@@ -155,7 +164,15 @@ export async function draftFlow({
       })
       await warning.waitFor()
       await page.getByText(first, { exact: true }).waitFor()
-      assert.equal(await page.getByText(second, { exact: true }).count(), 0)
+      // The observed revision is now displayed separately from the older journal.
+      await page.getByText(`Observed route: ${second}`, { exact: true }).waitFor()
+      await server.host.root(async c => {
+        const ref = await c.get(Catalog.contract, { workspace: editor.workspace, thing })
+        const rows = await ref.releases({ id: 'open-studio', target: 'production' }, c)
+        assert.deepEqual(rows.map(r => r.result.candidate), [first])
+        assert.equal(rows[0].observedRevision, second)
+        assert.ok(rows[0].mismatch && !rows[0].routed)
+      }, ctx, { principal: { kind: 'person', person: editor.person } })
       await warning.evaluate((e) => e.scrollIntoView({ block: 'start' }))
       await shot(page, 'skew')
       await server.stop(ctx)
