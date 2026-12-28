@@ -49,3 +49,7 @@ After merging `31dc4a0` (`f49767e`), `GENERATION=operations sh validation/catalo
 ### Bound session Refresh (#26)
 
 On `a6fd766` the native `1` replay with new assertions failed separately for **Website: Studio → All websites → Refresh** and **Website: Studio → Switch website → Gallery → Refresh**. With `80e0249`, the full `1` and `rail` replays passed (commands above without `REDESIGN_EVIDENCE`; Node 26.15.1, disposable Team project). The desktop grid remains visible; the 375 px Participant stays on Gallery and re-entering from the Studio conversation resumes Studio. Rail keyboard Refresh still preserves the grid and switched detail. No historical captures replaced.
+
+### Refresh completion check (#26)
+
+On `7be45e4` plus this validation change, the `rail` (Enter) and `1` (click) replays passed without `REDESIGN_EVIDENCE` (Node 26.15.1, disposable Team projects). Both now observe **Loading websites…** from activation through disappearance and require enabled **Refresh** before checking the grid or switched detail. In a temporary negative control, disconnecting only the synthetic repository for one keyboard Refresh left **Retry** and the stale Studio card visible. The old check accepted that result; the shared check rejected it. Restoring the fixture and pressing **Retry** allowed the replay to continue. No captures replaced.
