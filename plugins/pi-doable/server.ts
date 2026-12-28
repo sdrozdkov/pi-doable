@@ -1,3 +1,4 @@
+import { matchesWebsite } from './search.ts'
 import { generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
 import { current, stagingHost, healthy } from './staging.ts'
@@ -773,9 +774,7 @@ export default defineFacet((host) => {
           return { revision, changed, live }
         },
         find: async ({ query }) =>
-          (await listWebsites(await access('browse'))).filter((s) =>
-            [s.name, s.id, s.brand].some((v) => v.toLowerCase().includes(query.toLowerCase())),
-          ),
+          (await listWebsites(await access('browse'))).filter(matchesWebsite(query)),
         create: async (brief, ctx) => {
           if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')
