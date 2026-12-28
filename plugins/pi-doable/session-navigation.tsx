@@ -8,7 +8,7 @@ import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
 import { Catalog, type WebsiteSession, type SessionInfo, type Card } from './contract.ts'
 import { DraftPreview } from './draft-preview.tsx'
-import { mayLeaveDraft } from './draft-editor.tsx'
+import { mayLeave } from './leave-guard.ts'
 import styles from './catalog.module.css'
 
 // The rail and catalog mount independently. Invalidate their lookups
@@ -28,7 +28,7 @@ const useRevision = () => useSyncExternalStore(subscribe, () => revision)
 function useGuardedLink() {
   const links = useLinks()
   return (target: Target) => {
-    if (mayLeaveDraft()) links.open(target)
+    if (mayLeave()) links.open(target)
   }
 }
 
@@ -120,7 +120,7 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId) {
   const makes = useWatch(place.kind === 'ready' ? place.held.can.present?.makes : undefined)
   const create = held.can.createSite
   async function start(id?: string) {
-    if (!create || !mayLeaveDraft()) return
+    if (!create || !mayLeave()) return
     const result = await make.run((ctx) => create.startSession(id ? { id } : {}, ctx))
     if (result.kind === 'done') links.open({ kind: 'workspace', workspace: result.value })
   }
@@ -140,7 +140,7 @@ export function SessionButtons({ navigation, id, rail }: {
     {sessions.filter((row) => row.id === id).map(({ workspace, name, presence }) => rail ? (
       <div key={workspace} onClickCapture={(event) => {
         // Keep the native menu and link behavior, but allow Cancel before navigation.
-        if (event.target instanceof Element && event.target.closest('a') && !mayLeaveDraft()) {
+        if (event.target instanceof Element && event.target.closest('a') && !mayLeave()) {
           event.preventDefault()
           event.stopPropagation()
         }
@@ -174,7 +174,7 @@ function guardedRail(model: RailModel, active?: WorkspaceId): RailModel {
           ...menu,
           end: menu.end.map((item) => item.kind === 'run' ? {
             ...item,
-            run: async (ctx) => mayLeaveDraft() ? item.run(ctx) : undefined,
+            run: async (ctx) => mayLeave() ? item.run(ctx) : undefined,
           } : item),
         }
       },

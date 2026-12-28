@@ -1,3 +1,4 @@
+import { useLeaveGuard } from './leave-guard.ts'
 import { useDraftPreview } from './draft-preview.tsx'
 import { Publish } from './publish-ui.tsx'
 import { Integrations } from './integration-ui.tsx'
@@ -12,13 +13,6 @@ const messages = {
   dirty: 'Unsaved changes',
   suggestion: 'Suggestion loaded · not saved',
   saved: 'Draft saved.',
-}
-
-// The project rail and catalog are separate React trees in the same page.
-// Share only the number of mounted, dirty forms, never their contents.
-let dirtyForms = 0
-export function mayLeaveDraft() {
-  return !dirtyForms || window.confirm('Leave this session? Unsaved draft changes will be lost.')
 }
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { website: Static<typeof Card> }
@@ -43,11 +37,7 @@ export function DraftEditor({ held, website, production }: Props & { production:
     return () => { current = false }
   }, [website, draft?.version])
   const dirty = !!draft && !!edit && (status === 'dirty' || status === 'suggestion')
-  useEffect(() => {
-    if (!dirty) return
-    dirtyForms++
-    return () => { dirtyForms-- }
-  }, [dirty])
+  useLeaveGuard('draft', dirty)
   if (!edit) return null
   async function open() {
     const result = await action.run((c) => edit!.draft({ id }, c))

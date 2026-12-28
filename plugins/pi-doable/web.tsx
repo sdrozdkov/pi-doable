@@ -1,3 +1,4 @@
+import { matchesWebsite } from './search.ts'
 import { WebsiteSummary } from './discovery.tsx'
 import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
 import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
@@ -9,7 +10,7 @@ import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
 import { Catalog, CatalogView, type SessionInfo, type Card, type Design, type Brief } from './contract.ts'
 import styles from './catalog.module.css'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
 import {
   AddIcon,
@@ -105,8 +106,9 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const [recent, visit] = useState<string[]>([])
   const [list, setList] = useState(false)
   const searchBox = useRef<HTMLInputElement>(null)
+  const summary = useId()
   const returnButton = useRef<HTMLButtonElement>(null)
-  const returning = useRef(false)
+  const returning = useRef<'results' | 'search' | null>(null)
   const [section, setSection] = useState('')
   function openWebsite(id: string, section = '') {
     setSection(section)
@@ -114,13 +116,14 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     select(id)
   }
   function showResults() {
-    returning.current = true
+    returning.current = 'results'
     select('')
   }
   useLayoutEffect(() => {
     if (returning.current) {
-      returning.current = false
-      ;(returnButton.current ?? searchBox.current)?.focus()
+      const target = returning.current === 'search' ? searchBox.current : returnButton.current
+      returning.current = null
+      ;(target ?? searchBox.current)?.focus()
     } else if (current) {
       searchBox.current?.focus()
       searchBox.current?.select()
@@ -162,9 +165,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   if (!browse) return null
   const selected = cards.find((s) => s.id === session?.selected)
   const creating = editing && !!create
-  const filtered = cards.filter((s) =>
-    [s.name, s.id, s.brand].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
-  )
+  const filtered = cards.filter(matchesWebsite(query))
   const alternatives = [...new Set([...recent, ...cards.map(site => site.id)])]
     .filter(id => id !== current).slice(0, 6)
   return (
@@ -278,7 +279,11 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                 search(e.target.value)
               }}
             />
-            <button disabled={action.pending} onClick={() => { refreshWebsites(); void load() }}>
+            <button aria-disabled={action.pending} onClick={() => {
+              if (action.pending) return
+              refreshWebsites()
+              void load()
+            }}>
               {state === 'failed' ? 'Retry' : 'Refresh'}
             </button>
           </div>
@@ -293,7 +298,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   const site = cards.find(card => card.id === id)
                   return site && <Menu.Item key={id} onClick={() => openWebsite(id)}>{site.name} · {id}</Menu.Item>
                 })}
-                <Menu.Item onClick={() => { select(''); search(''); searchBox.current?.focus() }}>Search websites</Menu.Item>
+                <Menu.Item onClick={() => { returning.current = 'search'; select(''); search('') }}>Search websites</Menu.Item>
                 {navigation.canStart && <Menu.Item disabled={navigation.pending} onClick={() => navigation.start()}>New website</Menu.Item>}
                 <Menu.Item onClick={showResults}>All websites</Menu.Item>
               </Menu.Popup></Menu.Positioner></Menu.Portal>
@@ -315,8 +320,9 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                 <div key={site.id} className={styles.entry}>
                   <button className={styles.tile}
                     ref={site.id === recent[0] ? returnButton : undefined}
+                    aria-describedby={`${summary}-${site.id}-brand ${summary}-${site.id}-status`}
                     aria-label={`Open ${site.name} · ${site.id}`} onClick={() => openWebsite(site.id)}>
-                    <WebsiteSummary held={held} site={site} list={list} />
+                    <WebsiteSummary prefix={`${summary}-${site.id}`} held={held} site={site} list={list} />
                   </button>
                   <Menu.Root>
                     <Menu.Trigger aria-label={`Actions for ${site.name} · ${site.id}`}><MoreHorizIcon /></Menu.Trigger>

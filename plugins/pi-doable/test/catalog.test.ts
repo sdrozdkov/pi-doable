@@ -122,7 +122,7 @@ it('a Viewer discovers shared changes by brand without a running renderer', asyn
   await k.holding(creator, project, thing, (ref, c) =>
     ref.create!({ name: 'Studio', brand: 'North', goal: 'Our workshop' }, c))
   await k.holding(reader, project, thing, async (ref, c) => {
-    const [site] = await ref.find!({ query: 'NORTH' }, c)
+    const [site] = await ref.find!({ query: ' NORTH ' }, c)
     assert.equal(site?.id, 'studio')
     const { revision, history } = await ref.review!({ id: site.id }, c)
     const details = await ref.discovery!({ id: site.id }, c)

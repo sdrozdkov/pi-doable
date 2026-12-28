@@ -4,12 +4,12 @@ import { type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
 import type { Catalog, Card } from './contract.ts'
 import styles from './catalog.module.css'
 
-type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { site: Static<typeof Card>; list: boolean }
+type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { site: Static<typeof Card>; list: boolean; prefix: string }
 type Details = { changed?: string; live: readonly string[]; image?: string; icon?: string }
 
 // Keep slow captures off the catalog's action and loading/error path. A refresh
 // replaces the card, so never paint a late answer over a newer Shared revision.
-export function WebsiteSummary({ held, site, list }: Props) {
+export function WebsiteSummary({ held, site, list, prefix }: Props) {
   const target = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(false)
   useEffect(() => {
@@ -45,8 +45,8 @@ export function WebsiteSummary({ held, site, list }: Props) {
       {image ? <img alt="" src={`data:image/png;base64,${image}`} /> : list ? site.name.slice(0, 1) : 'No screenshot'}
     </span>
     <strong>{site.name}</strong>
-    <span>{site.brand} · {site.id}</span>
-    {details && <span>
+    <span id={`${prefix}-brand`}>{site.brand} · {site.id}</span>
+    {details && <span id={`${prefix}-status`}>
       {details.changed && <time dateTime={details.changed}>Shared {new Date(details.changed).toLocaleDateString()} · </time>}
       {details.live.length ? `Live: ${details.live.join(', ')}` : 'Not published'}
     </span>}

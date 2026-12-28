@@ -1,3 +1,4 @@
+import { useLeaveGuard } from './leave-guard.ts'
 import { useEffect, useState } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
@@ -19,6 +20,7 @@ export function ReviewPanel({ active, requested, held, id, prepared, pinned, pin
   const action = useAction(held)
   const [snapshot, setSnapshot] = useState<Static<typeof Review>>()
   const [text, setText] = useState('')
+  useLeaveGuard('comment', !!text)
   async function load() {
     if (!review) return
     const result = await action.run((ctx) => review.review({ id }, ctx))

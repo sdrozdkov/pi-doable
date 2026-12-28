@@ -13,13 +13,14 @@ export async function discover({ page, role, url, member, server, ctx, workspace
   const repo = process.env.PI_DOABLE_REPO
   try {
     delete process.env.PI_DOABLE_REPO
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await page.getByRole('button', { name: 'Refresh', exact: true }).press('Enter')
     await page.getByRole('button', { name: 'Retry', exact: true }).waitFor()
+    assert(await page.getByRole('button', { name: 'Retry', exact: true }).evaluate(el => el === document.activeElement))
     assert.equal(await page.getByText('Create your first website').count(), 0)
   } finally {
     process.env.PI_DOABLE_REPO = repo
   }
-  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await page.getByRole('button', { name: 'Retry', exact: true }).press('Enter')
   await page.getByText('Create your first website', { exact: true }).waitFor()
   await page.evaluate(() => {
     document.documentElement.style.setProperty('--semantic-color-background-fill-primary', '#6143ac')
@@ -45,13 +46,22 @@ export async function discover({ page, role, url, member, server, ctx, workspace
     assert.equal(await button('Edit session draft').count(), 0)
     const city = button('Open Studio · city')
     if (tab === page) assert.equal(await city.evaluate(el => getComputedStyle(el).color), 'rgb(17, 40, 89)')
+    const checkSummary = async () => {
+      await city.getByText(/Not published/).waitFor()
+      await city.focus()
+      const cdp = await tab.context().newCDPSession(tab)
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree')
+      await cdp.detach()
+      const tile = nodes.find(node => node.role.value === 'button' && node.name.value === 'Open Studio · city')
+      assert.match(tile.description?.value ?? '', /North.*Shared \d.*Not published/)
+    }
+    await checkSummary()
     const bounds = await city.boundingBox()
     assert(bounds.x >= 0 && bounds.x + bounds.width <= tab.viewportSize().width)
     const rural = await button('Open Studio · rural').boundingBox()
     if (tab === page) assert(rural.x > bounds.x && rural.y === bounds.y)
     else assert(rural.y > bounds.y && rural.x === bounds.x)
     assert(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-    await city.getByText(/Not published/).waitFor()
     assert.match(await city.innerText(), /Shared/)
     const image = city.locator('img')
     if (process.env.CAPTURE === '1') {
@@ -69,6 +79,17 @@ export async function discover({ page, role, url, member, server, ctx, workspace
       assert(pixels.width === 512 && pixels.height === 320 && pixels.colors > 10)
     } else await city.getByText('No screenshot').waitFor()
     const input = tab.getByLabel('Search websites')
+    await city.press('Enter')
+    await button('Switch website').press('Enter')
+    const focusedItem = name => tab.getByRole('menuitem', { name }).and(tab.locator(':focus'))
+    await focusedItem('Studio · rural').waitFor()
+    await tab.keyboard.press('ArrowDown')
+    await focusedItem('Search websites').waitFor()
+    await tab.keyboard.press('Enter')
+    await button('Grid').waitFor()
+    assert(await input.evaluate(el => el === document.activeElement))
+    await tab.keyboard.type('rural')
+    assert.equal(await input.inputValue(), 'rural')
     await input.fill('STUDIO')
     await button('List').press('Space')
     assert.equal(await button('List').getAttribute('aria-pressed'), 'true')
@@ -76,7 +97,9 @@ export async function discover({ page, role, url, member, server, ctx, workspace
       await image.waitFor()
       assert.equal(await image.evaluate(async el => { await el.decode(); return el.naturalWidth }), 24)
     }
-    await input.fill('North')
+    await checkSummary()
+    await input.fill(' NORTH ')
+    assert.equal(await city.count(), 1)
     assert.equal(await button('Open Studio · rural').count(), 0)
     await input.fill('absent')
     await button('Clear search').press('Enter')
@@ -100,11 +123,29 @@ export async function discover({ page, role, url, member, server, ctx, workspace
     await tab.getByRole('menuitem', { name: 'All websites' }).waitFor()
     assert.equal(await tab.getByRole('menuitem', { name: 'New website' }).count(), tab === page ? 1 : 0)
     await tab.getByRole('menuitem', { name: 'Studio · rural' }).click()
+    if (tab === page) {
+      await button('Switch website').press('Enter')
+      let warning = ''
+      tab.once('dialog', async dialog => {
+        warning = dialog.message()
+        await dialog.dismiss()
+      })
+      await tab.getByRole('menuitem', { name: 'New website' }).press('Enter')
+      assert.match(warning, /unsent comment/i)
+    }
     await button('Switch website').click()
     await tab.getByRole('menuitem', { name: 'Studio · city' }).click()
     assert.equal(await tab.getByRole('textbox', { name: 'Comment' }).inputValue(), 'Keep my note')
+    if (tab === page) assert.equal(await tab.getByText('Website idea', { exact: true }).count(), 0)
     await button('Staging releases').click()
     await tab.getByText('No releases recorded.').waitFor()
+    if (tab === page) {
+      await tab.getByRole('textbox', { name: 'Comment' }).fill('')
+      await button('Switch website').press('Enter')
+      await tab.getByRole('menuitem', { name: 'New website' }).press('Enter')
+      await tab.getByText('Private generation is unavailable in chat.').waitFor()
+      assert.equal(await tab.getByText('Website idea', { exact: true }).count(), 1)
+    }
     console.log('PASS search, list and return', tab.viewportSize())
   }
 }
