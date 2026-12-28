@@ -34,13 +34,16 @@ export async function discover({ page, role, url, member, server, ctx, workspace
   await brief.press('Enter')
   await name.fill('Pier workshop')
   await goal.fill('Hands-on demo')
-  let prompt = ''
-  page.once('dialog', async dialog => {
-    prompt = dialog.message()
-    await dialog.dismiss()
-  })
-  await create.press('Enter')
-  assert.match(prompt, /brief/i)
+  async function leaveBrief(action) {
+    let prompt = ''
+    page.once('dialog', async dialog => {
+      prompt = dialog.message()
+      await dialog[action]()
+    })
+    await create.press('Enter')
+    assert.match(prompt, /brief/i)
+  }
+  await leaveBrief('dismiss')
   assert.equal(await name.inputValue(), 'Pier workshop')
   assert.equal(await goal.inputValue(), 'Hands-on demo')
   await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
@@ -171,17 +174,22 @@ export async function discover({ page, role, url, member, server, ctx, workspace
   await page.goto(url)
   await brief.press('Enter')
   await name.fill('Workshop')
-  prompt = ''
-  page.once('dialog', async dialog => {
-    prompt = dialog.message()
-    await dialog.accept()
-  })
-  await create.press('Enter')
-  assert.match(prompt, /brief/i)
+  await leaveBrief('accept')
   await page.getByText('Private generation is unavailable in chat.').waitFor()
   await page.goto(url)
   await brief.press('Enter')
   assert.equal(await name.inputValue(), '')
+  const design = page.getByLabel('Design system version')
+  const initialPin = await design.inputValue()
+  await design.selectOption('cove@1.0.0')
+  await leaveBrief('dismiss')
+  assert.equal(await design.inputValue(), 'cove@1.0.0')
+  await design.selectOption(initialPin)
+  await create.press('Enter')
+  await page.getByText('Private generation is unavailable in chat.').waitFor()
+  console.log('PASS leave brief: changed and reverted design pin')
+  await page.goto(url)
+  await brief.press('Enter')
   await goal.fill('Temporary')
   await goal.fill('')
   await create.press('Enter')

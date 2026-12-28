@@ -159,6 +159,10 @@ try {
       'base',
     )
     git('update-ref', 'HEAD', base)
+    if (discovery) {
+      const cove = git('hash-object', '-w', resolve('fixtures/cove.json'))
+      git('update-ref', 'refs/doable/designs/cove@1.0.0', cove)
+    }
     Object.assign(process.env, {
       ...(discovery && process.env.CAPTURE === '1' && {
         PI_DOABLE_CAPTURE: resolve('../renderer/render.mjs'),
