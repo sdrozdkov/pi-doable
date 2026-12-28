@@ -328,13 +328,13 @@ export async function draftFlow({
   ])
   const [failed] = await Promise.all([a.context.waitForEvent('page'), renewed.click()])
   await failed.getByRole('heading', { name: 'Website failed to render' }).waitFor()
-  await failed.getByText('Ask Pi to fix').click()
-  await failed.getByText(/Review and send/).waitFor()
+  await failed.getByText(/Personal draft.*Edit personal draft/).waitFor()
+  assert.equal(await failed.getByText(/Ask Pi to fix|session draft/i).count(), 0)
   await failed.getByRole('link', { name: 'Retry' }).click()
   await failed.getByRole('heading', { name: 'Website failed to render' }).waitFor()
   await button(a, 'Staging releases').click()
   await a.page.getByText('No releases recorded.').waitFor()
-  console.log('PASS cold application error, manual repair request and no release')
+  console.log('PASS cold Personal draft application error, local recovery and no release')
 
   const revisionId = refs().slice(0, 8)
   for (const p of [v, a]) {
@@ -354,7 +354,7 @@ export async function draftFlow({
       await repair.click()
       await previewShot(tab, 'repair-375')
       const prompt = await tab.locator('blockquote').innerText()
-      assert(prompt.includes(revisionId) && prompt.includes('broken-page') && prompt.includes('my session draft'))
+      assert(prompt.includes(revisionId) && prompt.includes('broken-page') && prompt.includes('Session draft') && prompt.includes('cannot inspect my Personal draft'))
     }
     await tab.close()
   }
