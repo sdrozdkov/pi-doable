@@ -310,7 +310,7 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
   assert.equal(await cta.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(39, 62, 127)')
   await capture(tab, 'conference')
   if (iteration) return (await import('./iteration.mjs')).iterate({
-    session, call, current, worker, workerAccess, changeRole, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
+    server, ctx, session, call, current, worker, workerAccess, changeRole, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
   })
   await cta.click()
   await tab.waitForURL('**/agenda')

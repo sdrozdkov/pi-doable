@@ -1,7 +1,7 @@
 import { arr, invalid, type Static } from '@earendil-works/pi-roam/v1'
 import { Catalog, messages, ReleaseHistory, ReleaseRecord } from './contract.ts'
 import { websites } from './plugin.ts'
-import { type Destination, type Provider, type Pin, type Route, type Target } from './deployment.ts'
+import { observeRoute, type Destination, type Provider, type Pin, type Route, type Target } from './deployment.ts'
 
 export const ReleaseLog = websites.thingValue(Catalog, 'releases', {
   version: 1,
@@ -62,9 +62,9 @@ export function history(journal: Journal, destination: Bound) {
   return coordinated(destination, async (): Promise<Static<typeof ReleaseHistory>> => {
     const rows = await recover(journal, destination)
     const { provider } = destination
-    if (!provider.guarantees.reconcile) return { rows, status: { state: 'unsupported' } }
-    const live = await provider.observe().catch(() => null)
-    if (!live) return { rows, status: { state: live === null ? 'unknown' : 'absent' } }
+    const observation = await observeRoute(provider)
+    if (observation.state !== 'observed') return { rows, status: { state: observation.state } }
+    const live = observation.route
     const health = await provider.healthy(live).then(
       (ok) => (ok ? 'healthy' : 'unhealthy'),
       () => 'unknown',
