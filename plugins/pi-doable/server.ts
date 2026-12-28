@@ -42,7 +42,7 @@ import {
 } from '@earendil-works/pi-roam/v1'
 import { AgentConversation, ROOT_MAIN, SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { Confirmations } from './confirmations.ts'
-import { resolveField } from './selection.ts'
+import { resolveField, restoredDisplay } from './selection.ts'
 import { snapshot, EditFailure } from './edit.ts'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
@@ -116,7 +116,7 @@ const Gateway = websites.local('gateway', {
   params: {},
   members: {
     validate: method(
-      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str(), previous: opt(str()) })) }),
+      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str() })) }),
       obj({ html: opt(str()), failure: opt(str()), pageFailed: opt(bool()) }),
     ),
     issue: method(
@@ -202,7 +202,7 @@ export default defineFacet((host) => {
         if (!drafts) return { failure: unavailable }
         try {
           const html = await drafts.validate(tree, paths, edit && ((pages, css) =>
-            snapshot(edit.input, edit.checkpoint, pages, css, edit.design, edit.previous)))
+            snapshot(edit.input, edit.checkpoint, pages, css, edit.design)))
           return html ? { html } : {}
         } catch (error) {
           if (error instanceof PreviewCapacity) return { failure: 'Preview is at capacity. Try again later without changing the website.' }
@@ -563,7 +563,7 @@ export default defineFacet((host) => {
           const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
           const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
           const paths = routePaths(input)
-          const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design, previous: row.rendered } }, ctx)
+          const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
           if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
           return withDraftLock(repo, async () => {
             if (await access(tick) !== repo) throw denied()
@@ -579,6 +579,12 @@ export default defineFacet((host) => {
             if (target === null) return replaced
             const destination = await ctx.get(Workspace, { workspace })
             if (ctx.principal?.kind !== (correction ? 'person' : 'worker') || await access(tick) !== repo || association()?.checkpoint !== checkpoint) throw denied()
+            if (target && row.rendered) {
+              if (!target.changeState || !target.widgetState) throw denied()
+              const display = restoredDisplay(input, target.widgetState.value.value, row.rendered)
+              await target.changeState({ ops: [['s', [`display:${checkpoint}`], display]] }, ctx)
+              if (await surface() === null) return replaced
+            }
             const version = target ? await target.writeVersion!({ html }, ctx) : 1
             const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit', input: { html } }, ctx)).thing
             await sessions.update(rows => {

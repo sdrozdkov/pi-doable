@@ -86,7 +86,7 @@ function styles(input: Input, css: string, design: string) {
   return { font, sheet }
 }
 
-export function snapshot(input: Input, checkpoint: string, pages: string[], css: string, design: string, previous = '') {
+export function snapshot(input: Input, checkpoint: string, pages: string[], css: string, design: string) {
   const { font, sheet: compiled } = styles(input, css, design)
   if (pages.length !== input.pages.length + 1) unsupported()
   const html = pages.map((page, index) => {
@@ -194,10 +194,11 @@ function save(){
   pi.state.change(s=>{s[view]={route,size,top}}).catch(()=>{})
 }
 pi.state.get().catch(()=>({})).then(state=>{
-  const s=state[view]??state['view:${previous}']??state
+  const display=state['display:'+checkpoint]
+  const s=state[view]??display??{}
   if([...routes.options].some(o=>o.value===s.route)) routes.value=s.route
   if(buttons.some(b=>b.textContent===s.size)) width=s.size
-  show(state[slot]??state['pick:${previous}'])
+  show(state[slot]??display)
   if(Number.isFinite(s.top))viewport.scrollTop=s.top
   const observer=new ResizeObserver(layout);observer.observe(viewport);observer.observe(siteNode)
   routes.onchange=()=>{show();pi.state.change(s=>{s[slot]=false}).catch(()=>{});viewport.scrollTop=0;save()}
