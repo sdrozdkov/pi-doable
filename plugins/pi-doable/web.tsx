@@ -168,6 +168,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   if (!browse) return null
   const selected = cards.find((s) => s.id === session?.selected)
   const creating = editing && !!create
+  const initialPin = proposal?.designSystem || 'starter@1.0.0'
   const filtered = cards.filter(matchesWebsite(query))
   const alternatives = [...new Set([...recent, ...cards.map(site => site.id)])]
     .filter(id => id !== current).slice(0, 6)
@@ -197,7 +198,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
       {creating ? (
         <form
           onChange={e => {
-            const initial = { ...proposal, designSystem: proposal?.designSystem || 'starter@1.0.0' }
+            const initial = { ...proposal, designSystem: initialPin }
             setBriefDirty(Array.from(new FormData(e.currentTarget)).some(([key, value]) =>
               value !== (initial[key as keyof typeof initial] ?? '')
             ))
@@ -242,7 +243,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
             Defaults: English, your website name as brand, starter@1.0.0, general audience and a
             details page.
           </p>
-          <DesignPicker designs={designs} proposal={proposal} />
+          <DesignPicker designs={designs} proposal={proposal} initialPin={initialPin} />
           <details open={!!proposal}>
             <summary>Customize the brief</summary>
             {Object.entries({
