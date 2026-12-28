@@ -62,7 +62,7 @@ export async function reopen({ page, context, role, url }) {
   await page.getByRole('heading', { name, exact: true }).waitFor()
   const button = (name) => page.getByRole('button', { name, exact: true })
   const launch = async (label, title) => {
-    const link = page.getByRole('link', { name: label })
+    const link = page.getByRole('link', { name: label, exact: true })
     await link.waitFor({ timeout: 90000 })
     const [tab] = await Promise.all([context.waitForEvent('page'), link.click()])
     assert.notEqual(new URL(tab.url()).origin, new URL(url).origin)
@@ -76,12 +76,12 @@ export async function reopen({ page, context, role, url }) {
   await page.getByText('Keep the workshop title.').waitFor()
   if (role === 'participant') {
     await capture(page, 'workshop')
-    await button('Edit session draft').click()
-    await launch('Open draft in new tab', heading)
+    await button('Edit personal draft').click()
+    await launch('Open personal draft in new tab', heading)
     await createWebsite(page, 'Another workshop', 'A separate event.')
   } else {
     assert.equal(await button('New website').count(), 0)
-    assert.equal(await button('Edit session draft').count(), 0)
+    assert.equal(await button('Edit personal draft').count(), 0)
   }
   console.log('PASS upgrade', role)
 }

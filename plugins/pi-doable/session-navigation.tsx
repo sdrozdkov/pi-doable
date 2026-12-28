@@ -102,7 +102,7 @@ function FirstDraft({ held, id, info }: { held: CatalogHold; id: string; info: S
     if (result.kind === 'done') refreshWebsites()
   }
   return <div>
-    <strong>{info.sessionDraft ? 'Session draft by Pi' : 'Private draft'}: {info.name} · {id}</strong> · {info.designSystem}.{' '}
+    <strong>{info.sessionDraft ? 'Session draft by Pi' : 'Personal draft'}: {info.name} · {id}</strong> · {info.designSystem}.{' '}
     {!!info.suggestedPins?.length && <span>Suggested for this brand (not applied): {info.suggestedPins.join(', ')}. </span>}
     {info.sessionDraft && <span>Checkpoint {info.checkpoint?.slice(0, 10)}</span>}{' '}
     {info.assumptions} Verify claims and placeholders.{' '}

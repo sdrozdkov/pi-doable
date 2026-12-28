@@ -72,7 +72,7 @@ export async function reviewFlow({
   await page.getByText(message).waitFor()
   await page.locator('article').getByText('viewer', { exact: true }).waitFor()
   assert.equal(await button(page, 'Resolve').count(), 0)
-  assert.equal(await button(page, 'Edit session draft').count(), 0)
+  assert.equal(await button(page, 'Edit personal draft').count(), 0)
   await shot(page, 'viewer-reloaded')
   const principal = { kind: 'person', person: viewer.person }
   const target = { session: sessionOf(session), conversation: ROOT_MAIN }

@@ -289,7 +289,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
               linkWindowMs,
               code: service.issue(
                 () => alive() && canRead(),
-                { ...route, source: 'draft', touch, integration },
+                { ...route, source: sessionDraft ? 'session' : 'personal', touch, integration },
                 host.origin,
               ),
             }

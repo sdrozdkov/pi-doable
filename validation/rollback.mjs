@@ -110,7 +110,7 @@ export async function draftFlow({
       await page.goto(editor.path)
       await createWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
       await selectWebsite(name)
-      await button(page, 'Edit session draft').click()
+      await button(page, 'Edit personal draft').click()
     }
     const other = 'Garden Club'
     const otherHeading = 'Community planting day'
@@ -144,7 +144,7 @@ export async function draftFlow({
     }
     await page.goto(editor.path)
     await selectWebsite(name)
-    await button(page, 'Edit session draft').click()
+    await button(page, 'Edit personal draft').click()
     const second = await publish('Sunday clay club')
     assert.notEqual(first, second)
     const before = await open(name, 'Sunday clay club')

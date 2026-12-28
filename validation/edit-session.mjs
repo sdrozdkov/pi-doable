@@ -78,7 +78,7 @@ export async function editSession({
   assert.equal(await frame.locator('main').evaluate((el) => el.offsetWidth), 390)
   await capture(page, 'touch')
   await editorPage.goto(urlFor(second))
-  await editorPage.getByRole('button', { name: 'Preview session draft' }).waitFor()
+  await editorPage.getByRole('button', { name: 'Preview session draft', exact: true }).waitFor()
   await compare({ page: editorPage, frame, paths: ['/'], heading: 'River Assembly' })
   console.log('PASS branded touch signup without form or navigation')
 }
@@ -164,8 +164,8 @@ async function compareGallery(frame, tab, galleryTab, width) {
 }
 
 export async function compare({ page, frame, paths, heading = 'River Week', galleryTab }) {
-  await page.getByRole('button', { name: 'Preview session draft' }).click()
-  const link = page.getByRole('link', { name: 'Open draft in new tab' })
+  await page.getByRole('button', { name: 'Preview session draft', exact: true }).click()
+  const link = page.getByRole('link', { name: 'Open session draft in new tab', exact: true })
   await link.waitFor({ timeout: 60000 })
   const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()])
   await tab.getByRole('heading', { name: heading }).waitFor()
