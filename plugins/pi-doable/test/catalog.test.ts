@@ -81,3 +81,16 @@ it('a Participant creates a shared website that another project member finds by 
   await k.role(project, project, { kind: 'person', person: reader.person }, 'none')
   await assert.rejects(find())
 })
+
+it('select by name asks for a specific website ID when names repeat', async (t) => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  const agent = { kind: 'worker', session: ids.session('team') } as const
+  await k.holding(creator, project, thing, async (ref, c) => {
+    for (const id of ['spring', 'autumn'])
+      await ref.create!({ id, name: 'Studio', goal: 'Visit our workshop' }, c)
+  })
+  await k.holding(agent, project, thing, async (ref, c) => {
+    await assert.rejects(ref.select!({ name: 'Studio' }, c), /multiple websites.*ID/i)
+    assert.equal((await ref.select!({ name: 'spring' }, c)).id, 'spring')
+  })
+})

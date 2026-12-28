@@ -1,6 +1,7 @@
 import {
   arr,
   PersonId,
+  WorkspaceId,
   bool,
   opt,
   num,
@@ -35,6 +36,7 @@ export const messages = websites.messages({
     preview: 'Preview',
     prepare: 'Prepare preview',
     open: 'Open preview in new tab',
+    ambiguous: 'Multiple websites match. Choose a website by ID.',
     denied: 'Preview unavailable. Check project access and host configuration.',
   },
 })
@@ -134,6 +136,8 @@ export const Review = obj({
   comments: arr(Feedback),
 })
 const ConnectionList = obj({ available: arr(str()), bound: arr(str()), inactive: arr(str()) })
+export const WebsiteSession = obj({ session: WorkspaceId, id: str() })
+export const SessionInfo = obj({ project: WorkspaceId, creating: bool(), id: opt(str()), name: opt(str()) })
 export const Catalog = websites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
@@ -169,6 +173,9 @@ export const Catalog = websites.thing('catalog', {
     suggest: method(Brief, obj({})),
     pending: method(undefined, arr(Brief)),
     select: method(obj({ name: str() }), Card),
+    websiteSessions: method(undefined, arr(WebsiteSession)),
+    sessionInfo: method(undefined, SessionInfo),
+    startSession: method(obj({ id: opt(str({ min: 1 })) }), WorkspaceId),
     focus: method(undefined, str()),
     prepare: method(obj({ id: str() }), Ticket),
     find: method(obj({ query: str() }), arr(Card)),
@@ -224,7 +231,7 @@ export const Catalog = websites.thing('catalog', {
     },
     browse: {
       label: messages.message('preview'),
-      gives: ['find', 'focus', 'designs'],
+      gives: ['find', 'websiteSessions', 'sessionInfo', 'focus', 'designs'],
       atLeast: viewer,
     },
     propose: {
@@ -234,7 +241,7 @@ export const Catalog = websites.thing('catalog', {
     },
     createSite: {
       label: messages.message('createSite'),
-      gives: ['propose', 'pending', 'create', 'adoptDesign'],
+      gives: ['propose', 'startSession', 'pending', 'create', 'adoptDesign'],
       atLeast: participant,
       for: 'people',
     },

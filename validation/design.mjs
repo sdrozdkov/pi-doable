@@ -86,7 +86,7 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
       ['First Editions', 'Discover rare works from our independent bookshop.'],
       ['Print Club', 'A weekend of ink and paper with local artists.'],
     ]) {
-      await button('New website').click()
+      await button('Create from brief').click()
       await page.getByLabel('Website name').fill(name)
       await page.getByLabel('Campaign brief').fill(goal)
       await page.getByLabel('Design system version').selectOption('cove@1.0.0')

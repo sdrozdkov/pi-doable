@@ -25,6 +25,7 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const websiteSessions = process.env.WEBSITE_SESSIONS === '1' && process.env.CATALOG === '1'
 const baseline = process.env.EDIT_BASELINE === '1'
 const review = process.env.REVIEW_FLOW === '1'
 const integrations = process.env.INTEGRATIONS === '1'
@@ -206,7 +207,7 @@ try {
     ],
   })
   const previews = []
-  for (const [role, width] of drafts
+  for (const [role, width] of websiteSessions ? [['editor', 1280], ['participant', 375]] : drafts
     ? [
         ['participant', 375],
         ['editor', 1280],
@@ -247,6 +248,21 @@ try {
         (r) => r.at === workspace && r.role === role,
       ),
     )
+    if (websiteSessions) {
+      const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
+      const flow = await import('./sessions.mjs')
+      if (role === 'participant') {
+        const editor = (await store.persons(ctx)).find((p) => p.name === 'editor')
+        await flow.collaboration({ page, url, member, editor, server, workspace, thing, ctx, Workspace, store, by })
+        continue
+      }
+      await flow.websiteSessions({ page, url, restart: async () => {
+        server = await server.restart(ctx)
+        piPort = server.port
+        store = await thingsStore(server.host, ctx)
+      } })
+      continue
+    }
     stage = `${role} restricted session`
     await server.host.root(async (c) => {
       const things = await c.get(Things, {})
@@ -421,6 +437,7 @@ try {
     console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
   }
 } catch (err) {
+  if (websiteSessions) console.error(err.stack?.split('\n').filter(line => !line.includes('https:')).join('\n'))
   console.error(stage, err.name, err.code ?? 'failed')
   process.exitCode = 1
 } finally {
