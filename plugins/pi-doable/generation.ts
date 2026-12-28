@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { cp, stat, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { stageWorkspace } from './workspace.ts'
@@ -28,7 +28,7 @@ export async function generate(repo: string, session: WorkspaceId, person: Perso
     await check(site, ['/', ...input.pages.map(page => '/' + page.slug)])
     const checkpoint = await run(...commitTree(person ?? { session }), tree, '-p', base, '-m', `First draft of ${id} (${request})`)
     await run('update-ref', `refs/doable/first/${request}`, checkpoint)
-    return { id, checkpoint, assumptions: input.assumptions }
+    return { id, checkpoint, base, request, assumptions: input.assumptions }
   }, async (src, brand) => {
     await compose(src, { ...input, brand })
   })
@@ -44,7 +44,9 @@ export async function shareFirst(repo: string, session: WorkspaceId, person: Per
   const current = saved || (!sessionDraft && await git(repo, [
     'rev-parse', `refs/doable/first/${draftLocation(repo, session, person, id).key}`,
   ]))
-  if (current !== checkpoint) throw Error('Checkpoint changed')
+  if (current !== checkpoint && (!sessionDraft || await git(repo, [
+    'for-each-ref', '--format=%(objectname)', `${ref}-edit/${checkpoint}`,
+  ]) !== checkpoint)) throw Error('Checkpoint changed')
   const base = await git(repo, ['rev-parse', 'HEAD'])
   const path = `sites/${id}`
   if (await git(repo, ['ls-tree', base, path])) {
@@ -64,6 +66,31 @@ export async function shareFirst(repo: string, session: WorkspaceId, person: Per
     const shared = await run(...commitTree(person), tree, '-p', base, '-p', checkpoint, '-m', `Share ${id}`)
     await authorize()
     await run('update-ref', 'HEAD', shared, base)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+// Recompose only generated files in a disposable index. Retain the exact
+// manifest, pin, package snapshots and workspace of the parent checkpoint.
+export async function recompose(repo: string, id: string, base: string, input: Static<typeof Generation>) {
+  const root = await mkdtemp(join(tmpdir(), 'iterate-'))
+  try {
+    const path = `sites/${id}/src`
+    const src = join(root, path)
+    const run = (...args: string[]) => git(repo, args, { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root })
+    const site = (await listWebsites(repo, base)).find(s => s.id === id)
+    if (!site) throw Error('Unknown site')
+    await cp(join(process.env.PI_DOABLE_STARTER!, 'src'), src, { recursive: true })
+    await compose(src, { ...input, brand: site.brand })
+    await run('read-tree', base)
+    const files = ['routes', 'hero.en.json', 'copy', 'styles.css', 'signup.en.json', 'navigation.en.json']
+    for (const file of files) {
+      const entry = `${path}/${file}`
+      if (await run('ls-tree', base, entry) || await stat(join(src, file)).catch(() => false))
+        await run('add', '-A', '--', entry)
+    }
+    return await run('write-tree')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

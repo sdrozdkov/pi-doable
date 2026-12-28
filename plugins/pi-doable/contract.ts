@@ -145,7 +145,7 @@ const title = str({ min: 1, max: 80, pattern: '\\S' })
 const paragraph = str({ min: 1, max: 320, pattern: '\\S' })
 const Section = obj({
   id: title, kind: title, heading: title,
-  items: arr(obj({ id: title, title, text: paragraph })),
+  items: arr(obj({ id: title, title, text: paragraph }), { max: 20 }),
 })
 export const Generation = obj({
   name: opt(title), heading: title, description: paragraph, cta: title, assumptions: paragraph,
@@ -153,19 +153,27 @@ export const Generation = obj({
   typography: opt(union([lit('serif'), lit('sans'), lit('mono')])),
   composition: opt(union([lit('stack'), lit('split')])),
   illustration: opt(union([lit('waves'), lit('mountains'), lit('orbit')])),
-  home: opt(arr(Section)),
+  home: opt(arr(Section, { max: 20 })), previewTests: opt(bool()),
   signup: opt(obj({ label: title, confirmation: paragraph })),
-  pages: arr(obj({ slug: title, title, sections: arr(Section) })),
+  pages: arr(obj({ slug: title, title, sections: arr(Section, { max: 20 }) }), { max: 6 }),
 })
+export const restoreFields = { id: title, base: title, request: title, restore: title }
+export const Restoration = obj(restoreFields)
+export const revisionFields = { id: title, base: title, request: title, summary: paragraph, input: Generation }
+export const Revision = obj(revisionFields)
+export const SessionBase = obj({ id: title, base: title })
+export const Checkpoint = obj({ checkpoint: str(), base: str(), request: str(), time: str(), actor: WorkspaceId, summary: str() })
+export const FailedEdit = obj({ input: Generation, request: title, attempts: num(), remaining: num() })
+export const Composition = obj({ failed: opt(FailedEdit), input: Generation, history: arr(Checkpoint) })
 export const SessionInfo = obj({
-  sessionDraft: opt(bool()), checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),
+  sharedBase: opt(str()), sessionDraft: opt(bool()), checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),
   project: WorkspaceId, creating: bool(), confirmedOnly: opt(bool()), id: opt(str()), name: opt(str()), selected: opt(str()),
 })
 export const Catalog = websites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
-  state: { bound: bool(), privateReady: bool() },
+  state: { bound: bool(), privateReady: bool(), draftVersion: str() },
   methods: {
     productionEnabled: method(undefined, bool()),
     openProduction: method(obj({ id: str() }), Ticket),
@@ -191,11 +199,14 @@ export const Catalog = websites.thing('catalog', {
     bindPreview: method(obj({ id: str(), connection: str(), enabled: bool() }), ConnectionList),
     suggestEdit: method(obj({ id: str(), copy: CopyPatch }), obj({})),
     suggestions: method(obj({ id: str() }), arr(CopyPatch)),
-    previewDraft: method(obj({ id: str() }), Ticket),
-    draft: method(obj({ id: str() }), Draft),
+    previewDraft: method(obj({ id: str(), sessionDraft: opt(bool()) }), Ticket),
+    draft: method(obj({ id: str(), sessionDraft: opt(bool()) }), Draft),
     saveDraft: method(DraftChange, Draft),
     shareFirst: method(obj({ id: str(), checkpoint: str() }), obj({})),
     generate: method(Generation, obj({})),
+    restoreSession: method(Restoration, Checkpoint),
+    reviseSession: method(Revision, Checkpoint),
+    resumeSession: method(SessionBase, Composition),
     generateSession: method(Generation, obj({})),
     suggest: method(Brief, obj({})),
     pending: method(undefined, arr(Brief)),
@@ -263,12 +274,12 @@ export const Catalog = websites.thing('catalog', {
     },
     browse: {
       label: messages.message('preview'),
-      gives: ['find', 'bound', 'privateReady', 'websiteSessions', 'sessionInfo', 'focus', 'designs'],
+      gives: ['find', 'bound', 'privateReady', 'draftVersion', 'websiteSessions', 'sessionInfo', 'focus', 'designs'],
       atLeast: viewer,
     },
     propose: {
       label: messages.message('catalog'),
-      gives: ['browse', 'creationGuidance', 'generateSession', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
+      gives: ['browse', 'creationGuidance', 'generateSession', 'resumeSession', 'reviseSession', 'restoreSession', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
       atLeast: participant,
     },
     createSite: {
