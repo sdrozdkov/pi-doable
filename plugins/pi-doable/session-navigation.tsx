@@ -6,7 +6,8 @@ import { useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
-import { Catalog, type WebsiteSession, type SessionInfo, type Ticket, type Card } from './contract.ts'
+import { Catalog, type WebsiteSession, type SessionInfo, type Card } from './contract.ts'
+import { DraftPreview } from './draft-preview.tsx'
 import { mayLeaveDraft } from './draft-editor.tsx'
 import styles from './catalog.module.css'
 
@@ -72,12 +73,6 @@ type CatalogHold = ThingViewProps<typeof Catalog>['held']
 
 function PrivateDraft({ held, id, info }: { held: CatalogHold; id: string; info: Static<typeof SessionInfo> }) {
   const action = useAction(held)
-  const [ticket, setTicket] = useState<Static<typeof Ticket>>()
-  useEffect(() => {
-    if (!ticket) return
-    const timer = setTimeout(() => setTicket(undefined), ticket.linkWindowMs ?? 0)
-    return () => clearTimeout(timer)
-  }, [ticket])
   async function share() {
     if (!info.checkpoint || !window.confirm(
       `Share ${info.name} · ${id} (first checkpoint ${info.checkpoint.slice(0, 10)}) with the project? This will not deploy it.`,
@@ -85,18 +80,11 @@ function PrivateDraft({ held, id, info }: { held: CatalogHold; id: string; info:
     const result = await action.run(ctx => held.can.createSite!.shareFirst({ id, checkpoint: info.checkpoint! }, ctx))
     if (result.kind === 'done') refreshWebsites()
   }
-  async function prepare() {
-    const start = performance.now()
-    const result = await action.run(ctx => held.can.editDraft!.previewDraft({ id }, ctx))
-    if (result.kind !== 'done') return
-    const linkWindowMs = (result.value.linkWindowMs ?? 0) - (performance.now() - start)
-    if (linkWindowMs > 0) setTicket({ ...result.value, linkWindowMs })
-  }
   return <div>
-    <strong>Private draft: {info.name} · {id}</strong> {info.assumptions} Verify claims and placeholders.{' '}
-    {ticket ? <a href={`${ticket.origin}/_preview/launch#${ticket.code}`} target="_blank" rel="noopener noreferrer"
-      onClick={() => setTicket(undefined)}>Open private preview</a> :
-      <button disabled={action.pending} onClick={prepare}>Prepare private preview</button>}
+    <strong>Private draft: {info.name} · {id}</strong> · {info.designSystem}.{' '}
+    {!!info.suggestedPins?.length && <span>Suggested for this brand (not applied): {info.suggestedPins.join(', ')}. </span>}
+    {info.assumptions} Verify claims and placeholders.{' '}
+    <DraftPreview held={held} id={id} />{' '}
     <button disabled={action.pending} onClick={share}>Share first draft</button>
     <ErrorLine text={action.error} />
   </div>

@@ -684,7 +684,11 @@ export default defineFacet((host) => {
             await access('createSite')
             const site = (await listWebsites(repo, row.checkpoint)).find(s => s.id === row.id)
             if (!site) throw denied()
+            const suggestedPins = site.designSystem === 'Independent'
+              ? (await designs(repo)).filter(d => d.brand.toLowerCase() === site.brand.toLowerCase()).map(d => d.pin)
+              : []
             return { project, creating: false, id: site.id, name: site.name,
+              designSystem: site.designSystem, suggestedPins,
               checkpoint: row.checkpoint, assumptions: row.assumptions }
           }
           const cards = row?.id ? await listWebsites(repo) : []

@@ -3,7 +3,7 @@ import { expectForbidden } from './navigation.mjs'
 import { chromium } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:tls'
 import { createServer as tcp, connect } from 'node:net'
@@ -25,7 +25,13 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
-const generation = process.env.GENERATION === '1' && process.env.CATALOG === '1'
+const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
+const generation = attachments || (process.env.GENERATION === '1' && process.env.CATALOG === '1')
+if (attachments) {
+  assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
+  assert.equal(homedir(), process.env.HOME)
+  assert(!process.env.PI_HOME && !process.env.PI_ROAM_HOME)
+}
 const websiteSessions = generation || process.env.WEBSITE_SESSIONS === '1' && process.env.CATALOG === '1'
 const baseline = process.env.EDIT_BASELINE === '1'
 const review = process.env.REVIEW_FLOW === '1'
@@ -165,7 +171,10 @@ try {
   await server.host.root(
     async (c) => {
       const here = await c.get(Workspace, { workspace })
-      for (const kind of ['pi.environments.this-device', 'pi.tools.coding']) {
+      // Optional synthetic attach replay only: keep testServer's native
+      // machine default. No coding tools, no grants, no production provider.
+      const hide = attachments ? ['pi.tools.coding'] : ['pi.environments.this-device', 'pi.tools.coding']
+      for (const kind of hide) {
         let seed
         for (let i = 0; i < 100 && !seed; i++) {
           seed = (await store.placesIn(store.pi, ctx)).find((p) => p.kind === kind)

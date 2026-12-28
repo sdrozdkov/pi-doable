@@ -151,7 +151,7 @@ export const Generation = obj({
   pages: arr(obj({ slug: title, title, sections: arr(Section) })),
 })
 export const SessionInfo = obj({
-  checkpoint: opt(str()), assumptions: opt(str()),
+  checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),
   project: WorkspaceId, creating: bool(), id: opt(str()), name: opt(str()), selected: opt(str()),
 })
 export const Catalog = websites.thing('catalog', {

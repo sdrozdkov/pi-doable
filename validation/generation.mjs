@@ -34,7 +34,8 @@ export async function generateFlow({ page, urlFor, script, changeRole, server, w
   await model.filter({ hasText: 'faux-1' }).waitFor()
   const attach = page.getByRole('button', { name: 'Attach files' })
   const prompt = page.getByRole('textbox')
-  if (await attach.isVisible()) {
+  if (process.env.GENERATION === 'attachments') {
+    await attach.waitFor()
     const image = await page.evaluate(() => {
       const canvas = document.createElement('canvas')
       const ctx = canvas.getContext('2d')
@@ -61,8 +62,8 @@ export async function generateFlow({ page, urlFor, script, changeRole, server, w
   assert.deepEqual(await call(workspace, 'find', { query: '' }), [])
   console.log('PASS private checkpoint; empty catalog')
   const preview = async () => {
-    await page.getByRole('button', { name: 'Prepare private preview' }).click()
-    const link = page.getByRole('link', { name: 'Open private preview' })
+    await page.getByRole('button', { name: 'Preview my session draft' }).click()
+    const link = page.getByRole('link', { name: 'Open draft in new tab' })
     await link.waitFor({ timeout: 90000 })
     const origin = new URL(await link.getAttribute('href')).origin
     const probe = await page.context().newPage()
@@ -72,7 +73,7 @@ export async function generateFlow({ page, urlFor, script, changeRole, server, w
     return tab
   }
   const tab = await preview()
-  await tab.waitForLoadState("networkidle")
+  await tab.waitForLoadState('networkidle')
   await tab.getByRole('heading', { name: 'River Assembly' }).waitFor()
   assert.equal(await tab.getByRole('article').count(), 2)
   await tab.getByText('Compare coastal habitats.').waitFor()
@@ -143,7 +144,7 @@ export async function generateFlow({ page, urlFor, script, changeRole, server, w
   await page.goto(urlFor(waitlist))
   const productTab = await preview()
   await productTab.setViewportSize({ width: 375, height: 812 })
-  await productTab.waitForLoadState("networkidle")
+  await productTab.waitForLoadState('networkidle')
   await productTab.getByLabel('Email address').fill('tester@example.org')
   await productTab.getByRole('button', { name: product.cta }).click()
   await productTab.getByText(product.signup.confirmation).waitFor()
@@ -171,7 +172,11 @@ export async function generateFlow({ page, urlFor, script, changeRole, server, w
   await page.goto('about:blank')
   await restart()
   await changeRole('participant')
-  await generate(pending, conference)
-  assert.equal((await call(pending, 'sessionInfo')).id, 'river-assembly-4')
+  await generate(pending, { ...conference, brand: 'Cove Press' })
+  const match = await call(pending, 'sessionInfo')
+  assert.equal(match.id, 'river-assembly-4')
+  assert.equal(match.designSystem, 'Independent')
+  assert.deepEqual(match.suggestedPins, ['cove@1.0.0'])
+  console.log('PASS recognized brand is a suggestion, not an implicit pin')
   console.log('PASS Participant generation in authorized earlier session')
 }
