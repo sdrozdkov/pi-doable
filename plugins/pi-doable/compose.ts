@@ -190,6 +190,9 @@ export function generatedStyles(input: Static<typeof Generation>) {
   const split = input.composition === 'split' ? `
 @media(min-width:54rem){ .hero { display:grid; grid-template-columns:1.2fr 1fr; gap:2rem; align-items:center } }
 ` : ''
-  const mark = input.designSystem ? 'nav .brand-mark { width:2.5rem; height:2.5rem }\n' : ''
-  return layout + mark + accent + `h1 { font-family:${font} }\n` + split
+  // The imported .brand-action wins over layout defaults, including logical padding.
+  const base = input.designSystem ? layout.replace('padding:1rem 2rem;', '') + `nav .brand-mark { width:2.5rem; height:2.5rem }
+a:where(.brand-action), button:where(.brand-action) { padding:1rem 2rem }
+` : layout
+  return base + accent + `h1 { font-family:${font} }\n` + split
 }
