@@ -20,7 +20,7 @@ async function dismissUnsavedWarning(trigger) {
 export async function websiteSessions({ page, url, restart }) {
   await page.goto(url)
   await page.getByRole('button', { name: 'New website', exact: true }).click()
-  await page.getByText('Private generation is unavailable in chat.').waitFor()
+  await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
   assert.notEqual(page.url(), url)
   assert.equal(await page.getByLabel('Website name').count(), 0)
   await page.getByText('Start of conversation', { exact: true }).waitFor()
@@ -28,7 +28,7 @@ export async function websiteSessions({ page, url, restart }) {
   const session = page.url()
   const composer = await page.context().newPage()
   await composer.goto(session)
-  await composer.getByText('Private generation is unavailable in chat', { exact: false }).waitFor()
+  await composer.getByText('This draft is visible in this session, not in the shared catalog', { exact: false }).waitFor()
   await page.getByRole('button', { name: 'Websites', exact: true }).click()
   await createWebsite(page, 'Studio', 'Makers at work')
   await page.getByText('Website sessions', { exact: true }).click()

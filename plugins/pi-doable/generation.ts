@@ -9,7 +9,7 @@ import { draftLocation, firstRequest } from './drafts.ts'
 import { commitTree } from './git.ts'
 import { compose } from './compose.ts'
 
-export async function generate(repo: string, session: WorkspaceId, person: PersonId, input: Static<typeof Generation>, reserved: Set<string>, check: (tree: string, paths: string[]) => Promise<void>) {
+export async function generate(repo: string, session: WorkspaceId, person: PersonId | null, input: Static<typeof Generation>, reserved: Set<string>, check: (tree: string, paths: string[]) => Promise<void>) {
   const name = input.name ?? input.heading
   const brief = { name, goal: input.description, cta: input.cta, brand: input.brand, designSystem: input.designSystem }
   const stem = identifier(brief) || 'website'
@@ -22,11 +22,11 @@ export async function generate(repo: string, session: WorkspaceId, person: Perso
   }
   return scaffold(repo, { ...brief, id }, async ({ id }, tree, base, run) => {
     // The creation lock and Pi binding check exclude saved drafts. Replacing
-    // this person's pending ref also reconciles a retry with a different ID.
+    // this draft's pending ref also reconciles a retry with a different ID.
     const request = firstRequest(repo, session, person)
     const site = await run('rev-parse', `${tree}:sites/${id}`)
     await check(site, ['/', ...input.pages.map(page => '/' + page.slug)])
-    const checkpoint = await run(...commitTree(person), tree, '-p', base, '-m', `First draft of ${id} (${request})`)
+    const checkpoint = await run(...commitTree(person ?? { session }), tree, '-p', base, '-m', `First draft of ${id} (${request})`)
     await run('update-ref', `refs/doable/first/${request}`, checkpoint)
     return { id, checkpoint, assumptions: input.assumptions }
   }, async (src, brand) => {
@@ -37,11 +37,13 @@ export async function generate(repo: string, session: WorkspaceId, person: Perso
 // Never stage the mutable worktree. Confirm only the checked site's tree;
 // preserve intervening websites and rebuild their workspace importer list.
 export async function shareFirst(repo: string, session: WorkspaceId, person: PersonId,
-  id: string, checkpoint: string, authorize: () => Promise<void>) {
-  const ref = `refs/doable/first/${firstRequest(repo, session, person)}`
+  id: string, checkpoint: string, sessionDraft: boolean, authorize: () => Promise<void>) {
+  const ref = `refs/doable/first/${firstRequest(repo, session, sessionDraft ? null : person)}`
   const saved = await git(repo, ['for-each-ref', '--format=%(objectname)', ref])
   // Before request-scoped recovery, bound drafts used the website-specific key.
-  const current = saved || await git(repo, ['rev-parse', `refs/doable/first/${draftLocation(repo, session, person, id).key}`])
+  const current = saved || (!sessionDraft && await git(repo, [
+    'rev-parse', `refs/doable/first/${draftLocation(repo, session, person, id).key}`,
+  ]))
   if (current !== checkpoint) throw Error('Checkpoint changed')
   const base = await git(repo, ['rev-parse', 'HEAD'])
   const path = `sites/${id}`

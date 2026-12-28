@@ -36,6 +36,7 @@ import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
   Catalog,
+  type Generation,
   type CopyPatch,
   type DraftChange,
   type Brief,
@@ -56,8 +57,13 @@ const Identities = websites.thingValue(Catalog, 'identities', {
 
 const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
-  schema: arr(obj({ session: WorkspaceId, id: opt(str()), owner: opt(PersonId),
-    checkpoint: opt(str()), assumptions: opt(str()) })),
+  schema: arr(obj({
+    session: WorkspaceId, id: opt(str()), creating: opt(bool()),
+    // Older creation rows had an owner marker instead of `creating`.
+    // A checkpoint belongs to the session OR a person, never both.
+    owner: opt(PersonId), sessionDraft: opt(bool()),
+    checkpoint: opt(str()), assumptions: opt(str()),
+  })),
   empty: [],
 })
 
@@ -74,6 +80,7 @@ const Gateway = websites.local('gateway', {
         thing: ThingId,
         site: opt(str()),
         draft: opt(bool()),
+        sessionDraft: opt(bool()),
         checkpoint: opt(str()),
         target: opt(str()),
       }),
@@ -154,7 +161,7 @@ export default defineFacet((host) => {
           return { failure: unavailable }
         }
       },
-      issue: async ({ person, workspace, thing, site, draft, checkpoint, target }) => {
+      issue: async ({ person, workspace, thing, site, draft, sessionDraft, checkpoint, target }) => {
         const runtime = listener.value
         if (!runtime) throw denied()
         const { project, origin, service } = runtime
@@ -216,12 +223,13 @@ export default defineFacet((host) => {
             if (!site || workspace === project || !runtime.draftOrigin || !runtime.drafts)
               throw denied()
             const repo = process.env.PI_DOABLE_REPO!
-            const scope = draftLocation(repo, workspace, person, site)
+            const owner = sessionDraft ? null : person
+            const scope = draftLocation(repo, workspace, owner, site)
             const { key, src } = scope
             const host = new URL(runtime.draftOrigin)
             host.hostname = 'd-' + key.slice(0, 40) + '.' + host.hostname
             if (host.hostname === new URL(origin).hostname) throw denied()
-            await editDraft(repo, workspace, person, site, undefined, checkpoint)
+            await editDraft(repo, workspace, owner, site, undefined, checkpoint)
             const { route, touch, alive, linkWindowMs } = await runtime.drafts.resolve(key, src)
             const integration = previewIntegrations(scope)
             return {
@@ -312,7 +320,8 @@ export default defineFacet((host) => {
         const project = process.env.PI_DOABLE_PROJECT
         // Agents have a native session role, not necessarily a project role.
         // Use the owner only to locate the inherited thing, never to supply
-        // authorization. The worker can propose, not create or launch.
+        // authorization. The worker may generate in its own session,
+        // never as a person or with launch or sharing rights.
         if (
           principal.kind === 'agent' &&
           principal.session === workspace &&
@@ -408,11 +417,59 @@ export default defineFacet((host) => {
             },
           }
           const row = association()
-          if (row?.checkpoint && (row.owner !== caller.person || save)) throw denied()
-          return await editDraft(repo, workspace, caller.person, id, save, row?.checkpoint)
+          if (row?.checkpoint && ((!row.sessionDraft && row.owner !== caller.person) || save)) throw denied()
+          return await editDraft(repo, workspace, row?.sessionDraft ? null : caller.person, id, save, row?.checkpoint)
         } catch {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
+      }
+      async function firstDraft(
+        input: Static<typeof Generation>,
+        ctx: Parameters<typeof sessions.update>[1],
+        person: PersonId | null,
+      ) {
+        const authorize = async () => {
+          try {
+            return await access(person === null ? 'propose' : 'createSite')
+          } catch {
+            throw forbidden('Creation access unavailable. Ask a project Admin to check your role.')
+          }
+        }
+        const repo = await authorize()
+        return withDraftLock(repo, async () => {
+          await authorize()
+          const row = association()
+          // A replay may recover only its own checkpoint. Legacy unbound rows
+          // without a creation marker remain confirmed-only.
+          if (row?.checkpoint && (person === null ? row.sessionDraft : row.owner === person)) return {}
+          if (!row || row.id || (!row.creating && !row.owner))
+            throw forbidden('Generation unavailable. Use a new Website session.')
+          const reserved = new Set(sessions.value.value.flatMap(r => r.id ? [r.id] : []))
+          const first = await generate(repo, workspace, person, input, reserved,
+            async (tree, paths) => {
+              const { failure } = await gateway.validate({ tree, paths }, ctx)
+              if (failure) throw new GenerationFailure(failure)
+              await authorize().catch(() => { throw new AccessLost() })
+              ctx.abortSignal?.throwIfAborted()
+            }).catch(error => {
+              if (error instanceof AccessLost) throw forbidden('Creation access changed. Ask a project Admin to check your role.')
+              if (error instanceof DesignFailure || error instanceof GenerationFailure) throw invalid('args', error.message)
+              throw invalid('args', 'Could not prepare the website. Check page data and section identifiers before retrying.')
+            })
+          await authorize()
+          await sessions.update(rows => {
+            const current = rows.find(r => r.session === workspace)
+            if (!current || current.id || rows.some(r => r.id === first.id)) throw denied()
+            delete current.creating
+            Object.assign(current, first)
+            if (person === null) {
+              delete current.owner
+              current.sessionDraft = true
+            } else current.owner = person
+            return rows
+          }, ctx)
+          return {}
+        })
       }
       async function publisher(
         id: string,
@@ -622,11 +679,11 @@ export default defineFacet((host) => {
           requireDraftSite(id)
           if (caller.kind !== 'person') throw denied()
           const row = association()
-          if (row?.checkpoint && row.owner !== caller.person) throw denied()
-          return gateway.issue(
-            { person: caller.person, workspace, thing, site: id, draft: true, checkpoint: row?.checkpoint },
-            ctx,
-          )
+          if (row?.checkpoint && !row.sessionDraft && row.owner !== caller.person) throw denied()
+          return gateway.issue({
+            person: caller.person, workspace, thing, site: id, draft: true,
+            sessionDraft: row?.sessionDraft, checkpoint: row?.checkpoint,
+          }, ctx)
         },
         draft: ({ id }, ctx) => draft(id, ctx),
         saveDraft: (change, ctx) => draft(change.id, ctx, change),
@@ -636,65 +693,34 @@ export default defineFacet((host) => {
           return withDraftLock(repo, async () => {
             const authorize = async () => {
               const row = association()
-              if (!row || row.owner !== caller.person || row.id !== id || row.checkpoint !== checkpoint ||
+              if (!row || (!row.sessionDraft && row.owner !== caller.person) || row.id !== id || row.checkpoint !== checkpoint ||
                 await access('createSite') !== repo) throw denied()
               ctx.abortSignal?.throwIfAborted()
             }
             await authorize()
             try {
-              await shareFirst(repo, workspace, caller.person, id, checkpoint, authorize)
+              await shareFirst(repo, workspace, caller.person, id, checkpoint, !!association()?.sessionDraft, authorize)
               await sessions.update(rows => {
                 const current = rows.find(r => r.session === workspace)
                 if (current?.checkpoint !== checkpoint) throw denied()
+                delete current.sessionDraft
                 delete current.checkpoint
                 delete current.assumptions
                 return rows
               }, ctx)
               return {}
             } catch {
-              throw invalid('args', 'Cannot share. Reopen the private draft and retry.')
+              throw invalid('args', 'Cannot share. Reopen the draft and retry.')
             }
           })
         },
-        generate: async (input, ctx) => {
-          // Never infer a requester from a worker or from who made the session.
+        generate: (input, ctx) => {
           if (caller.kind !== 'person') throw denied()
-          const authorize = async () => {
-            try {
-              return await access('createSite')
-            } catch {
-              throw forbidden('Creation access unavailable. Ask a project Admin to check your role.')
-            }
-          }
-          const repo = await authorize()
-          return withDraftLock(repo, async () => {
-            await authorize()
-            const row = association()
-            // Pre-upgrade sessions without an owner marker are confirmed-only.
-            if (!row?.owner || (row.id && (!row.checkpoint || row.owner !== caller.person)))
-              throw forbidden('Private creation unavailable. Check your access or use a new Website session.')
-            if (row.checkpoint) return {}
-            const reserved = new Set(sessions.value.value.flatMap(r => r.id ? [r.id] : []))
-            const first = await generate(repo, workspace, caller.person, input, reserved,
-              async (tree, paths) => {
-                const { failure } = await gateway.validate({ tree, paths }, ctx)
-                if (failure) throw new GenerationFailure(failure)
-                await authorize().catch(() => { throw new AccessLost() })
-                ctx.abortSignal?.throwIfAborted()
-              }).catch(error => {
-                if (error instanceof AccessLost) throw forbidden('Creation access changed. Ask a project Admin to check your role.')
-                if (error instanceof DesignFailure || error instanceof GenerationFailure) throw invalid('args', error.message)
-                throw invalid('args', 'Could not prepare the website. Check page data and section identifiers before retrying.')
-              })
-            await authorize()
-            await sessions.update(rows => {
-              const current = rows.find(r => r.session === workspace)
-              if (!current || current.id || rows.some(r => r.id === first.id)) throw denied()
-              Object.assign(current, first, { owner: caller.person })
-              return rows
-            }, ctx)
-            return {}
-          })
+          return firstDraft(input, ctx, caller.person)
+        },
+        generateSession: (input, ctx) => {
+          if (caller.kind !== 'agent' || caller.session !== workspace) throw forbidden('Use a new Website session.')
+          return firstDraft(input, ctx, null)
         },
         suggest: async (brief) => {
           await access('propose')
@@ -743,7 +769,7 @@ export default defineFacet((host) => {
           return visible
         },
         privateReady: () => self.derive([sessions.value], ([rows]) =>
-          rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && row.owner === caller.person)),
+          rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && (row.sessionDraft || row.owner === caller.person))),
         bound: () => self.derive([sessions.value], ([rows]) =>
           rows.some((row) => row.session === workspace && !!row.id && !row.checkpoint)),
         sessionInfo: async () => {
@@ -751,8 +777,13 @@ export default defineFacet((host) => {
           const row = association()
           if (row?.checkpoint) {
             const project = process.env.PI_DOABLE_PROJECT as WorkspaceId
-            if (caller.kind !== 'person' || caller.person !== row.owner) return { project, creating: false }
-            await access('createSite')
+            if (caller.kind === 'agent' && caller.session === workspace && row.sessionDraft) {
+              await access('propose')
+            } else {
+              if (caller.kind !== 'person' || (!row.sessionDraft && caller.person !== row.owner))
+                return { project, creating: false }
+              await access('createSite')
+            }
             const site = (await listWebsites(repo, row.checkpoint)).find(s => s.id === row.id)
             if (!site) throw denied()
             const suggestedPins = site.designSystem === independentDesign
@@ -760,7 +791,7 @@ export default defineFacet((host) => {
               : []
             return { project, creating: false, id: site.id, name: site.name,
               designSystem: site.designSystem, suggestedPins,
-              checkpoint: row.checkpoint, assumptions: row.assumptions }
+              sessionDraft: row.sessionDraft, checkpoint: row.checkpoint, assumptions: row.assumptions }
           }
           const cards = row?.id ? await catalogCards(repo) : []
           const card = cards.find((s) => s.id === row?.id)
@@ -768,7 +799,7 @@ export default defineFacet((host) => {
           return {
             project: process.env.PI_DOABLE_PROJECT as WorkspaceId,
             creating: !!row && !row.id,
-            ...(row && !row.id && !row.owner && { confirmedOnly: true }),
+            ...(row && !row.id && !row.creating && !row.owner && { confirmedOnly: true }),
             ...(caller.kind === 'person' && selected !== row?.id && cards.some((s) => s.id === selected) && { selected }),
             ...(row?.id && { id: row.id, name: card ? card.name : row.id }),
           }
@@ -786,8 +817,7 @@ export default defineFacet((host) => {
             name: site?.name ?? 'Website idea',
             input: { nameFromFirstMessage: true },
           }, ctx)
-          const owner = caller.person
-          await sessions.update((rows) => [...rows, { session, ...(id ? { id } : { owner }) }], ctx)
+          await sessions.update((rows) => [...rows, { session, ...(id ? { id } : { creating: true }) }], ctx)
           return session
         },
         focus: async () => {
@@ -838,6 +868,8 @@ export default defineFacet((host) => {
                 await sessions.update((rows) => {
                   const current = rows.find((r) => r.session === workspace)
                   if (!current || current.id) throw denied()
+                  delete current.creating
+                  delete current.owner
                   current.id = website.id
                   return rows
                 }, ctx)
@@ -857,9 +889,17 @@ export default defineFacet((host) => {
         designs: async () => designs(await access('browse')),
         adoptDesign: async (request) =>
           designAction('createSite', (repo, person) => adoptDesign(repo, request, person)),
-        creationGuidance: ({ pin }) => designAction('createSite', async repo => ({
-          pin, untrustedGuidance: pin === 'starter@1.0.0' ? '' : (await theme(repo, pin)).guidance,
-        })),
+        creationGuidance: async ({ pin }) => {
+          const row = association()
+          if (caller.kind !== 'person' && (caller.kind !== 'agent' || caller.session !== workspace ||
+            !row || row.id || (!row.creating && !row.owner))) throw denied()
+          const repo = await access(caller.kind === 'agent' ? 'propose' : 'createSite')
+          try {
+            return { pin, untrustedGuidance: pin === 'starter@1.0.0' ? '' : (await theme(repo, pin)).guidance }
+          } catch {
+            throw invalid('args', 'Design unavailable', { message: messages.message('designError') })
+          }
+        },
         guidance: async () => {
           const repo = await access('propose')
           const cards = await listWebsites(repo)

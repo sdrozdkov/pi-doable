@@ -158,7 +158,7 @@ export const Generation = obj({
   pages: arr(obj({ slug: title, title, sections: arr(Section) })),
 })
 export const SessionInfo = obj({
-  checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),
+  sessionDraft: opt(bool()), checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),
   project: WorkspaceId, creating: bool(), confirmedOnly: opt(bool()), id: opt(str()), name: opt(str()), selected: opt(str()),
 })
 export const Catalog = websites.thing('catalog', {
@@ -196,6 +196,7 @@ export const Catalog = websites.thing('catalog', {
     saveDraft: method(DraftChange, Draft),
     shareFirst: method(obj({ id: str(), checkpoint: str() }), obj({})),
     generate: method(Generation, obj({})),
+    generateSession: method(Generation, obj({})),
     suggest: method(Brief, obj({})),
     pending: method(undefined, arr(Brief)),
     select: method(obj({ name: opt(str()), id: opt(str()) }), Card),
@@ -267,12 +268,12 @@ export const Catalog = websites.thing('catalog', {
     },
     propose: {
       label: messages.message('catalog'),
-      gives: ['browse', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
+      gives: ['browse', 'creationGuidance', 'generateSession', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
       atLeast: participant,
     },
     createSite: {
       label: messages.message('createSite'),
-      gives: ['propose', 'creationGuidance', 'generate', 'startSession', 'pending', 'create', 'renameWebsite', 'archiveWebsite', 'shareFirst', 'adoptDesign'],
+      gives: ['propose', 'generate', 'startSession', 'pending', 'create', 'renameWebsite', 'archiveWebsite', 'shareFirst', 'adoptDesign'],
       atLeast: participant,
       for: 'people',
     },

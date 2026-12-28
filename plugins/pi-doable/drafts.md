@@ -1,6 +1,6 @@
 # Personal drafts
 
-The current labels **Edit session draft** and **Preview my session draft** refer to your Personal draft. Only you can access it, unlike a Session draft visible to the Website session.
+The current labels **Edit session draft** and **Preview my session draft** refer to your Personal draft. The [chat-generated Session draft](catalog.md#first-website-from-chat) instead uses **Preview session draft** and a separate worktree. Session visibility alone does not grant Preview.
 
 Use [catalog setup](catalog.md) on one trusted Pi server with its own bare repository. Keep inherited **This device** and **Coding tools** disabled. No production credentials. Filesystem and shell access can bypass these controls. Neither a worktree nor Compose confines Pi workers.
 

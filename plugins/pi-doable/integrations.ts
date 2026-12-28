@@ -164,7 +164,7 @@ async function authorized(scope: DraftScope, refs: string[], registry: Map<strin
 }
 
 export async function connections(
-  scope: DraftScope,
+  scope: DraftScope & { person: PersonId },
   change?: { connection: string; enabled: boolean },
 ) {
   const { repo, key, src, person, id } = scope

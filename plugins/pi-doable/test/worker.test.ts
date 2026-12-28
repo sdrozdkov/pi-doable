@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT as context } from '@earendil-works/pi-roam/v1'
 import { TEST_MODEL_PROVIDER, testHarness, testServer } from '@earendil-works/pi-roam/v1/testing'
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-roam/v1/worker'
 
-it('agents discover both catalog suggestion tools in code mode', async () => {
+it('agents discover session generation and suggestions but no sharing or Preview tools', async () => {
   const root = fileURLToPath(new URL('../', import.meta.url))
   const server = await testServer({ plugins: [root, TEST_MODEL_PROVIDER] }, context)
   try {
@@ -21,7 +21,9 @@ it('agents discover both catalog suggestion tools in code mode', async () => {
       assert.equal(result.isError, false)
       assert.match(result.text, /one website ID/)
       assert.match(result.text, /tools\.doable__sites__catalog__current\(/)
-      assert.doesNotMatch(result.text, /tools\.doable__sites__catalog__generate\(/)
+      assert.match(result.text, /tools\.doable__sites__catalog__generate\(/)
+      assert.match(result.text, /tools\.doable__sites__catalog__creation_guidance\(/)
+      assert.doesNotMatch(result.text, /tools\.doable__sites__catalog__(share_first|preview_draft|publish)\(/)
       assert.match(result.text, /tools\.doable__sites__catalog__suggest_hook\(/)
       assert.match(result.text, /tools\.doable__sites__catalog__suggest_edit\(/)
     } finally {

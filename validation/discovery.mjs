@@ -45,7 +45,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
   }
   async function expectCleanBriefExit() {
     await create.press('Enter')
-    await page.getByText('Private generation is unavailable in chat.').waitFor()
+    await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
   }
   await leaveBrief('dismiss')
   assert.equal(await name.inputValue(), 'Pier workshop')
@@ -187,7 +187,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
       await tab.getByRole('textbox', { name: 'Comment' }).fill('')
       await button('Switch website').press('Enter')
       await tab.getByRole('menuitem', { name: 'New website' }).press('Enter')
-      await tab.getByText('Private generation is unavailable in chat.').waitFor()
+      await tab.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
       assert.equal(await tab.getByText('Website idea', { exact: true }).count(), 1)
     }
     console.log('PASS search, list and return', tab.viewportSize())
@@ -196,7 +196,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
   await brief.press('Enter')
   await name.fill('Workshop')
   await leaveBrief('accept')
-  await page.getByText('Private generation is unavailable in chat.').waitFor()
+  await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
   await page.goto(url)
   await brief.press('Enter')
   assert.equal(await name.inputValue(), '')
