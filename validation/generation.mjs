@@ -1,4 +1,4 @@
-import { checkPreviewExpiry, expectForbidden } from './navigation.mjs'
+import { checkExpiredMiddleClick, checkPreviewExpiry, expectForbidden } from './navigation.mjs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
@@ -87,11 +87,12 @@ export async function generateFlow({ editor, editorPage, page, urlFor, script, c
   assert.match(info.checkpoint, /^[a-f0-9]{40}$/)
   assert.deepEqual(await call(workspace, 'find', { query: '' }), [])
   console.log('PASS private checkpoint; empty catalog')
-  const preview = async () => {
+  const preview = async (button) => {
     const prepare = page.getByRole('button', { name: 'Preview my session draft' })
     const link = page.getByRole('link', { name: 'Open draft in new tab' })
     await checkPreviewExpiry(prepare, link, 'transit')
     const resume = page.getByRole('button', { name: 'Resume preview' })
+    await checkExpiredMiddleClick(resume, link)
     await checkPreviewExpiry(resume, link, 'sleep')
     await resume.click()
     await link.waitFor({ timeout: 90000 })
@@ -99,10 +100,10 @@ export async function generateFlow({ editor, editorPage, page, urlFor, script, c
     const probe = await page.context().newPage()
     await expectForbidden(probe, origin + '/', () => probe.goto(origin))
     await probe.close()
-    const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()])
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click({ button })])
     return tab
   }
-  const tab = await preview()
+  const tab = await preview('middle')
   await tab.waitForLoadState('networkidle')
   await tab.getByRole('heading', { name: 'River Assembly' }).waitFor()
   assert.equal(await tab.getByRole('article').count(), 2)
@@ -187,7 +188,7 @@ export async function generateFlow({ editor, editorPage, page, urlFor, script, c
   assert.equal((await call(waitlist, 'creationGuidance', { pin: product.designSystem })).untrustedGuidance, JSON.parse(source).guidance)
   await generate(waitlist, product)
   await page.goto(urlFor(waitlist))
-  const productTab = await preview()
+  const productTab = await preview('left')
   await productTab.setViewportSize({ width: 375, height: 812 })
   await productTab.waitForLoadState('networkidle')
   assert.equal(await productTab.locator('article svg ellipse').count(), 1)

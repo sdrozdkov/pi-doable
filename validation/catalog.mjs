@@ -1,4 +1,4 @@
-import { checkPreviewExpiry, createWebsite, expectForbidden } from './navigation.mjs'
+import { checkExpiredMiddleClick, checkPreviewExpiry, createWebsite, expectForbidden } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { mkdirSync } from 'node:fs'
@@ -61,6 +61,7 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
   const prepare = page.getByRole('button', { name: 'Prepare preview' })
   const open = page.getByRole('link', { name: 'Open preview in new tab' })
   if (role === 'participant') {
+    await checkExpiredMiddleClick(prepare, open)
     for (const scenario of ['suspended', 'sleep', 'transit']) await checkPreviewExpiry(prepare, open, scenario)
   }
   await prepare.click()
@@ -80,7 +81,10 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
   const probe = await context.newPage()
   await expectForbidden(probe, origin + '/', () => probe.goto(origin))
   await probe.close()
-  const [tab] = await Promise.all([context.waitForEvent('page'), open.click()])
+  const [tab] = await Promise.all([
+    context.waitForEvent('page'),
+    role === 'participant' ? open.click({ button: 'middle' }) : open.click(),
+  ])
   await tab.getByRole('heading', { name }).waitFor()
   await tab.waitForLoadState('networkidle')
   assert.equal(tab.url(), origin + '/')
@@ -102,7 +106,7 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
     await page.getByRole('searchbox', { name: 'Search websites' }).fill('Field Notes')
     await prepare.click()
     await open.waitFor({ timeout: 90000 })
-    const [other] = await Promise.all([context.waitForEvent('page'), open.click()])
+    const [other] = await Promise.all([context.waitForEvent('page'), open.press('Enter')])
     await other.getByRole('heading', { name: 'Field Notes' }).waitFor()
     await tab.reload()
     await tab.getByRole('link', { name: 'Back to home' }).click()

@@ -47,3 +47,28 @@ export async function checkPreviewExpiry(prepare, link, scenario) {
   assert(cancelled, 'Expired Preview must not navigate')
   await link.waitFor({ state: 'hidden' })
 }
+
+// Simulate waking before cleanup runs, using a real browser middle button.
+export async function checkExpiredMiddleClick(prepare, link) {
+  await prepare.click()
+  await link.waitFor({ timeout: 90000 })
+  const context = link.page().context()
+  const tabs = context.pages().length
+  const result = await link.evaluateHandle(anchor => {
+    const now = Date.now
+    Date.now = () => now() + 32_000
+    let activation
+    anchor.addEventListener('auxclick', event => { activation = event }, { once: true })
+    return () => {
+      Date.now = now
+      return activation?.defaultPrevented
+    }
+  })
+  await link.click({ button: 'middle' })
+  const cancelled = await result.evaluate(finish => finish())
+  await result.dispose()
+  console.log('Expired Preview middle-click cancelled:', cancelled)
+  assert(cancelled, 'Expired Preview middle-click must not navigate')
+  await link.waitFor({ state: 'hidden' })
+  assert.equal(context.pages().length, tabs)
+}
