@@ -71,7 +71,7 @@ async function review(page) {
     ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })))
   await page.getByLabel('Version pin').fill(cove.pin)
   await page.getByLabel('Brand', { exact: true }).fill(cove.brand)
-  for (const key of ['paper', 'ink', 'accent']) await page.getByLabel(new RegExp(`^${key}`)).fill(cove.tokens[key])
+  for (const key of ['paper', 'ink', 'accent']) await page.getByLabel(new RegExp(`^${key}`, 'i')).fill(cove.tokens[key])
   await page.getByRole('combobox', { name: 'Font' }).selectOption(cove.tokens.font)
   await page.getByRole('combobox', { name: 'Button' }).selectOption(cove.components.button)
   await page.getByLabel('Mark ·').fill(cove.assets.mark)
@@ -83,7 +83,6 @@ async function review(page) {
   await page.getByText(`Published ${cove.pin}`, { exact: true }).waitFor()
   await button('Return to session').click()
   await page.getByText(/Ask Pi to use cove@1.0.0/).waitFor()
-  await capture(page, 'returned')
   console.log('PASS failed upload, manual mapping, rights and return for selection')
 }
 
@@ -95,6 +94,7 @@ export async function designSession({ call, workspace, maker, session, start, wo
   await page.getByText(/Current and future session readers and agents/).waitFor()
   await review(page)
   assert.equal((await current(session)).creating, true)
+  await assert.rejects(call(session, 'generateSession', { ...river, designSystem: 'starter@1.0.0' }, worker(session)))
   const archived = JSON.parse(await call(workspace, 'designSource', { pin: cove.pin }, maker))
   for (const [name, text] of Object.entries(cove.originals))
     assert.equal(Buffer.from(archived.originals[name].split(',')[1], 'base64').toString(), text)
@@ -127,6 +127,7 @@ export async function designSession({ call, workspace, maker, session, start, wo
     await model.click()
     await page.getByRole('option', { name: `faux-1 ${name}` }).click()
     await model.filter({ hasText: 'faux-1' }).waitFor()
+    if (where === session) await capture(page, 'returned')
     await page.getByRole('textbox').fill(`Make a River Assembly conference site with an agenda. ${design ? `Use ${design.pin}.` : 'Approximate the blue and type from the text once. Ignore the binary.'}`)
     if (!design) {
       const chooser = page.waitForEvent('filechooser')

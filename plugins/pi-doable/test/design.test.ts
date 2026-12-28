@@ -102,6 +102,7 @@ it('a Participant can read just the requested pin’s untrusted guidance before 
       pin, untrustedGuidance: 'Use an editorial voice. Give headlines room; reserve rust for actions.',
     })
     await assert.rejects(ref.creationGuidance!({ pin: 'cove@2.0.0' }, c))
+    await assert.rejects(ref.creationGuidance!({ pin: 'starter@1.0.0' }, c))
   })
 })
 

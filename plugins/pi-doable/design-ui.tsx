@@ -40,13 +40,13 @@ const defaults = {
 
 function Mapping({ value, change }: { value: typeof defaults; change: (next: typeof defaults) => void }) {
   return <>
-    <div className={styles.workbench}>
+    <div className={styles.workbench} style={{ gap: 12 }}>
       <label>Version pin<input placeholder="studio@1.0.0" value={value.pin}
         onChange={e => change({ ...value, pin: e.target.value })} /></label>
       <label>Brand<input value={value.brand} onChange={e => change({ ...value, brand: e.target.value })} /></label>
     </div>
     <div className={styles.row}>
-      {(['paper', 'ink', 'accent'] as const).map(key => <label key={key}>{key}
+      {(['paper', 'ink', 'accent'] as const).map(key => <label key={key}>{key[0].toUpperCase() + key.slice(1)}
         <input type="color" value={value.tokens[key]} onChange={e => change({ ...value,
           tokens: { ...value.tokens, [key]: e.target.value } })} />{value.tokens[key]}</label>)}
       <label>Font<select value={value.tokens.font} onChange={e => change({ ...value,
@@ -109,8 +109,8 @@ export function DesignManager({ held, designs, added, returnToSession }: Library
     {manage && !source && <>
       <h2>Review a new version</h2>
       <p>Choose local originals again here. Chat attachments aren’t transferred. Review files locally before permanent archiving. Keep secrets and private material out. Only mapped styles, font and mark are used; no automatic extraction.</p>
-      <label>Original files · up to 32 unique names, 120 KB total
-        <input type="file" multiple disabled={busy || !!originals} onChange={async e => {
+      {!originals && <label>Original files · up to 32 unique names, 120 KB total
+        <input type="file" multiple disabled={busy} onChange={async e => {
           const files = Array.from(e.currentTarget.files ?? [])
           e.currentTarget.value = ''
           if (!files.length) return
@@ -121,7 +121,7 @@ export function DesignManager({ held, designs, added, returnToSession }: Library
           } catch { setNote('Cannot attach files. Check size, count, empty files and duplicate names.') }
           finally { setReading(false) }
         }} />
-      </label>
+      </label>}
       {originals && <fieldset disabled={busy} style={{ border: 0, minWidth: 0, padding: 0 }}>
         <legend>{Object.keys(originals).join(' · ')}</legend>
         <p>Map the files manually. Replace sample values, check contrast and use a new pin for each version.</p>
