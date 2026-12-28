@@ -4,6 +4,40 @@
 
 A marketer types “Make a registration website for our September workshop”, sees the page beside the conversation, picks its headline and asks for a shorter version. They open Preview to try the registration form. Nobody has to name a repository, complete a brief form, or deploy to see the result.
 
+## Revised project navigation
+
+This flow replaces the sidebar layout, discovery entry points and creation labels in the earlier illustration and scenarios below. Keep their search, list, thumbnail, archive, recovery and accessibility requirements.
+
+```text
+Project sidebar                     Main area · Websites
+Sessions                            Websites                          New
+▾ Websites                          Search …                   Grid | List
+  ▾ Workshop                        [Workshop] [Summer] [Launch]
+      Website                       [Careers]  [Press]  [About]
+      Sessions
+        First version
+        Try new copy
+        New session
+  ▸ Summer
+  ▸ Launch
+  ▸ Careers
+  ▸ Press
+  Show more
+Design System
+```
+
+- **Sessions** keeps ordinary Pi conversations available. **Websites** toggles a project-scoped list, not the Catalog page. Filter to valid, authorized, non-archived Websites with a Shared revision **before** taking five. Order by last shared change for that Website, newest first, unknown times last, ties by stable Website ID ascending. Opening, drafting, session activity and deploying an unchanged revision do not promote an item. Refresh on expansion and shared or visibility changes. Browsing requires no Preview grant.
+- Expanding a row reveals **Website** (open shared detail by ID) and **Sessions** (resume a visible associated Website session, most recently active first). Include **New session** for that Website only where allowed. Join by project and explicit Website association, never title. Omit absent, archived or inaccessible conversations without leaking their names or counts. Expansion starts nothing. Keep native session actions and recheck scope on open.
+- **Show more** always comes last, even with zero to five results. Open the **Websites** Catalog tab in the main area, showing the full searchable grid by default. Explicit navigation wins over prior selection, filters, pending briefs and remembered detail, even when already mounted. A card opens that Website's shared detail and session choices, not a conversation. Preserve work and respect leave guards.
+- **New** on the grid, list and empty state opens a [new creation session](ai-website-generation.md#session-only-creation) directly where authorized. Every creation shortcut must have the same result. Show pending and recoverable failure states. No intermediate picker, naming dialog or brief form.
+- **Design System** opens the project's [version library and upload review](ai-website-generation.md#design-selection-and-upload), not a Website creation screen. Keep Website-specific version information and authorized adoption contextual.
+
+### Pi Roam host constraints
+
+The requested sidebar labels and main-area tab describe destinations. Coding currently nests sessions in native Places and can also show pinned sessions. Extend that navigation with project-scoped shortcuts, including **Sessions** for a literal labeled group; do not replace the rail, rename native controls or relocate sessions. Scope contributions to the current project with an authorized Catalog. The project Catalog opens in Coding's main view; native session tabs belong to a session, not a persistent project tab strip. Use a main view with in-view tabs if needed, never a fabricated conversation. Report any remaining host differences in acceptance evidence.
+
+Verify 0, 1, 5 and 6+ eligible Websites, tied and unknown dates, filtered newer entries, shared changes, duplicate names, revocation and return from detail. Exercise **Show more**, **New**, existing Website sessions and **Design System** by keyboard and in the phone drawer, including read-only access.
+
 ## Where work happens
 
 ```text
