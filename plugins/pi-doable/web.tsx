@@ -1,6 +1,6 @@
 import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
 import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
-import { WebsiteRail, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
+import { refreshWebsites, WebsiteRail, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
 import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
 import { DraftEditor } from './draft-editor.tsx'
@@ -199,6 +199,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               create.create({ ...data, name: data.name!, goal: data.goal! }, ctx),
             )
             if (result.kind === 'done') {
+              refreshWebsites()
               // Creation advances the Shared revision. Replace cards as on Refresh
               // so mounted draft editors recheck the head without losing copy.
               setCards((old) => [result.value, ...old.map((card) => ({ ...card }))])
@@ -270,7 +271,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                 search(e.target.value)
               }}
             />
-            <button onClick={() => load(true)}>Refresh</button>
+            <button onClick={() => { refreshWebsites(); void load(true) }}>Refresh</button>
           </div>
           <div className={styles.row}>
             <span role="status">
@@ -343,7 +344,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                       {action.pending ? 'Preparing…' : 'Prepare preview'}
                     </button>
                   ))}
-                  <details className={styles.sessions}>
+                  <details className={styles.sessions} onToggle={navigation.onToggle}>
                     <summary>Website sessions</summary>
                     <SessionButtons navigation={navigation} id={website.id} />
                     {held.can.editDraft && project === workspace && <p>Open a session to edit your draft.</p>}

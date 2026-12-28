@@ -48,7 +48,7 @@ export function DraftEditor({ held, website, production }: Props & { production:
     })
     return () => { current = false }
   }, [website, draft?.version])
-  const dirty = !!edit && (status === 'dirty' || status === 'suggestion')
+  const dirty = !!draft && !!edit && (status === 'dirty' || status === 'suggestion')
   useEffect(() => {
     if (!dirty) return
     dirtyForms++
@@ -119,6 +119,8 @@ export function DraftEditor({ held, website, production }: Props & { production:
           type="button"
           disabled={action.pending}
           onClick={() => {
+            if (dirty && !window.confirm('Discard unsaved draft changes?')) return
+            setStatus('opened')
             setDraft(undefined)
             setTicket(undefined)
           }}

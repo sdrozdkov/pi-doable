@@ -142,6 +142,7 @@ export const Catalog = websites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
   placeAtLeast: admin,
+  state: { bound: bool() },
   methods: {
     productionEnabled: method(undefined, bool()),
     openProduction: method(obj({ id: str() }), Ticket),
@@ -172,7 +173,7 @@ export const Catalog = websites.thing('catalog', {
     saveDraft: method(DraftChange, Draft),
     suggest: method(Brief, obj({})),
     pending: method(undefined, arr(Brief)),
-    select: method(obj({ name: str() }), Card),
+    select: method(obj({ name: opt(str()), id: opt(str()) }), Card),
     websiteSessions: method(undefined, arr(WebsiteSession)),
     sessionInfo: method(undefined, SessionInfo),
     startSession: method(obj({ id: opt(str({ min: 1 })) }), WorkspaceId),
@@ -231,7 +232,7 @@ export const Catalog = websites.thing('catalog', {
     },
     browse: {
       label: messages.message('preview'),
-      gives: ['find', 'websiteSessions', 'sessionInfo', 'focus', 'designs'],
+      gives: ['find', 'bound', 'websiteSessions', 'sessionInfo', 'focus', 'designs'],
       atLeast: viewer,
     },
     propose: {
