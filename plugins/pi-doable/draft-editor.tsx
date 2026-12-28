@@ -35,7 +35,7 @@ export function DraftEditor({ held, website, production }: Props & { production:
     const review = held.can.reviewSite
     if (!draft || !review) return
     let current = true
-    void head.run((ctx) => review.review({ id }, ctx)).then((result) => {
+    void head.overlap((ctx) => review.review({ id }, ctx)).then((result) => {
       if (current && result.kind === 'done')
         setDraft((old) => old && { ...old, shared: result.value.revision })
     })
