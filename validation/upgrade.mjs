@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createWebsite, openWebsite } from './navigation.mjs'
+import { existingWebsite, openWebsite } from './navigation.mjs'
 
 // Reviewed pre-rename plugin and template, never participant-supplied source.
 const baseline = 'f75263bc4405cf7ea7208ddeabb256134974e274'
@@ -78,9 +78,9 @@ export async function reopen({ page, context, role, url }) {
     await capture(page, 'workshop')
     await button('Edit personal draft').click()
     await launch('Open personal draft in new tab', heading)
-    await createWebsite(page, 'Another workshop', 'A separate event.')
+    await existingWebsite(page, 'Another workshop', 'A separate event.')
   } else {
-    assert.equal(await button('New website').count(), 0)
+    assert.equal(await button('New').count(), 0)
     assert.equal(await button('Edit personal draft').count(), 0)
   }
   console.log('PASS upgrade', role)

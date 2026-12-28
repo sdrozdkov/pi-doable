@@ -1,12 +1,13 @@
+import { seedWebsite } from './seed.ts'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { websiteFixture } from './website-fixture.ts'
 
 it('only one concurrent rename wins, changing discovery but not the shared revision', async t => {
-  const { k, project, creator, reader, thing } = await websiteFixture(t)
+  const { repo, k, project, creator, reader, thing } = await websiteFixture(t)
   const id = 'studio'
   const before = await k.holding(creator, project, thing, async (ref, c) => {
-    await ref.create!({ name: 'Studio', goal: 'Meet the team' }, c)
+    await seedWebsite(repo, creator.person, { name: 'Studio', goal: 'Meet the team' })
     return ref.discovery!({ id }, c)
   })
   const rename = (name: string, who = creator) => k.holding(who, project, thing,
@@ -28,11 +29,11 @@ it('only one concurrent rename wins, changing discovery but not the shared revis
 })
 
 it('archive needs confirmation and project permission; only explicit lookup finds it until restored', async t => {
-  const { k, project, creator, reader, thing } = await websiteFixture(t)
+  const { repo, k, project, creator, reader, thing } = await websiteFixture(t)
   const id = 'studio'
   const request = { id, action: 'confirmArchive' as const, version: '' }
   await k.holding(creator, project, thing, async (ref, c) => {
-    await ref.create!({ name: 'Studio', goal: 'Open doors' }, c)
+    await seedWebsite(repo, creator.person, { name: 'Studio', goal: 'Open doors' })
     await assert.rejects(ref.archiveWebsite!({ ...request, action: 'archive' as never }, c))
   })
   await k.role(project, thing, { kind: 'person', person: reader.person }, 'participant')

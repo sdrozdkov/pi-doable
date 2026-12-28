@@ -1,3 +1,4 @@
+import { seedWebsite } from './seed.ts'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -5,7 +6,7 @@ import { ids } from '@earendil-works/pi-roam/v1/testing'
 import { websiteFixture } from './website-fixture.ts'
 
 it('only maintainers publish immutable packages with retrievable source', async (t) => {
-  const { k, project, creator, reader, thing } = await websiteFixture(t)
+  const { repo, k, project, creator, reader, thing } = await websiteFixture(t)
   const editor = await k.person('Maintainer')
   const party = { kind: 'person', person: editor.person } as const
   await k.role(project, project, party, 'editor')
@@ -36,10 +37,10 @@ it('only maintainers publish immutable packages with retrievable source', async 
   await assert.rejects(publish(editor, source.replace('square', 'pill')))
   const brief = { name: 'Studio', goal: 'Book a class', designSystem: pin }
   await k.holding(creator, project, thing, async (ref, c) => {
-    await assert.rejects(ref.create!({ ...brief, designSystem: 'missing@1.0.0' }, c))
-    const site = await ref.create!(brief, c)
+    await assert.rejects(seedWebsite(repo, creator.person, { ...brief, designSystem: 'missing@1.0.0' }))
+    const site = await seedWebsite(repo, creator.person, brief)
     assert.equal(site.brand, 'Cove Press')
-    await ref.create!({ ...brief, name: 'Books' }, c)
+    await seedWebsite(repo, creator.person, { ...brief, name: 'Books' })
   })
   const v2 = 'cove@2.0.0'
   await publish(editor, source.replace(pin, v2).replace('editorial', 'informal'))
@@ -90,7 +91,7 @@ it('only maintainers publish immutable packages with retrievable source', async 
 })
 
 it('a Participant can read just the requested pin’s untrusted guidance before any site exists', async t => {
-  const { k, project, creator, thing } = await websiteFixture(t)
+  const { repo, k, project, creator, thing } = await websiteFixture(t)
   const editor = await k.person('Maintainer')
   await k.role(project, project, { kind: 'person', person: editor.person }, 'editor')
   const source = readFileSync('../../validation/fixtures/cove.json', 'utf8')
@@ -105,12 +106,12 @@ it('a Participant can read just the requested pin’s untrusted guidance before 
 })
 
 it('archiving a temporary selection removes its design guidance', async t => {
-  const { k, project, creator, thing } = await websiteFixture(t)
+  const { repo, k, project, creator, thing } = await websiteFixture(t)
   await k.role(project, project, { kind: 'person', person: creator.person }, 'editor')
   const source = readFileSync('../../validation/fixtures/cove.json', 'utf8')
   await k.holding(creator, project, thing, async (ref, c) => {
     await ref.publishDesign!({ source }, c)
-    await ref.create!({ name: 'Studio', goal: 'Book a class', designSystem: 'cove@1.0.0' }, c)
+    await seedWebsite(repo, creator.person, { name: 'Studio', goal: 'Book a class', designSystem: 'cove@1.0.0' })
   })
   const agent = { kind: 'worker', session: ids.session('team') } as const
   await k.holding(agent, project, thing, async (ref, c) => {

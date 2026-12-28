@@ -1,3 +1,4 @@
+import { seedWebsite } from './seed.ts'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -62,9 +63,7 @@ it('draft edits belong to this participant in this session, survive restart and 
   for (const p of [alice, bob])
     await k.role(project, project, { kind: 'person', person: p.person }, 'participant')
   const thing = await k.thingIn(project)
-  const { id } = await k.holding(alice, a, thing, (ref, c) =>
-    ref.create!({ name: 'Studio', goal: 'Local artists' }, c),
-  )
+  const { id } = await seedWebsite(repo, alice.person, { name: 'Studio', goal: 'Local artists' })
   const shared = git('show-ref')
   const read = (who = alice, where = a, site = id) =>
     k.holding(who, where, thing, (ref, c) => ref.draft!({ id: site }, c))

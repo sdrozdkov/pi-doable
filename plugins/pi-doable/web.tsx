@@ -1,15 +1,14 @@
-import { useLeaveGuard } from './leave-guard.ts'
 import { matchesWebsite } from './search.ts'
 import { WebsiteSummary } from './discovery.tsx'
 import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
 import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
-import { refreshWebsites, WebsiteRail, SessionDisclosure, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
+import { refreshWebsites, useDesignReturn, WebsiteRail, SessionDisclosure, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
 import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
 import { PreviewLink, startPreviewRequest, type PreparedPreview } from './preview-link.tsx'
 import { DraftEditor } from './draft-editor.tsx'
-import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
-import { Catalog, CatalogView, type SessionInfo, type Card, type Design, type Brief } from './contract.ts'
+import { DesignManager, Adoption } from './design-ui.tsx'
+import { Catalog, CatalogView, type SessionInfo, type Card, type Design } from './contract.ts'
 import styles from './catalog.module.css'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
@@ -19,15 +18,25 @@ import {
   MoreHorizIcon,
   ErrorLine,
   thingPage,
-  type ThingViewProps,
+  type ThingViewProps, type RouteShape,
   useAction,
   useMessages,
 } from '@earendil-works/pi-roam/v1/web'
 import { messages, Preview, PreviewView } from './contract.ts'
 
+const libraryRoute: RouteShape<string> = {
+  parse: ([page, visit, ...rest]) => {
+    if (!page) return { value: '', inner: [] }
+    if (page !== 'grid' && page !== 'designs' && !/^site-[a-z][a-z0-9-]{0,47}$/.test(page)) return
+    if (!visit || !/^[a-f0-9-]{36}$/.test(visit) || rest.length) return
+    return { value: `${page}/${visit}`, inner: [] }
+  },
+  format: value => value ? value.split('/') : [],
+}
+
 export default defineFacet((_, self) => {
   self.contribute(CodingRailSections, [{
-    slot: 'body', part: 'doable.sites.websites', order: 40, component: WebsiteRail,
+    slot: 'body', part: 'doable.sites.websites', order: 60, component: WebsiteRail,
   }])
   composerPart(self, {
     slot: 'below', part: 'doable.sites.website',
@@ -41,7 +50,9 @@ export default defineFacet((_, self) => {
         id: CatalogView,
         title: messages.message('catalog'),
         area: 'main',
-        component: Library,
+        route: libraryRoute,
+        component: (props: ThingViewProps<typeof Catalog, readonly [], string>) =>
+          <Library key={props.route.value} {...props} />,
         read: [],
       },
     ],
@@ -88,9 +99,11 @@ function Screen({ held }: ThingViewProps<typeof Preview, []>) {
   )
 }
 
-function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
+function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, readonly [], string>) {
   const action = useAction(held)
   const browse = held.can.browse
+  const library = route.value.startsWith('designs/')
+  const returnToSession = useDesignReturn(workspace, route.value.split('/')[1])
   const create = held.can.createSite
   const [session, setSession] = useState<Static<typeof SessionInfo>>()
   const project = session?.project
@@ -153,14 +166,16 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
       searchBox.current?.select()
     }
   }, [current])
-  const [proposal, propose] = useState<Static<typeof Brief>>()
-  const [editing, edit] = useState(false)
-  const [briefDirty, setBriefDirty] = useState(false)
-  useLeaveGuard('brief', editing && !!create && briefDirty)
   async function load() {
     if (!browse) return
     rename(undefined)
     setState('loading')
+    if (library) {
+      const available = await action.run(ctx => browse.designs(ctx))
+      if (available.kind === 'done') setDesigns(available.value)
+      setState(available.kind === 'done' ? 'ready' : 'failed')
+      return
+    }
     const result = await action.run((ctx) => browse.find({ query: '', includeArchived: true }, ctx))
     if (result.kind === 'done') {
       setCards(result.value)
@@ -175,16 +190,15 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
       }
       const available = await action.run((ctx) => browse.designs(ctx))
       if (available.kind === 'done') setDesigns(available.value)
-      if (create) {
-        const pending = await action.run((ctx) => create.pending(ctx))
-        if (pending.kind === 'done' && pending.value[0]) {
-          propose(pending.value[0])
-          edit(true)
-        }
+      const page = route.value.split('/')[0]
+      if (page) {
+        const id = page.slice('site-'.length)
+        if (page.startsWith('site-') && result.value.some(s => s.id === id && !s.archived)) openWebsite(id)
+      } else {
+        const chosen = await action.run((ctx) => browse.focus(ctx))
+        if (chosen.kind === 'done' && result.value.some((s) => s.id === chosen.value && (!s.archived || info.kind === 'done' && info.value.id === s.id)))
+          openWebsite(chosen.value)
       }
-      const chosen = await action.run((ctx) => browse.focus(ctx))
-      if (chosen.kind === 'done' && result.value.some((s) => s.id === chosen.value && (!s.archived || info.kind === 'done' && info.value.id === s.id)))
-        openWebsite(chosen.value)
       setState('ready')
     } else setState('failed')
   }
@@ -192,11 +206,16 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     void load()
   }, [!!browse])
   if (!browse) return null
+  if (library) return <section className={styles.library}>
+    <h1>Design System</h1>
+    {state === 'ready' ? <DesignManager held={held} designs={designs}
+      added={design => setDesigns(old => [...old, design])} {...{ returnToSession }} />
+      : state === 'failed' ? <button onClick={load}>Retry</button> : <p role="status">Loading versions…</p>}
+    <ErrorLine text={action.error} />
+  </section>
   const selected = cards.find((s) => !s.archived && s.id === session?.selected)
-  const creating = editing && !!create
   const visible = cards.filter(site => !!site.archived === archived)
   const filtered = visible.filter(matchesWebsite(query))
-  const initialPin = proposal?.designSystem || 'starter@1.0.0'
   const alternatives = [...new Set([...recent, ...cards.map(site => site.id)])]
     .filter(id => id !== current && cards.some(site => site.id === id && !site.archived)).slice(0, 6)
   return (
@@ -205,99 +224,12 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
         <h1>Websites</h1>
         {navigation.canStart && (
           <button className={styles.primary} disabled={navigation.pending} onClick={() => navigation.start()}>
-            New website
-          </button>
-        )}
-        {create && session && !session.id && (
-          <button
-            className={styles.primary}
-            onClick={() => {
-              propose(undefined)
-              setBriefDirty(false)
-              edit(!editing)
-            }}
-          >
-            {editing ? 'Cancel' : 'Create from brief'}
+            {navigation.pending ? 'Opening…' : 'New'}
           </button>
         )}
       </div>
       {navigation.canStart && <small><SessionDisclosure /></small>}
       <ErrorLine text={navigation.error} />
-      {creating ? (
-        <form
-          onChange={e => {
-            const initial = { ...proposal, designSystem: initialPin }
-            // FormData still omits the disabled custom Brand while switching back to Starter.
-            setBriefDirty(Array.from(e.currentTarget.elements).some(field =>
-              (field instanceof HTMLInputElement ||
-                field instanceof HTMLTextAreaElement ||
-                field instanceof HTMLSelectElement) &&
-              field.value !== (initial[field.name as keyof typeof initial] ?? '')
-            ))
-          }}
-          onSubmit={async (e) => {
-            e.preventDefault()
-            const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
-            const result = await action.run((ctx) =>
-              create.create({ ...data, name: data.name!, goal: data.goal! }, ctx),
-            )
-            if (result.kind === 'done') {
-              refreshWebsites()
-              // Creation advances the Shared revision. Replace cards as on Refresh
-              // so mounted draft editors recheck the head without losing copy.
-              setCards((old) => [result.value, ...old.map((card) => ({ ...card }))])
-              setBriefDirty(false)
-              edit(false)
-              if (session?.creating) {
-                setSession({ project: session.project, creating: false, ...result.value })
-              }
-              search('')
-              openWebsite(result.value.id)
-            }
-          }}
-        >
-          {proposal && <p>Suggested in chat. Review the brief before creating this shared website.</p>}
-          <label>
-            Website name
-            <input defaultValue={proposal?.name} name="name" maxLength={80} required />
-          </label>
-          <label>
-            Campaign brief
-            <textarea
-              defaultValue={proposal?.goal}
-              name="goal"
-              placeholder="What should visitors know or do?"
-              maxLength={320}
-              required
-            />
-          </label>
-          <p>
-            Defaults: English, your website name as brand, starter@1.0.0, general audience and a
-            details page.
-          </p>
-          <DesignPicker designs={designs} proposal={proposal} initialPin={initialPin} />
-          <details open={!!proposal}>
-            <summary>Customize the brief</summary>
-            {Object.entries({
-              id: 'Identifier',
-              audience: 'Audience message',
-              cta: 'Call to action',
-              assets: 'Asset notes',
-              integrations: 'Integration notes',
-              constraints: 'Constraints',
-            }).map(([key, label]) => (
-              <label key={key}>
-                {label}
-                <input defaultValue={proposal?.[key as keyof typeof proposal]} name={key} />
-              </label>
-            ))}
-          </details>
-          <p>Notes are saved for later edits. Do not include credentials.</p>
-          <button className={styles.primary} disabled={action.pending}>
-            Create website
-          </button>
-        </form>
-      ) : (
         <>
           {selected && (
             <details key={selected.id} className={styles.sessions} onToggle={navigation.onToggle}>
@@ -305,17 +237,12 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               <SessionButtons navigation={navigation} id={selected.id} />
             </details>
           )}
-          <DesignManager
-            held={held}
-            designs={designs}
-            added={(design) => setDesigns((old) => [...old, design])}
-          />
           <div className={styles.row}>
             <input
               ref={searchBox}
               type="search"
               aria-label="Search websites"
-              placeholder="Search by name, brand or ID"
+              placeholder="Name, brand or ID"
               onFocus={e => { if (current) e.target.select() }}
               value={current || query}
               onChange={(e) => {
@@ -343,7 +270,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   return site && <Menu.Item key={id} onClick={() => openWebsite(id)}>{site.name} · {id}</Menu.Item>
                 })}
                 <Menu.Item onClick={() => { returning.current = 'search'; showArchived(false); select(''); search('') }}>Search websites</Menu.Item>
-                {navigation.canStart && <Menu.Item disabled={navigation.pending} onClick={() => navigation.start()}>New website</Menu.Item>}
+                {navigation.canStart && <Menu.Item disabled={navigation.pending} onClick={() => navigation.start()}>New</Menu.Item>}
                 <Menu.Item onClick={showResults}>All websites</Menu.Item>
               </Menu.Popup></Menu.Positioner></Menu.Portal>
             </Menu.Root>
@@ -409,9 +336,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
             </div>
           </>}
         </>
-      )}
       {cards.length > 0 && (
-        <div hidden={creating}>
+        <div>
           {cards.filter(site => recent.includes(site.id)).map((website) => (
             <article key={website.id} hidden={current !== website.id}>
               <header className={styles.row}>

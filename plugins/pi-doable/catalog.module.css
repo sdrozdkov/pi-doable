@@ -90,10 +90,6 @@
   justify-content: start;
   margin: 0;
 }
-.library > form {
-  max-width: 660px;
-  margin: auto;
-}
 .library :focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 3px;
@@ -244,7 +240,7 @@
 .sessions { padding-block: 8px; }
 .sessions summary { cursor: pointer; }
 .rail { padding-inline: 12px; min-width: 0; overflow-wrap: anywhere; }
-.rail summary, .rail details > button {
+.rail summary, .rail > button, .rail details > button {
   color: inherit;
   background: none;
   border: 0;
@@ -254,9 +250,11 @@
   font: inherit;
   white-space: normal;
 }
-.rail details > button { display: block; width: 100%; }
+.rail > button, .rail details > button { display: block; width: 100%; }
 .rail details > :not(summary) { padding-inline-start: 12px; }
-.rail details > button:hover, .rail summary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.rail > button { padding-inline-start: 16px; }
+.rail > details > details > div { padding-inline-start: 18px; }
+.rail :is(details, nav) > button:hover, .rail summary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));

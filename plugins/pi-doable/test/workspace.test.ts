@@ -1,3 +1,4 @@
+import { seedWebsite } from './seed.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -7,11 +8,9 @@ import { it, type TestContext } from 'node:test'
 import { websiteFixture } from './website-fixture.ts'
 
 async function workspace(t: TestContext) {
-  const { repo, git, k, project, creator, thing } = await websiteFixture(t)
+  const { repo, git, creator } = await websiteFixture(t)
   const create = (name: string) =>
-    k.holding(creator, project, thing, (ref, c) =>
-      ref.create!({ name, goal: 'A weekend for local makers' }, c),
-    )
+    seedWebsite(repo, creator.person, { name, goal: 'A weekend for local makers' })
   await create('Studio')
   return { repo, git, create }
 }

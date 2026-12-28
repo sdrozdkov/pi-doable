@@ -19,7 +19,7 @@ import { draftLocation, editDraft, firstRequest, withDraftLock } from './drafts.
 import { thumbnails, draftPreviews, previewLinkMs, sharedPreviews, PreviewCapacity, PageFailure } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
 import type { Context, Static } from '@earendil-works/pi-roam/v1'
-import { DesignFailure, adoptDesign, createWebsite, identifier, independentDesign, label, listWebsites, sharedCardRevision } from './catalog.ts'
+import { DesignFailure, adoptDesign, independentDesign, label, listWebsites, sharedCardRevision } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
@@ -59,7 +59,6 @@ import {
   type Restoration,
   type CopyPatch,
   type DraftChange,
-  type Brief,
   messages,
   Preview,
   Ticket,
@@ -318,9 +317,19 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
   })
   // Ephemeral selection only. Never a grant, a route or a source of discovery.
   const edits = new Map<string, Static<typeof CopyPatch>>()
+  // Cache only shared source data. Recheck access and overlay identity on every read.
+  async function bySharedChange(repo: string, head: string) {
+    const rows = []
+    for (const site of await listWebsites(repo, head)) {
+      const at = (await sharedHistory(repo, head, site.id).catch(() => []))[0]?.at
+      const time = Date.parse(at ?? '')
+      rows.push({ site, time: Number.isFinite(time) ? time : -Infinity })
+    }
+    return rows.sort((a,b) => b.time - a.time || (a.site.id < b.site.id ? -1 : 1)).map(row => row.site)
+  }
+  let recent: { repo: string; head: string; cards: Awaited<ReturnType<typeof listWebsites>> } | undefined
   const images = thumbnails()
   const focus = new Map<string, string>()
-  const proposals = new Map<string, Static<typeof Brief>>()
   const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
   thingServer(host, Catalog, {
     values: [FeedbackLog, ReleaseLog, Sessions, Identities, AppliedModels],
@@ -1031,7 +1040,6 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           if (edits.size >= 256) edits.delete(edits.keys().next().value!)
           edits.set(key + ':' + id, copy)
           choose(id)
-          proposals.delete(key)
           return {}
         },
         suggestions: async ({ id }) => {
@@ -1144,19 +1152,6 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           if (caller.kind !== 'agent' || caller.session !== workspace) throw forbidden('Use a new Website session.')
           return firstDraft(input, ctx, null)
         },
-        suggest: async (brief) => {
-          await access('propose')
-          if (association()?.id) throw invalid('args', 'Start a new website session first.')
-          if (proposals.size >= 128) proposals.delete(proposals.keys().next().value!)
-          proposals.set(key, brief)
-          focus.delete(key)
-          return {}
-        },
-        pending: async () => {
-          await access('createSite')
-          const brief = proposals.get(key)
-          return brief ? [brief] : []
-        },
         select: async ({ name, id }) => {
           if ((id === undefined) === (name === undefined))
             throw invalid('args', 'Specify either an ID or a name.')
@@ -1171,7 +1166,6 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             })
           const [selected] = matches
           if (!selected) throw denied()
-          proposals.delete(key)
           choose(selected.id)
           return selected
         },
@@ -1182,7 +1176,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           const visible = []
           for (const row of sessions.value.value) {
             const { session, id } = row
-            if (!id || !hasSharedWebsite(row)) continue
+            if (!id || !hasSharedWebsite(row) || (row.project && row.project !== process.env.PI_DOABLE_PROJECT)) continue
             const child = await things.answerOf({ workspace: session, thing: session, callerKey }, ctx)
             if (!child?.ticks.includes('present') ||
               !child.above?.some((id) => id === process.env.PI_DOABLE_PROJECT)) continue
@@ -1299,39 +1293,21 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           const live = routes.filter(route => route.state === 'observed').map(route => route.target)
           return { revision, changed, live, routes }
         },
+        recent: async () => {
+          const repo = await access('browse')
+          const head = await git(repo, ['rev-parse', 'HEAD'])
+          if (!recent || recent.repo !== repo || recent.head !== head)
+            recent = { repo, head, cards: await bySharedChange(repo, head) }
+          const { cards } = recent
+          if (repo !== await access('browse')) throw denied()
+          const overrides = new Map(identities.value.value.map(row => [row.id, row]))
+          return cards.map(site => ({ ...site, ...overrides.get(site.id) })).filter(site => !site.archived).slice(0, 5)
+        },
         find: async ({ query, includeArchived }) =>
           (await catalogCards(await access('browse')))
             .filter(site => includeArchived || !site.archived).filter(matchesWebsite(query)),
         renameWebsite: updateIdentity,
         archiveWebsite: updateIdentity,
-        create: async (brief, ctx) => {
-          if (caller.kind !== 'person') throw denied()
-          const repo = await access('createSite')
-          return withDraftLock(repo, async () => {
-            await access('createSite')
-            const row = association()
-            if (row?.id || sessions.value.value.some(r => r.checkpoint && r.id === identifier(brief)))
-              throw denied()
-            try {
-              const website = await createWebsite(repo, brief, caller.person)
-              if (row) {
-                await sessions.update((rows) => {
-                  const current = rows.find((r) => r.session === workspace)
-                  if (!current || current.id) throw denied()
-                  delete current.creating
-                  delete current.owner
-                  current.id = website.id
-                  return rows
-                }, ctx)
-                focus.delete(key)
-              }
-              proposals.delete(key)
-              return website
-            } catch {
-              throw invalid('args', 'Cannot create website', { message: messages.message('failed') })
-            }
-          })
-        },
         publishDesign: async ({ source }) =>
           designAction('manageDesigns', (repo) => publishDesign(repo, source)),
         designSource: async ({ pin }) =>
