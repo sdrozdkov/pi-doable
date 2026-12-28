@@ -382,6 +382,14 @@ export default defineFacet((host) => {
         }
       }
       const key = workspace + ':' + thing
+      function selectedWebsiteId() {
+        const id = focus.get(key)
+        if (!id) return ''
+        // Archive hides temporary selections, not the shared website this session belongs to.
+        const row = association()
+        if (row?.id === id && !row.checkpoint) return id
+        return identities.value.value.some(site => site.id === id && site.archived) ? '' : id
+      }
       function choose(id: string) {
         if (focus.size >= 256) focus.delete(focus.keys().next().value!)
         focus.set(key, id)
@@ -756,12 +764,12 @@ export default defineFacet((host) => {
           }
           const cards = row?.id ? await catalogCards(repo) : []
           const card = cards.find((s) => s.id === row?.id)
-          const selected = focus.get(key)
+          const selected = selectedWebsiteId()
           return {
             project: process.env.PI_DOABLE_PROJECT as WorkspaceId,
             creating: !!row && !row.id,
             ...(row && !row.id && !row.owner && { confirmedOnly: true }),
-            ...(caller.kind === 'person' && selected !== row?.id && cards.some((s) => !s.archived && s.id === selected) && { selected }),
+            ...(caller.kind === 'person' && selected !== row?.id && cards.some((s) => s.id === selected) && { selected }),
             ...(row?.id && { id: row.id, name: card ? card.name : row.id }),
           }
         },
@@ -788,9 +796,7 @@ export default defineFacet((host) => {
           // still drives agent guidance and unbound catalog navigation.
           const row = association()
           if (row?.id) return row.checkpoint ? '' : row.id
-          const selected = focus.get(key)
-          return selected && !identities.value.value.some(site => site.id === selected && site.archived)
-            ? selected : ''
+          return selectedWebsiteId()
         },
         prepare: async ({ id }, ctx) => {
           if (caller.kind !== 'person') throw denied()
@@ -856,7 +862,9 @@ export default defineFacet((host) => {
         })),
         guidance: async () => {
           const repo = await access('propose')
-          const selected = (await listWebsites(repo)).find((website) => website.id === focus.get(key))
+          const cards = await listWebsites(repo)
+          const id = selectedWebsiteId()
+          const selected = cards.find(website => website.id === id)
           if (!selected) throw denied()
           const pin = selected.designSystem
           if (pin === 'starter@1.0.0' || pin === independentDesign) return { pin, untrustedGuidance: '' }

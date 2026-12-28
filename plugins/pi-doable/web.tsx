@@ -349,7 +349,10 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               <span role="status">
                 {state !== 'ready' ? null : filtered.length
                   ? `${filtered.length} of ${visible.length} ${visible.length === 1 ? 'website' : 'websites'}`
-                  : query ? 'No matching websites.' : archived ? 'No archived websites.' : create ? 'Create your first website' : 'No shared websites yet.'}
+                  : query ? 'No matching websites.'
+                  : archived ? 'No archived websites.'
+                  : cards.length ? 'No active websites. See Archived websites.'
+                  : create ? 'Create your first website' : 'No shared websites yet.'}
               </span>
               {query && <button onClick={() => { search(''); searchBox.current?.focus() }}>Clear search</button>}
               {(archived || cards.some(site => site.archived)) && <button aria-pressed={archived}

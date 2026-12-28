@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
 let phone
-export async function discover({ page, role, url, member, server, ctx, workspace, thing }) {
+export async function discover({ sessionOf, page, role, url, member, server, ctx, workspace, thing }) {
   await page.goto(url)
   const viewer = role === 'viewer'
   await page.getByText(viewer ? 'No shared websites yet.' : 'Create your first website', { exact: true }).waitFor()
@@ -55,9 +55,15 @@ export async function discover({ page, role, url, member, server, ctx, workspace
   assert.equal(await name.inputValue(), '')
   assert.equal(await goal.inputValue(), '')
   await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
+  const editor = { principal: { kind: 'person', person: member.person, name: member.name } }
   await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
     await sites.create({ id: 'city', name: 'Studio', goal: 'Urban makers', brand: 'North' }, c)
+    await sites.archiveWebsite({ id: 'city', version: '', action: 'confirmArchive' }, c)
+  }, ctx, editor)
+  await onlyArchived(page, phone)
+  await server.host.root(async c => {
+    const sites = await c.get(Catalog.contract, { workspace, thing })
     await sites.create({ id: 'rural', name: 'Studio', goal: 'Country makers', brand: 'South' }, c)
     const id = 'city'
     const session = await sites.startSession({ id }, c)
@@ -65,11 +71,12 @@ export async function discover({ page, role, url, member, server, ctx, workspace
     const draft = await drafts.draft({ id }, c)
     const saved = await drafts.saveDraft({ id, version: draft.version, copy: { ...draft.copy, heading: 'Private title' } }, c)
     assert.deepEqual(await drafts.thumbnail({ id, revision: saved.version }, c), {})
-  }, ctx, { principal: { kind: 'person', person: member.person, name: member.name } })
+  }, ctx, editor)
   for (const tab of [page, phone]) {
     const button = name => tab.getByRole('button', { name, exact: true })
     await button('Refresh').click()
     await button('Open Studio · city').waitFor()
+    await button('Open Studio · rural').waitFor()
     assert.equal(await button('Edit session draft').count(), 0)
     const city = button('Open Studio · city')
     if (tab === page) assert.equal(await city.evaluate(el => getComputedStyle(el).color), 'rgb(17, 40, 89)')
@@ -210,7 +217,7 @@ export async function discover({ page, role, url, member, server, ctx, workspace
   await expectCleanBriefExit()
   console.log('PASS leave brief: dismiss, Cancel, confirm')
   await rename(page, phone, url)
-  await archive(page, phone, url, server, ctx, workspace, thing, member)
+  await archive(page, phone, url, server, ctx, workspace, thing, editor, sessionOf)
 }
 
 async function rename(page, phone, url) {
@@ -244,9 +251,23 @@ async function rename(page, phone, url) {
   }
 }
 
-async function archive(page, phone, url, server, ctx, workspace, thing, member) {
+async function archive(page, phone, url, server, ctx, workspace, thing, editor, sessionOf) {
   const button = (tab, name) => tab.getByRole('button', { name, exact: true })
   const menu = (tab, name) => tab.getByRole('menuitem', { name, exact: true })
+  const [own, sibling] = await server.host.root(async c => {
+    const sites = await c.get(Catalog.contract, { workspace, thing })
+    const { session } = (await sites.websiteSessions(c)).find(row => row.id === 'city')
+    return [session, await sites.startSession({ id: 'rural' }, c)]
+  }, ctx, editor)
+  const worker = (session, run) => server.host.root(async c => {
+    const sites = await c.get(Catalog.contract, { workspace: session, thing })
+    return run(sites, c)
+  }, ctx, { principal: { kind: 'worker', session: sessionOf(session) } })
+  for (const session of [own, sibling]) await worker(session, async (sites, c) => {
+    await assert.rejects(sites.guidance(c), { code: 'forbidden' })
+    await sites.select({ id: 'city' }, c)
+    await sites.guidance(c)
+  })
   const actions = 'Actions for Downtown · city'
   await button(page, 'All websites').click()
   for (const accept of [false, true]) {
@@ -260,6 +281,15 @@ async function archive(page, phone, url, server, ctx, workspace, thing, member) 
     assert.match(message, /Downtown.*city.*remain live/i)
   }
   await button(page, actions).waitFor({ state: 'hidden' })
+  await worker(sibling, async (sites, c) => {
+    assert.equal(await sites.focus(c), 'rural')
+    await assert.rejects(sites.guidance(c), { code: 'forbidden' })
+  })
+  await worker(own, async (sites, c) => {
+    assert.equal(await sites.focus(c), 'city')
+    await sites.guidance(c)
+  })
+  console.log('PASS archived guidance only for explicitly selected bound website, not sibling')
   for (const tab of [phone, page]) {
     await tab.reload()
     await button(tab, 'Open Studio · rural').waitFor()
@@ -279,10 +309,13 @@ async function archive(page, phone, url, server, ctx, workspace, thing, member) 
   await server.host.root(async c => {
     const sites = await c.get(Catalog.contract, { workspace, thing })
     const { session } = (await sites.websiteSessions(c)).find(row => row.id === 'city')
+    assert.equal(session, own)
+    const other = await c.get(Catalog.contract, { workspace: sibling, thing })
+    assert.equal((await other.sessionInfo(c)).selected, undefined)
     const drafts = await c.get(Catalog.contract, { workspace: session, thing })
     assert.equal((await drafts.sessionInfo(c)).name, 'Downtown')
     assert.equal((await drafts.draft({ id: 'city' }, c)).copy.heading, 'Private title')
-  }, ctx, { principal: { kind: 'person', person: member.person, name: member.name } })
+  }, ctx, editor)
   await menu(page, 'Restore website').click()
   await button(page, 'Archived websites').waitFor({ state: 'hidden' })
   await button(page, 'Open Downtown · city').waitFor()
@@ -290,4 +323,26 @@ async function archive(page, phone, url, server, ctx, workspace, thing, member) 
   await page.reload()
   await button(page, 'Open Downtown · city').waitFor()
   console.log('PASS cancel, archive, reload, archived Viewer history, saved session draft and restore')
+}
+
+async function onlyArchived(page, phone) {
+  const button = (tab, name) => tab.getByRole('button', { name, exact: true })
+  const states = await Promise.all([phone, page].map(async tab => {
+    await button(tab, 'Refresh').click()
+    await button(tab, 'Archived websites').waitFor()
+    return tab.getByText(/No shared websites yet|Create your first website|No active websites/).innerText()
+  }))
+  assert.deepEqual(states, ['No active websites. See Archived websites.', 'No active websites. See Archived websites.'])
+  for (const tab of [phone, page]) {
+    await button(tab, 'Archived websites').click()
+    await button(tab, 'Actions for Studio · city').click()
+    const restore = tab.getByRole('menuitem', { name: 'Restore website' })
+    await tab.getByRole('menuitem', { name: 'Website sessions' }).waitFor()
+    if (tab === phone) assert.equal(await restore.count(), 0)
+    else await restore.click()
+  }
+  await button(page, 'Open Studio · city').waitFor()
+  await phone.reload()
+  await button(phone, 'Open Studio · city').waitFor()
+  console.log('PASS only archived website and recovery for Viewer and Editor')
 }
