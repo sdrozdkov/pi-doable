@@ -399,7 +399,21 @@ export async function sharedOpen(fixture, widget, shared) {
   assert.ok(fresh.created && fresh.widget && fresh.widget !== widget)
   const tab = await editorPage.context().newPage()
   await tab.goto(fixture.widgetURL(other, fresh.widget))
-  await tab.frameLocator('iframe').getByRole('heading',{name:'River Assembly'}).waitFor()
+  const frame = tab.frameLocator('iframe')
+  const heading = frame.getByRole('heading',{name:'River Assembly'})
+  await heading.waitFor()
+  const selection = frame.locator('#selection')
+  const before = await selection.innerText()
+  await heading.dblclick()
+  await selection.getByText('/ · Hero · Heading', { exact: true }).waitFor()
+  for (const hint of [before, await selection.innerText()]) {
+    assert.doesNotMatch(hint, /Review selection|Correct text/i)
+    assert.match(hint, /Shared revision · read-only.*chat.*Session draft/i)
+  }
+  await assert.rejects(call(other,'reviewSelection'))
+  assert.ok(await editorPage.getByText(/Shared Edit is read-only/).isVisible(), 'Missing clarification for reused version')
+  const review = editorPage.getByRole('button', { name:'Review selection', exact:true })
+  assert.equal(await review.count(), 0)
   await tab.close()
   assert.equal((await call(other,'draft',{id})).copy.heading,'Personal notebook')
   assert.deepEqual(await current(), shared)
@@ -416,7 +430,24 @@ export async function sharedOpen(fixture, widget, shared) {
   const after = await current()
   assert.equal(after.sharedBase,candidate)
   assert.equal(after.checkpoint,undefined)
+  const view = editorPage.frameLocator('[data-html-widgets-view] iframe')
+  assert.doesNotMatch(await view.locator('#selection').innerText(), /review|correct text/i)
   console.log('PASS changed Shared revision refreshes original Widget without a Session checkpoint')
+
+  const base = after.sharedBase
+  const { input } = await call(session, 'resumeSession', { id, base }, worker(session))
+  input.heading = 'Session notebook'
+  const { checkpoint } = await call(session, 'reviseSession', {
+    id, base, input, request:'notebook', summary:'Rename the heading',
+  }, worker(session))
+  assert.equal((await call(session, 'editSession', { checkpoint }, worker(session))).widget, widget)
+  await view.getByRole('heading', { name: input.heading }).dblclick()
+  await view.getByText('Review selection beside chat → Correct text', { exact:true }).waitFor()
+  await view.getByText('/ · Hero · Heading', { exact:true }).waitFor()
+  await review.click()
+  await editorPage.getByRole('button', { name:'Correct text', exact:true }).waitFor()
+  assert.equal(await editorPage.getByText(/Shared Edit is read-only/).count(), 0)
+  console.log('PASS shared-only hints give way to Session selection review and correction')
 }
 
 export async function gallery(fixture) {

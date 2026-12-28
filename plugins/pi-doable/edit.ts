@@ -86,7 +86,7 @@ function styles(input: Input, css: string, design: string) {
   return { font, sheet }
 }
 
-export function snapshot(input: Input, checkpoint: string, pages: string[], css: string, design: string) {
+export function snapshot(input: Input, checkpoint: string, pages: string[], css: string, design: string, shared: boolean) {
   const { font, sheet: compiled } = styles(input, css, design)
   if (pages.length !== input.pages.length + 1) unsupported()
   const html = pages.map((page, index) => {
@@ -121,7 +121,9 @@ button[aria-pressed=true]{color:Canvas;background:CanvasText}#view{flex:1;overfl
 <select aria-label="Route">${paths.map((path) => `<option>${path}</option>`).join('')}</select>
 <nav>${['Fit', '768', '390'].map((label) => `<button>${label}</button>`).join('')}</nav></header>
 <header id="selection"><output aria-live="polite">Select text</output> <span hidden>Context only</span>
-<div><small>Shared selection · Review selection beside chat</small></div></header>
+<div><small>${shared
+  ? 'Shared revision · read-only. Ask for a chat change to start a Session draft.'
+  : 'Shared selection · Review selection beside chat in the current Session draft'}</small></div></header>
 <div id="view" tabindex="0" aria-label="Page snapshot"><div id="paper"><div id="site"></div></div></div>
 ${html
   .map(
@@ -149,6 +151,7 @@ function layout(){
   buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===width)))
 }
 const statusLine=document.querySelector('output'), hint=document.querySelector('#selection small')
+const shared=${shared}, initialHint=hint.textContent
 const checkpoint='${checkpoint}', slot='pick:'+checkpoint, view='view:'+checkpoint
 let sequence=0
 function highlight(el){
@@ -160,7 +163,7 @@ function highlight(el){
 async function pick(el){
   const id=++sequence, label=highlight(el), route=routes.value
   statusLine.textContent='Selecting…'
-  hint.textContent='Shared selection · Review selection beside chat'
+  hint.textContent=initialHint
   try {
     await pi.state.change(s=>{s[slot]={checkpoint,route,key:el.dataset.key};s[view]={route,size:width,top:viewport.scrollTop}})
     if(sequence===id)statusLine.textContent=label
@@ -169,18 +172,18 @@ async function pick(el){
 function show(previous){
   shadow.replaceChildren(document.querySelectorAll('template')[routes.selectedIndex].content.cloneNode(true))
   sequence++
-  hint.textContent='Shared selection · Review selection beside chat'
+  hint.textContent=initialHint
   statusLine.nextElementSibling.hidden=true
   statusLine.textContent='Select text'
   for(const el of shadow.querySelectorAll('[data-key]')){
     if(previous?.route===routes.value&&previous.key===el.dataset.key){
       statusLine.textContent=highlight(el)
-      if(previous.checkpoint!==checkpoint)statusLine.textContent+=' · Select again for review'
+      if(!shared&&previous.checkpoint!==checkpoint)statusLine.textContent+=' · Select again for review'
     }
     el.onclick=e=>{e.stopPropagation();pick(el)}
     el.ondblclick=e=>{
       e.stopPropagation()
-      if(Number(el.dataset.limit))hint.textContent='Review selection beside chat → Correct text'
+      if(!shared&&Number(el.dataset.limit))hint.textContent='Review selection beside chat → Correct text'
     }
     el.onkeydown=e=>{
       if(e.target!==el||!['Enter',' '].includes(e.key))return
