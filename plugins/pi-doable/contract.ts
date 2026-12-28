@@ -172,12 +172,12 @@ export const revisionFields = { id: title, base: title, request: title, summary:
 export const Revision = obj(revisionFields)
 export const SessionBase = obj({ id: title, base: title })
 export const EditResult = obj({ widget: opt(str()), problem: opt(str()), retryEdit: opt(bool()), created: opt(bool()) })
-export const Checkpoint = obj({ previewProblem: opt(str()), retryPreview: opt(bool()), edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: WorkspaceId, summary: str() })
+export const Checkpoint = obj({ previewProblem: opt(str()), retryPreview: opt(bool()), edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: union([WorkspaceId, lit('person')]), summary: str() })
 export const FailedEdit = obj({ input: RevisionInput, request: title, attempts: num(), remaining: num() })
 export const Composition = obj({ failed: opt(FailedEdit), input: RevisionInput, history: arr(Checkpoint) })
 export const Selection = obj({
   review: str(), person: PersonId, project: WorkspaceId, session: WorkspaceId, id: str(), checkpoint: str(),
-  route: str(), key: str(), label: str(), message: str(), original: str(), proposal: opt(str({ max: 500 })),
+  route: str(), key: str(), label: str(), message: str(), original: str(), limit: num(),
 })
 export const SessionInfo = obj({
   edit: opt(EditResult),
@@ -231,7 +231,8 @@ export const Catalog = websites.thing('catalog', {
     pending: method(undefined, arr(Brief)),
     select: method(obj({ name: opt(str()), id: opt(str()) }), Card),
     websiteSessions: method(undefined, arr(WebsiteSession)),
-    saveCorrection: method(Selection, Checkpoint),
+    beginCorrection: method(Selection, Selection),
+    saveCorrection: method(obj({ selection: Selection, proposal: str({ max: 500 }) }), Checkpoint),
     reviewSelection: method(undefined, Selection),
     sendSelection: method(Selection),
     sessionInfo: method(undefined, SessionInfo),
@@ -284,7 +285,7 @@ export const Catalog = websites.thing('catalog', {
     },
     editDraft: {
       label: messages.message('draft'),
-      gives: ['saveCorrection', 'reviewSelection', 'sendSelection', 'sessionChanges', 'planApply', 'confirmApply', 'connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
+      gives: ['beginCorrection', 'saveCorrection', 'reviewSelection', 'sendSelection', 'sessionChanges', 'planApply', 'confirmApply', 'connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
       atLeast: participant,
       for: 'people',
     },

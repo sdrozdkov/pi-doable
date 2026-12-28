@@ -116,7 +116,7 @@ const Gateway = websites.local('gateway', {
   params: {},
   members: {
     validate: method(
-      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str() })) }),
+      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str(), previous: opt(str()) })) }),
       obj({ html: opt(str()), failure: opt(str()), pageFailed: opt(bool()) }),
     ),
     issue: method(
@@ -143,7 +143,8 @@ function denied() {
 }
 
 export default defineFacet((host) => {
-  const reviews = new Confirmations<{ selection: Static<typeof Selection> }>()
+  type ReviewPurpose = 'context' | 'correction'
+  const reviews = new Confirmations<{ selection: Static<typeof Selection>; purpose: ReviewPurpose }>()
   host.serve(Gateway, (_, self) => {
     const things = self.get(Things, {})
     const listener = self.open(
@@ -201,7 +202,7 @@ export default defineFacet((host) => {
         if (!drafts) return { failure: unavailable }
         try {
           const html = await drafts.validate(tree, paths, edit && ((pages, css) =>
-            snapshot(edit.input, edit.checkpoint, pages, css, edit.design)))
+            snapshot(edit.input, edit.checkpoint, pages, css, edit.design, edit.previous)))
           return html ? { html } : {}
         } catch (error) {
           if (error instanceof PreviewCapacity) return { failure: 'Preview is at capacity. Try again later without changing the website.' }
@@ -562,7 +563,7 @@ export default defineFacet((host) => {
           const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
           const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
           const paths = routePaths(input)
-          const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
+          const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design, previous: row.rendered } }, ctx)
           if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
           return withDraftLock(repo, async () => {
             if (await access(tick) !== repo) throw denied()
@@ -604,7 +605,7 @@ export default defineFacet((host) => {
         const surface = await things.answerOf({ workspace, thing: row.widget, callerKey }, ctx)
         if (!projectRole(member, 'participant') || surface?.depth !== 0 || !surface.ticks.includes('read')) throw denied()
         const ref = await ctx.get(WidgetKind.contract, { workspace, thing: row.widget as WidgetId })
-        const pick = ref.widgetState?.value.value.pick
+        const pick = ref.widgetState?.value.value[`pick:${row.checkpoint}`]
         if (association()?.checkpoint !== row.checkpoint || ref.newest?.value.version !== row.editVersion ||
             !pick || typeof pick !== 'object' || Array.isArray(pick) ||
             pick.checkpoint !== row.checkpoint || typeof pick.route !== 'string' || typeof pick.key !== 'string')
@@ -612,20 +613,26 @@ export default defineFacet((host) => {
         const input = row.revisions?.at(-1)?.input
         const field = input && resolveField(input, pick.route, pick.key)
         if (!field) throw denied()
-        const original = field.value
-        const { proposal } = pick
-        if (proposal !== undefined && (typeof proposal !== 'string' || !proposal.trim() || proposal.length > field.limit ||
-            /[\p{Bidi_Control}\p{Cs}\u0000-\u0008\u000b-\u001f\u007f]/u.test(proposal) || secret.test(proposal) || proposal === original))
-          throw invalid('args', 'Select editable text and enter different copy.')
         return {
           person: caller.person, project: row.project, session: workspace, id: row.id, checkpoint: row.checkpoint,
-          route: pick.route, key: pick.key, label: field.label, original, ...(proposal !== undefined ? { proposal } : {}),
+          route: pick.route, key: pick.key, label: field.label, original: field.value, limit: field.limit,
           message: `Selection only (no change requested): ${pick.route} · ${field.label}`,
         }
       }
-      function consume(reviewed: Static<typeof Selection>) {
+      async function requireCurrent(reviewed: Static<typeof Selection>, ctx: Parameters<typeof sessions.update>[1]) {
+        const current = await selection(ctx)
+        if (!isDeepStrictEqual({ ...current, review: reviewed.review }, reviewed))
+          throw forbidden('Selection changed. Review again.')
+        return current
+      }
+      function issueReview(current: Omit<Static<typeof Selection>, 'review'>, purpose: ReviewPurpose) {
+        const result = { ...current, review: uuidv7() }
+        reviews.set(result.review, { selection: result, purpose })
+        return result
+      }
+      function consume(reviewed: Static<typeof Selection>, purpose: ReviewPurpose) {
         const receipt = reviews.get(reviewed.review)
-        if (!receipt || receipt.expired() || !isDeepStrictEqual(receipt.selection, reviewed) ||
+        if (!receipt || receipt.expired() || receipt.purpose !== purpose || !isDeepStrictEqual(receipt.selection, reviewed) ||
             caller.kind !== 'person' || caller.person !== reviewed.person || workspace !== reviewed.session)
           throw forbidden('Review this selection again.')
         reviews.delete(reviewed.review)
@@ -727,7 +734,7 @@ export default defineFacet((host) => {
           const checkpoint = await git(repo, [...commitTree(caller.kind === 'person' ? caller.person : { session: workspace }), tree, '-p', base, '-m', summary])
           const ref = `refs/doable/first/${firstRequest(repo, workspace, null)}-edit/${checkpoint}`
           await git(repo, ['update-ref', ref, checkpoint])
-          const record = { base, request, checkpoint, actor: workspace, summary, time: new Date().toISOString() }
+          const record = { base, request, checkpoint, actor: correction ? 'person' as const : workspace, summary, time: new Date().toISOString() }
           await persist(current => {
             if (shared) current.sharedBase = base
             current.sessionDraft = true
@@ -1078,18 +1085,18 @@ export default defineFacet((host) => {
           return firstDraft(input, ctx, caller.person)
         },
         editSession: ({ checkpoint }, ctx) => render(checkpoint, ctx),
-        saveCorrection: async (reviewed, ctx) => {
-          if (caller.kind !== 'person' || reviewed.proposal === undefined) throw denied()
-          consume(reviewed)
-          const authorize = async () => {
-            if (!isDeepStrictEqual(reviewed, { ...await selection(ctx), review: reviewed.review })) throw forbidden('Selection changed. Review again.')
-          }
+        saveCorrection: async ({ selection: reviewed, proposal }, ctx) => {
+          consume(reviewed, 'correction')
+          const authorize = async () => { await requireCurrent(reviewed, ctx) }
           await authorize()
           const input = structuredClone(association()?.revisions?.at(-1)?.input)
           if (!input) throw denied()
           const field = resolveField(input, reviewed.route, reviewed.key)
           if (!field?.change || field.value !== reviewed.original) throw denied()
-          field.change(reviewed.proposal)
+          if (!proposal.trim() || proposal.length > field.limit || proposal === field.value || secret.test(proposal) ||
+              /[\p{Bidi_Control}\p{Cs}\u0000-\u0008\u000b-\u001f\u007f]/u.test(proposal))
+            throw invalid('args', 'Select editable text and enter different copy.')
+          field.change(proposal)
           if (checkValue(RevisionInput, input)) throw invalid('args', 'Unsupported correction.')
           const saved = await revise({
             id: reviewed.id, base: reviewed.checkpoint, request: uuidv7(),
@@ -1173,17 +1180,18 @@ export default defineFacet((host) => {
           rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && draftBelongsToSessionOrPerson(row, caller.person))),
         bound: () => self.derive([sessions.value], ([rows]) =>
           rows.some((row) => row.session === workspace && hasSharedWebsite(row))),
-        reviewSelection: async ctx => {
-          const result = { ...await selection(ctx), review: uuidv7() }
-          reviews.set(result.review, { selection: result })
-          return result
+        reviewSelection: async ctx => issueReview(await selection(ctx), 'context'),
+        beginCorrection: async (reviewed, ctx) => {
+          consume(reviewed, 'context')
+          const current = await requireCurrent(reviewed, ctx)
+          if (!current.limit) throw denied()
+          return issueReview(current, 'correction')
         },
         sendSelection: async (reviewed, ctx) => {
-          consume(reviewed)
+          consume(reviewed, 'context')
           const conversation = await ctx.get(AgentConversation, { session: sessionOf(workspace), conversation: ROOT_MAIN })
-          const current = await selection(ctx)
-          if (!conversation.submit || current.proposal !== undefined ||
-              !isDeepStrictEqual({ ...current, review: reviewed.review }, reviewed)) throw denied()
+          const current = await requireCurrent(reviewed, ctx)
+          if (!conversation.submit) throw denied()
           await conversation.submit({ parts: [current.message], to: 'agent', whenBusy: 'followUp', requestId: reviewed.review }, ctx)
           return null
         },
