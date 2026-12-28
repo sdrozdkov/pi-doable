@@ -105,6 +105,26 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const [query, search] = useState('')
   const [current, select] = useState('')
   const [recent, visit] = useState<string[]>([])
+  const [archived, showArchived] = useState(false)
+  async function archive(site: Static<typeof Card>) {
+    if (!create || action.pending) return
+    if (!site.archived && !window.confirm(
+      `Archive website ${site.name} · ${site.id}? Deployments remain live. Sessions, drafts and history are kept.`,
+    )) return
+    const result = await action.run(ctx => create.archiveWebsite({
+      id: site.id, version: site.version ?? '', action: site.archived ? 'restore' : 'confirmArchive',
+    }, ctx))
+    if (result.kind !== 'done') return
+    updated(result.value)
+    rename(undefined)
+    showArchived(false)
+    searchBox.current?.focus()
+  }
+  const [renaming, rename] = useState<Static<typeof Card>>()
+  function updated(card: Static<typeof Card>) {
+    setCards(old => old.map(site => site.id === card.id ? card : site))
+    refreshWebsites()
+  }
   const [list, setList] = useState(false)
   const searchBox = useRef<HTMLInputElement>(null)
   const summary = useId()
@@ -112,11 +132,13 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const returning = useRef<'results' | 'search' | null>(null)
   const [section, setSection] = useState('')
   function openWebsite(id: string, section = '') {
+    rename(undefined)
     setSection(section)
     visit(old => [id, ...old.filter(other => other !== id)])
     select(id)
   }
   function showResults() {
+    showArchived(false)
     returning.current = 'results'
     select('')
   }
@@ -136,8 +158,9 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   useLeaveGuard('brief', editing && !!create && briefDirty)
   async function load() {
     if (!browse) return
+    rename(undefined)
     setState('loading')
-    const result = await action.run((ctx) => browse.find({ query: '' }, ctx))
+    const result = await action.run((ctx) => browse.find({ query: '', includeArchived: true }, ctx))
     if (result.kind === 'done') {
       setCards(result.value)
       if (current && !result.value.some(site => site.id === current)) select('')
@@ -157,7 +180,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
         }
       }
       const chosen = await action.run((ctx) => browse.focus(ctx))
-      if (chosen.kind === 'done' && result.value.some((s) => s.id === chosen.value))
+      if (chosen.kind === 'done' && result.value.some((s) => s.id === chosen.value && (!s.archived || info.kind === 'done' && info.value.id === s.id)))
         openWebsite(chosen.value)
       setState('ready')
     } else setState('failed')
@@ -166,11 +189,12 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     void load()
   }, [!!browse])
   if (!browse) return null
-  const selected = cards.find((s) => s.id === session?.selected)
+  const selected = cards.find((s) => !s.archived && s.id === session?.selected)
   const creating = editing && !!create
-  const filtered = cards.filter(matchesWebsite(query))
+  const visible = cards.filter(site => !!site.archived === archived)
+  const filtered = visible.filter(matchesWebsite(query))
   const alternatives = [...new Set([...recent, ...cards.map(site => site.id)])]
-    .filter(id => id !== current).slice(0, 6)
+    .filter(id => id !== current && cards.some(site => site.id === id && !site.archived)).slice(0, 6)
   return (
     <section className={styles.library}>
       <div className={styles.row}>
@@ -309,7 +333,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   const site = cards.find(card => card.id === id)
                   return site && <Menu.Item key={id} onClick={() => openWebsite(id)}>{site.name} · {id}</Menu.Item>
                 })}
-                <Menu.Item onClick={() => { returning.current = 'search'; select(''); search('') }}>Search websites</Menu.Item>
+                <Menu.Item onClick={() => { returning.current = 'search'; showArchived(false); select(''); search('') }}>Search websites</Menu.Item>
                 {navigation.canStart && <Menu.Item disabled={navigation.pending} onClick={() => navigation.start()}>New website</Menu.Item>}
                 <Menu.Item onClick={showResults}>All websites</Menu.Item>
               </Menu.Popup></Menu.Positioner></Menu.Portal>
@@ -319,13 +343,34 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
             <div className={styles.row}>
               <span role="status">
                 {state !== 'ready' ? null : filtered.length
-                  ? `${filtered.length} of ${cards.length} ${cards.length === 1 ? 'website' : 'websites'}`
-                  : query ? 'No matching websites.' : create ? 'Create your first website' : 'No shared websites yet.'}
+                  ? `${filtered.length} of ${visible.length} ${visible.length === 1 ? 'website' : 'websites'}`
+                  : query ? 'No matching websites.' : archived ? 'No archived websites.' : create ? 'Create your first website' : 'No shared websites yet.'}
               </span>
               {query && <button onClick={() => { search(''); searchBox.current?.focus() }}>Clear search</button>}
+              {(archived || cards.some(site => site.archived)) && <button aria-pressed={archived}
+                onClick={() => { rename(undefined); showArchived(!archived) }}>Archived websites</button>}
               <button aria-pressed={!list} onClick={() => setList(false)}>Grid</button>
               <button aria-pressed={list} onClick={() => setList(true)}>List</button>
             </div>
+            {renaming && create && <form key={renaming.id} className={styles.row}
+              onKeyDown={e => { if (e.key === 'Escape') { rename(undefined); searchBox.current?.focus() } }}
+              onSubmit={async e => {
+                e.preventDefault()
+                const name = String(new FormData(e.currentTarget).get('name')).trim()
+                const result = await action.run(ctx => create.renameWebsite({
+                  id: renaming.id, version: renaming.version ?? '', name,
+                }, ctx))
+                if (result.kind !== 'done') return
+                updated(result.value)
+                rename(undefined)
+                searchBox.current?.focus()
+              }}>
+              <label>Display name · {renaming.id}
+                <input autoFocus required pattern=".*\S.*" name="name" maxLength={80} defaultValue={renaming.name} />
+              </label>
+              <button disabled={action.pending}>Save name</button>
+              <button type="button" onClick={() => { rename(undefined); searchBox.current?.focus() }}>Cancel</button>
+            </form>}
             <div className={list ? styles.list : styles.grid}>
               {filtered.map(site => (
                 <div key={site.id} className={styles.entry}>
@@ -338,6 +383,10 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   <Menu.Root>
                     <Menu.Trigger aria-label={`Actions for ${site.name} · ${site.id}`}><MoreHorizIcon /></Menu.Trigger>
                     <Menu.Portal><Menu.Positioner align="end"><Menu.Popup>
+                      {create && !site.archived && <Menu.Item onClick={() => rename(site)}>Rename</Menu.Item>}
+                      {create && <Menu.Item disabled={action.pending} onClick={() => archive(site)}>
+                        {site.archived ? 'Restore website' : 'Archive website'}
+                      </Menu.Item>}
                       <Menu.Item onClick={() => openWebsite(site.id, 'sessions')}>Website sessions</Menu.Item>
                       {held.can.reviewSite && <Menu.Item onClick={() => openWebsite(site.id, 'comments')}>Comments and history</Menu.Item>}
                       {held.can.launchSite && <Menu.Item onClick={() => openWebsite(site.id)}>Preview and releases</Menu.Item>}
@@ -356,6 +405,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               <header className={styles.row}>
                 <div>
                   <h2>{website.name}</h2>
+                  {website.archived && <span>Archived website · </span>}
                   <span>{website.brand} · {website.id} · {website.designSystem}</span>
                 </div>
               </header>
@@ -369,7 +419,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                     designs={designs}
                     updated={(card) => {
                       setLaunch(undefined)
-                      setCards((old) => old.map((s) => (s.id === card.id ? card : s)))
+                      setCards((old) => old.map((s) => (s.id === card.id ? { ...s, designSystem: card.designSystem, warning: card.warning } : s)))
                     }}
                   />
                   {website.warning && <p>{website.warning}</p>}

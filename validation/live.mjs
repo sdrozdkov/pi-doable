@@ -434,7 +434,7 @@ try {
       ? './rollback.mjs'
       : process.env.PUBLISH_FLOW === 'production'
         ? './production.mjs'
-        : ['1', 'bindings'].includes(process.env.PUBLISH_FLOW)
+        : ['1', 'bindings', 'identity'].includes(process.env.PUBLISH_FLOW)
           ? './publish.mjs'
           : integrations ? './integrations.mjs' : './drafts.mjs'
     await (await import(flow)).draftFlow({

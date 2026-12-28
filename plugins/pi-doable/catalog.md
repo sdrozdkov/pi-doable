@@ -158,3 +158,19 @@ WEBSITE_SESSIONS=1 timeout -k 5 90 sh validation/catalog.sh
 ```
 
 `validation/discovery.mjs` checks distinct empty states, retry after disconnecting the synthetic repository, custom Pi semantic colors, duplicate names, padded brand filtering, focused grid/list descriptions in Chromium’s accessibility tree, keyboard focus through Retry and Switch website → Search websites, return focus, menus, unsent feedback and release history. Canceling New website with a hidden comment leaves the note intact; clearing it permits a single new session. It checks two columns vs stacked cards at 1280 and 375 CSS px (Editor and touch-emulated Viewer), rejects a saved draft version as a capture source and, when enabled, decodes a nonuniform 512×320 screenshot and a 24px favicon. `validation/sessions.mjs` drags Pi's real Chat split, then the sidebar divider on the standalone Websites page, and exercises Grid → List → website in the narrowed pane. The authenticated operation test reports cold/warm times and checks stale and revoked reads. Example with cached Docker layers: 3.58 s first capture vs 45 ms repeated read; not a latency guarantee. Without capture configuration the image operation test skips. This does not test physical phones, remote favicons, or private Edit/Widget rendering.
+
+### Rename, archive and restore
+
+In Grid or List, use the actions menu beside the website ID. Participants and above with the catalog’s human Create website permission can **Rename** or confirm **Archive website**. Deployments remain live. This is organization, not access revocation: project readers can toggle **Archived websites**, search there and open sessions, Preview and release history with their normal permissions. Use **Restore website** in that menu to return it to discovery. Refresh other open catalogs after changes. A stale change requires a refresh and a fresh decision.
+
+The validated shared manifest supplies the initial name. Catalog overrides and archive state are saved in Pi alongside the session associations, keyed by stable website ID; keep the same catalog and include Pi state in backups. Names do not change native session titles, source, brand, target routes or private drafts. Archived IDs remain occupied. Bound sessions still open their own website. No new chat actions or deployment grants.
+
+From the repository root with the above prerequisites (Pi Roam 1.12, Node 26, Chromium, Docker Compose for the final command), use disposable test hosts only:
+
+```sh
+(cd plugins/pi-doable && timeout -k 5 60 node --import @earendil-works/pi-roam/v1/testing/register --test test/identity.test.ts)
+WEBSITE_SESSIONS=discovery timeout -k 5 90 sh validation/catalog.sh
+DRAFTS=1 PUBLISH_FLOW=identity timeout -k 5 210 sh validation/catalog.sh
+```
+
+The first checks concurrent writes, denied requests and discovery. The second covers rename, stale confirmation from another tab, cancellation, reload, saved draft, Viewer history and recovery. The last confirms a synthetic local staging release, renames and archives the website, compares release receipts and Git refs, opens archived history and reloads the exact original staging URL. No external target is used.

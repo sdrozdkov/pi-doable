@@ -108,6 +108,35 @@ async function run({
   await tab.waitForLoadState('networkidle')
   assert.match(tab.url(), /https:\/\/s-/)
   assert.equal((await b.page.goto(tab.url())).status(), 403)
+  if (process.env.PUBLISH_FLOW === 'identity') {
+    const route = tab.url()
+    const published = refs()
+    await server.host.root(async c => {
+      const sites = await c.get(Catalog.contract, { workspace: a.workspace, thing })
+      const id = 'open-studio'
+      const history = () => sites.releases({ id, target: 'staging' }, c)
+      const live = await history()
+      assert.equal(live.length, 1)
+      assert(live[0].routed)
+      const site = await sites.renameWebsite({ id, version: '', name: 'Book arts' }, c)
+      await sites.select({ id }, c)
+      assert.equal(await sites.focus(c), id)
+      await sites.archiveWebsite({ id, version: site.version, action: 'confirmArchive' }, c)
+      assert.deepEqual(await history(), live)
+      assert.equal(await sites.focus(c), '', 'temporary selection must not reopen an archived website')
+    }, ctx, { principal: { kind: 'person', person: a.person, name: a.role } })
+    await v.page.reload()
+    await button(v, 'Archived websites').click()
+    await button(v, 'Open Book arts · open-studio').click()
+    await button(v, 'Staging releases').click()
+    await v.page.getByText('Current route', { exact: true }).waitFor()
+    assert.equal(refs(), published)
+    await tab.reload()
+    await tab.getByRole('heading', { name: 'Saturday print club' }).waitFor()
+    assert.equal(tab.url(), route)
+    console.log('PASS archived website retains exact staging route, release history and shared source')
+    return
+  }
   if (bindings) {
     const published = refs()
     await heading.fill('Not ready for staging')
