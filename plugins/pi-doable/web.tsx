@@ -91,7 +91,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const action = useAction(held)
   const browse = held.can.browse
   const create = held.can.createSite
-  // A search or the creation form can unmount a card while its preview stays open.
+  // Search preserves local draft fields but reopens reviews against a fresh snapshot.
   const [pins, setPins] = useState(new Map<string, string>())
   const [launch, setLaunch] = useState<{ id: string; ticket: Static<typeof Ticket> }>()
   useEffect(() => {
@@ -136,11 +136,11 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     void load(true)
   }, [!!browse])
   if (!browse) return null
-  const filtered = cards.filter((s) =>
+  const filtered = new Set(cards.filter((s) =>
     exact
       ? s.id === query
       : [s.name, s.id, s.brand].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
-  )
+  ))
   return (
     <section className={styles.library}>
       <div className={styles.row}>
@@ -230,60 +230,79 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
             />
             <button onClick={() => load(true)}>Refresh</button>
           </div>
-          {filtered.length === 0 && <p>{action.pending ? 'Loading…' : 'No matching sites.'}</p>}
-          {filtered.map((site) => (
-            <article key={site.id}>
-              <small>Shared revision · {site.id}</small>
-              <h2>{site.name}</h2>
-              <div>
-                {site.brand} / {site.designSystem}
+          <div className={styles.row}>
+            <span role="status">
+              {filtered.size
+                ? `${filtered.size} of ${cards.length} sites`
+                : action.pending ? 'Loading…' : query ? 'No matching sites.' : 'No sites yet.'}
+            </span>
+            {query && <button onClick={() => search('')}>All sites</button>}
+          </div>
+          {cards.map((site) => (
+            <article key={site.id} hidden={!filtered.has(site)}>
+              <header className={styles.row}>
+                <div>
+                  <h2>{site.name}</h2>
+                  <span>{site.brand} · {site.id} · {site.designSystem}</span>
+                </div>
+                {!exact && <button onClick={() => search(site.id, true)}>Focus site</button>}
+              </header>
+              <div className={styles.workbench}>
+                <section className={styles.shared}>
+                  <strong>Shared revision</strong>
+                  <Adoption
+                    key={site.designSystem}
+                    site={site}
+                    held={held}
+                    designs={designs}
+                    updated={(card) => {
+                      setLaunch(undefined)
+                      setCards((old) => old.map((s) => (s.id === card.id ? card : s)))
+                    }}
+                  />
+                  {site.warning && <p>{site.warning}</p>}
+                  {held.can.launchSite && (launch?.id === site.id ? (
+                    <a
+                      href={`${launch.ticket.origin}/_preview/launch#${launch.ticket.code}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setTimeout(() => setLaunch(undefined), 0)}
+                    >
+                      Open preview in new tab
+                    </a>
+                  ) : (
+                    <button
+                      disabled={action.pending}
+                      onClick={async () => {
+                        const result = await action.run((ctx) =>
+                          held.can.launchSite!.prepare({ id: site.id }, ctx),
+                        )
+                        if (result.kind === 'done') setLaunch({ id: site.id, ticket: result.value })
+                      }}
+                    >
+                      {action.pending ? 'Preparing…' : 'Prepare preview'}
+                    </button>
+                  ))}
+                  {filtered.has(site) && <ReviewPanel
+                    key={'review:' + workspace}
+                    held={held}
+                    id={site.id}
+                    pinned={pins.get(`${workspace}:${site.id}`)}
+                    pin={(revision) =>
+                      setPins((old) => new Map(old).set(`${workspace}:${site.id}`, revision))
+                    }
+                    prepared={launch?.id === site.id ? launch.ticket : undefined}
+                  />}
+                </section>
+                <DraftEditor production={production} key={workspace} held={held} id={site.id} />
               </div>
-              <Adoption
-                key={site.designSystem}
-                site={site}
-                held={held}
-                designs={designs}
-                updated={(card) => {
-                  setLaunch(undefined)
-                  setCards((old) => old.map((s) => (s.id === card.id ? card : s)))
-                }}
-              />
-              <p>{site.warning}</p>
-              {launch?.id === site.id ? (
-                <a
-                  href={`${launch.ticket.origin}/_preview/launch#${launch.ticket.code}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setTimeout(() => setLaunch(undefined), 0)}
-                >
-                  Open preview in new tab
-                </a>
-              ) : (
-                <button
-                  disabled={action.pending}
-                  onClick={async () => {
-                    const result = await action.run((ctx) =>
-                      held.can.launchSite!.prepare({ id: site.id }, ctx),
-                    )
-                    if (result.kind === 'done') setLaunch({ id: site.id, ticket: result.value })
-                  }}
-                >
-                  {action.pending ? 'Preparing…' : 'Prepare preview'}
-                </button>
+              {held.can.launchSite && (
+                <footer className={styles.targets}>
+                  <small>Deployment targets</small>
+                  <DeploymentLink held={held} id={site.id} target="staging" />
+                  {production && <DeploymentLink held={held} id={site.id} target="production" />}
+                </footer>
               )}
-              <DeploymentLink held={held} id={site.id} target="staging" />
-              {production && <DeploymentLink held={held} id={site.id} target="production" />}
-              <ReviewPanel
-                key={'review:' + workspace}
-                held={held}
-                id={site.id}
-                pinned={pins.get(`${workspace}:${site.id}`)}
-                pin={(revision) =>
-                  setPins((old) => new Map(old).set(`${workspace}:${site.id}`, revision))
-                }
-                prepared={launch?.id === site.id ? launch.ticket : undefined}
-              />
-              <DraftEditor production={production} key={workspace} held={held} id={site.id} />
             </article>
           ))}
         </>

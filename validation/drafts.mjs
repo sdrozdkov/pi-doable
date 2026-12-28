@@ -126,6 +126,11 @@ export async function draftFlow({
   await button(a, 'Review suggestion').click()
   assert.equal(await heading(a).inputValue(), 'Ink on paper')
   await heading(b).fill('Bookbinding by hand')
+  await button(b, 'Focus site').click()
+  await b.page.getByLabel('Search sites').fill('unmatched')
+  await b.page.getByText('No matching sites.').waitFor()
+  await button(b, 'All sites').click()
+  assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
   for (const p of [a, b]) {
     await p.page.getByRole('combobox', { name: 'Target', exact: true }).selectOption('staging')
     assert.ok(await button(p, 'Check release').isDisabled())

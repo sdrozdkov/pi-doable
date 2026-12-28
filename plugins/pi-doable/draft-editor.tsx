@@ -47,6 +47,8 @@ export function DraftEditor({ held, id, production }: Props & { production: bool
   if (!draft)
     return (
       <div className={styles.draft}>
+        <strong>Session draft</strong>
+        <p>Changes stay in this session until published.</p>
         <button className={styles.primary} disabled={action.pending} onClick={open}>
           Edit session draft
         </button>
@@ -98,7 +100,7 @@ export function DraftEditor({ held, id, production }: Props & { production: bool
         </button>
       </div>
       <p>
-        Only you · Based on {draft.base.slice(0, 8)}
+        Based on {draft.base.slice(0, 8)}
         {draft.base !== draft.shared && ` · Shared now ${draft.shared.slice(0, 8)}`}
       </p>
       {ticket ? (

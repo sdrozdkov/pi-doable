@@ -3,7 +3,10 @@
   overflow: auto;
   min-width: 0;
   padding: 18px;
-  max-width: 760px;
+  max-width: 1120px;
+  container-type: inline-size;
+  --line: color-mix(in srgb, currentColor 16%, transparent);
+  --surface: color-mix(in srgb, currentColor 4%, transparent);
   margin-inline: auto;
   overflow-wrap: anywhere;
   color: var(--semantic-color-text-primary);
@@ -15,8 +18,8 @@
   letter-spacing: -0.7px;
 }
 .library h2 {
-  font-size: 22px;
-  margin: 6px 0 0;
+  font-size: 19px;
+  margin: 0;
 }
 .library p,
 .library small {
@@ -30,11 +33,77 @@
   font-size: 11px;
 }
 .library article {
-  border-radius: 16px;
+  border-radius: 12px;
+  margin: 16px 0;
+  border: 1px solid var(--line);
+}
+.library article > header {
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--surface);
+  border-radius: 12px 12px 0 0;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.library header span,
+.library > .row [role=status] {
+  color: var(--semantic-color-text-secondary);
+  font-size: 13px;
+}
+.workbench {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+.shared, .workbench > .draft, .targets {
+  min-width: 0;
   padding: 16px;
-  margin: 12px 0;
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  background: color-mix(in srgb, #12aa80 5%, transparent);
+}
+.workbench > .draft, .targets > .draft {
+  margin: 0;
+  border: 0;
+}
+.workbench > .draft {
+  border-inline-start: 1px solid var(--line);
+}
+.shared > strong {
+  display: block;
+  margin-bottom: 12px;
+}
+.targets {
+  display: flex;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  gap: 12px 24px;
+}
+.targets > small {
+  flex-basis: 100%;
+  margin: 0;
+}
+.targets > .draft {
+  flex: 1 1 340px;
+  padding: 0;
+  min-width: 0;
+}
+.targets .row {
+  justify-content: start;
+  margin: 0;
+}
+.library > form {
+  max-width: 660px;
+  margin: auto;
+}
+.library :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+@container (width < 682px) {
+  .workbench > .draft {
+    border-inline-start: none;
+    border-top: 1px solid var(--line);
+  }
+  .library article > header, .shared, .workbench > .draft, .targets {
+    padding: 12px;
+  }
 }
 .row {
   display: flex;
@@ -53,7 +122,7 @@
 .library a {
   display: block;
   box-sizing: border-box;
-  border-radius: 10px;
+  border-radius: 8px;
   min-height: 42px;
   padding: 9px 14px;
   border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
@@ -74,7 +143,8 @@
 .library summary {
   cursor: pointer;
   font-weight: 600;
-  white-space: nowrap;
+  white-space: normal;
+  max-width: 100%;
 }
 .library button:hover {
   background: color-mix(in srgb, #12aa80 15%, transparent);
@@ -119,7 +189,7 @@
   min-height: 42px;
   font-size: 15px;
   border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 8px;
   color: inherit;
   background: transparent;

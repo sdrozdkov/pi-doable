@@ -1,0 +1,56 @@
+# Websites in Pi Roam
+
+**Target experience, not a description of shipped features.** [Product requirements](../../SPEC.md) · [Audit](../research/current-ui-audit.md) · [Onlook sources](../research/onlook-ui-ux.md) · [Rollout](../roadmap.md)
+
+A marketer types “Make a registration website for our September workshop”, sees the page beside the conversation, picks its headline and asks for a shorter version. They open Preview to try the registration form. Nobody has to name a repository, complete a brief form, or deploy to see the result.
+
+## Where work happens
+
+```text
+Pi navigation          Native session                 Edit · native HTML Widget
+Websites      +        September workshop            Home ▾   Desktop Tablet Mobile  ⛶
+ ▾ Workshop            You: Make registration…        ─────────────────────────────────
+   + New session       Pi: First draft ready.         [Rendered navigation            ]
+   First version       [Open Edit]                    [Selected: Hero / Heading       ]
+   Try new copy                                       [Registration form · inactive   ]
+                       You: Shorten the heading.
+Other sessions         [Native composer         ]      [Send selection to Pi]  Preview ↗
+```
+
+The diagram shows placement, not a new shell. Use Pi's existing sidebar, session transcript, composer, attachments, side pane and resizing. The Pi-owned controls around Edit perform privileged actions, **not** the widget document. Preview above denotes the adjacent trusted launch action; if the host cannot place it there, use the existing native website action. Keep current Publish and history accessible outside the widget. No separate browser extension, additional chat, custom dashboard, campaign container or permanent inspector.
+
+### Discovery
+
+- **Websites** in the project menu opens the searchable catalog. Use a supported rail contribution for expandable website rows. Expand to see accessible associated sessions, most recent first, and **New session** where authorized. Reuse native rename/archive behavior for sessions. Do not move unrelated sessions or expose private session names to other members.
+- First use: “Create your first website” and **New website** if allowed. Show a distinct read-only empty state, loading, no results with **Clear search**, and a retryable load error. No automatic agent execution.
+- Grid: responsive columns of shared-revision screenshots. List: compact rows with favicons. Both show name, last shared change, relevant release status and an accessible overflow menu. Search by name, brand or ID. Use a neutral fallback for missing images. Generate thumbnails from the authorized **shared** revision in isolation, key by project, website, revision and route; serve with access checks, invalidate on change, and never use a private draft or expose preview tickets. A failed capture must not block discovery. Screenshots are for discovery only.
+- Selecting a website collapses the catalog, exposes its sessions and shared actions; do not silently create a draft or open someone else's session. Choosing a session resumes that conversation. A compact switcher lists recent websites, search, **New website** and **All websites**. Preserve current work when navigating away. Put design system, integrations, comments, version history and settings under contextual actions, not inside every row.
+- **Rename** changes display name, not identity, links or target. Confirm **Archive website** explicitly and explain that releases stay live. Hide from default search and navigation, retain authorized archived lookup, sessions, checkpoints, history and recovery controls. No implicit unpublish, delete or archive of Pi sessions.
+
+### Start and return
+
+| Action | Observable result |
+|---|---|
+| New website | Start a native unbound creation session with a short prompt hint and optional references. No empty shared website. Bind once on successful creation; retry in the same session on failure. |
+| New session under a website | Bind to exactly that website; start from the latest shared revision, not another person's draft or a deployed release. |
+| Resume | Restore conversation and the caller's own saved draft, route and viewport. Resume an idle runtime on demand. Never replace an older draft with newer shared work. |
+| Open by name | Resolve only authorized matches; disambiguate duplicates. Offer the associated session rather than silently rebinding an already bound session. |
+| Viewer | Browse shared work, open authorized Preview and comment on a specific revision; no generation, private draft, agent-send or deployment privileges. |
+
+A website can have many sessions. Each established website session references exactly one website by stable project-local identity. The relationship is not permission to see another person's draft. Existing general sessions remain unbound. Do not infer associations from titles.
+
+### Edit and Preview
+
+[Generation](ai-website-generation.md) updates the source. [Edit rendering](edit-rendering.md) shows the result. Open Edit beside chat after the first successful generation or explicit open. Update the same authorized surface; if closed, offer Pi's native reference without forcing it back. No screenshots, forms, preview credentials or custom agent controls in the transcript. Preserve ordinary conversation. Show only real progress and avoid duplicate messages.
+
+**Preview ↗** launches the running draft or explicitly selected shared revision on its authenticated origin. Name the source before launch. Resume automatically after idle; honor the separate user gesture to redeem a short-lived link when required. On expiry prepare a new grant. Never substitute staging, another draft or a public URL. Real navigation, scripts and approved test integrations work here; avoid production effects. Retain hot reload and route/scroll where practical. Separate application failures (**Retry**, **Ask Pi to fix** for authorized editors) from infrastructure failures (**Retry**, diagnostics). Preserve edits and do not send diagnostics automatically.
+
+### Shared work and recovery
+
+In a later milestone, **Apply changes** explicitly confirms an exact draft-to-shared candidate without deploying. Show the base, newer shared work and a readable change summary. Reconcile compatible edits in a candidate, never in place. Explain overlapping edits by page/section and request resolution. Recheck the shared head atomically; a changed candidate needs fresh confirmation. **Publish** from a draft remains possible without a prior Apply. Keep revision-pinned review and existing release controls available during rollout. Distinguish **Session changes**, **Website versions** and **Releases** in History. Restoring one must not silently restore another.
+
+### Appearance and acceptance
+
+Use Pi's current Elanor semantic tokens and native components, including user theme customizations. No plugin accent, hardcoded theme, decorative panel stack, custom notifications or brand leakage into Pi. Website content retains its own design. Use Pi menus, pending states and `ErrorLine`; announce local success inline only when the change is not obvious. Preserve keyboard focus, meaningful accessible names, Escape dismissal and reduced motion.
+
+Test real Pi at desktop and 375 CSS px plus a narrow split pane. Native pane switching replaces a compressed three-column layout. No clipped primary actions, hover-only menus or horizontal shell scrolling. Verify grid/list, missing thumbnails, two similar names, two people in one session, two parallel sessions, archive with a live release, closing Edit during generation, stale review, Preview expiry and revocation. Verify a customized Pi theme without changing website CSS.
