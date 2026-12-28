@@ -66,7 +66,7 @@ export default defineFacet((_, self) => {
       }),
       defineTool({
         name: 'find',
-        description: 'Search catalog names or identifiers.',
+        description: 'Search catalog names, brands or identifiers.',
         parameters: obj({ catalog, query: str() }),
         structuredOutputSchema: arr(Card),
         replay: 'safe',

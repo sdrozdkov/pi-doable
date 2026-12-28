@@ -202,6 +202,8 @@ export const Catalog = websites.thing('catalog', {
     startSession: method(obj({ id: opt(str({ min: 1 })) }), WorkspaceId),
     focus: method(undefined, str()),
     prepare: method(obj({ id: str() }), Ticket),
+    thumbnail: method(obj({ id: str(), revision: str() }), obj({ image: opt(str()), icon: opt(str()) })),
+    discovery: method(obj({ id: str() }), obj({ revision: str(), changed: opt(str()), live: arr(str()) })),
     find: method(obj({ query: str() }), arr(Card)),
     create: method(Brief, Card),
     publishDesign: method(obj({ source: str({ max: 180000 }) }), Design),
@@ -250,7 +252,7 @@ export const Catalog = websites.thing('catalog', {
     },
     launchSite: {
       label: messages.message('prepare'),
-      gives: ['prepare', 'openStaging', 'openProduction', 'productionEnabled', 'releases'],
+      gives: ['thumbnail', 'discovery', 'prepare', 'openStaging', 'openProduction', 'productionEnabled', 'releases'],
       atLeast: viewer,
       for: 'people',
     },

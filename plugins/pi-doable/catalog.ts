@@ -46,6 +46,15 @@ export function validate(m: Manifest, id: string) {
   if (m.designSystem && m.designSystem !== 'starter@1.0.0') validateDesignPin(m.designSystem)
   return { id, name: m.name, brand: m.brand, designSystem: m.designSystem ?? independentDesign, warning }
 }
+// Discovery reads one visible card at a time. Validate the same manifest as
+// listWebsites without scanning every site again for each card in the grid.
+export async function sharedCardRevision(repo: string, id: string) {
+  if (!slug.test(id) || id.length > 48) throw Error('Invalid website')
+  const revision = await git(repo, ['rev-parse', 'HEAD'])
+  validate(JSON.parse(await git(repo, ['show', `${revision}:sites/${id}/landing.json`])), id)
+  return revision
+}
+
 export async function listWebsites(repo: string, revision?: string) {
   revision ??= await git(repo, ['rev-parse', 'HEAD'])
   const paths = await git(repo, ['ls-tree', '-r', '--name-only', revision, 'sites/'])

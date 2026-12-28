@@ -1,4 +1,4 @@
-import { createWebsite } from './navigation.mjs'
+import { createWebsite, openWebsite } from './navigation.mjs'
 import assert from 'node:assert/strict'
 
 async function dismissUnsavedWarning(trigger) {
@@ -38,6 +38,7 @@ export async function websiteSessions({ page, url, restart }) {
   assert.equal(await page.getByRole('button', { name: 'Create from brief' }).count(), 0)
   console.log('PASS creation binds across restart')
   await page.goto(url)
+  await openWebsite(page, 'Studio')
   await page.getByRole('heading', { name: 'Studio' }).waitFor()
   const edit = page.getByRole('button', { name: 'Edit session draft' })
   assert.equal(await edit.count(), 0, 'project cannot edit a session draft')
@@ -127,8 +128,26 @@ export async function websiteSessions({ page, url, restart }) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1280)
   await entry.click()
   await edit.waitFor()
-  console.log('PASS narrow desktop Chat split → Website → Edit session draft')
+  await page.getByRole('button', { name: 'All websites', exact: true }).click()
+  const tile = page.getByRole('button', { name: 'Open Studio · studio', exact: true })
+  await tile.waitFor()
+  await page.setViewportSize({ width: 800, height: 812 })
+  const railDivider = page.getByRole('separator', { name: 'Resize the sidebar' })
+  const handle = await railDivider.boundingBox()
+  await page.mouse.move(handle.x + handle.width / 2, mid)
+  await page.mouse.down()
+  await page.mouse.move(505, mid, { steps: 20 })
+  await page.mouse.up()
+  const edge = (await railDivider.boundingBox()).x
+  const bounds = await tile.boundingBox()
+  console.log('split catalog', edge, bounds)
+  assert(edge > handle.x && 800 - edge <= 402 && bounds.x >= edge && bounds.x + bounds.width <= 800)
+  await page.getByRole('button', { name: 'List', exact: true }).click()
+  await tile.press('Enter')
+  await edit.waitFor()
+  console.log('PASS narrow desktop Chat split → Website → List → Edit session draft')
 
+  await page.setViewportSize({ width: 1280, height: 812 })
   // Archive the current Studio session, then replace it for the two-session replay.
   await page.goto(active)
   await edit.click()
@@ -170,6 +189,7 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   await as(editor, first, async (_, c) => {
     await (await c.get(Workspace, { workspace: first })).setName({ name: 'First concept' }, c)
   })
+  await openWebsite(page, 'Studio')
   const article = page.getByRole('article')
   await article.getByText('Website sessions').click()
   const link = article.getByRole('button', { name: 'First concept' })
@@ -244,6 +264,7 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   assert(!(await mine()).some((row) => row.session === second))
   await page.goto(url)
   const card = page.getByRole('article').filter({ hasText: '· studio ·' })
+  await openWebsite(page, 'Studio')
   await card.getByText('Website sessions').click()
   await card.getByRole('button', { name: 'First concept' }).waitFor()
   assert.equal(await page.getByText('Private sketch', { exact: true }).count(), 0)

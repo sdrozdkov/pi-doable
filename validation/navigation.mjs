@@ -72,3 +72,12 @@ export async function checkExpiredMiddleClick(prepare, link) {
   await link.waitFor({ state: 'hidden' })
   assert.equal(context.pages().length, tabs)
 }
+
+export async function openWebsite(page, name) {
+  const search = page.getByRole('searchbox', { name: 'Search websites' })
+  await search.waitFor()
+  const all = page.getByRole('button', { name: 'All websites', exact: true })
+  if (await all.isVisible()) await all.click()
+  await search.fill(name)
+  await page.getByRole('button', { name: `Open ${name} · ` }).click()
+}

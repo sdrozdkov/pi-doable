@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, copyFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
-import { createWebsite } from './navigation.mjs'
+import { createWebsite, openWebsite } from './navigation.mjs'
 
 async function run({
   previews: [a, b, v],
@@ -97,6 +97,7 @@ async function run({
   await a.page.getByText('Published to staging.').scrollIntoViewIfNeeded()
   await shot(a.page, 'released-phone')
   await v.page.goto(v.path)
+  await openWebsite(v.page, 'Open Studio')
   await button(v, 'Prepare staging').waitFor()
   assert.equal(await button(v, 'Edit session draft').count(), 0)
   assert.equal(await button(v, 'Check release').count(), 0)

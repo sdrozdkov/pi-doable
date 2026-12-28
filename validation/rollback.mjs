@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { recoveryDrill } from './restore.mjs'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
-import { createWebsite } from './navigation.mjs'
+import { createWebsite, openWebsite } from './navigation.mjs'
 
 function running(digest) {
   const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
@@ -41,7 +41,7 @@ export async function draftFlow({
   const open = async (name, heading) => {
     const { page, context } = viewer
     await page.goto(viewer.path)
-    await page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
+    await openWebsite(page, name)
     await button(page, 'Prepare production').click()
     const link = page.getByRole('link', { name: 'Open production in new tab' })
     const [tab] = await Promise.all([context.waitForEvent('page'), link.click()])
@@ -93,7 +93,7 @@ export async function draftFlow({
     )
     const name = 'Open Studio',
       heading = 'Saturday print club'
-    const selectWebsite = (name) => page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
+    const selectWebsite = (name) => openWebsite(page, name)
     const create = async (name) => {
       await page.goto(editor.path)
       await createWebsite(page, name, 'Small group workshops every Saturday. Materials included.')

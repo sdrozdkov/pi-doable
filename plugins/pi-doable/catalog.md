@@ -127,3 +127,34 @@ For a deeper upgrade check, repeat with disposable data in both the baseline wor
 2. Save three distinct drafts: one Participant in two sessions, the other in the first session. Record each draft including its base and version. Capture the review and both targets’ release histories, including any blocked and rollback records. Use a populated disposable fixture to check nonempty history; do not publish to a real target.
 3. Reload the same project with the current plugin and starter. Search as the Viewer with `LANDING SITES`. Compare the entire card, grants, review, drafts and ordered histories with the originals, including historical messages. HEAD must not move.
 4. Create a sibling, reload and check both cards. The original subtree hash and histories must be unchanged, the lockfile must include the original importer, and the sibling must have empty history. Only the shared revision should change in the drafts. Save with a pre-upgrade version and check that neither HEAD nor the other Participant’s copy changes.
+
+## Discovery and optional Shared revision screenshots
+
+Search by name, brand or ID. Grid and List show shared changes and the targets with a live route (not a claim that the latest change is deployed). Open the card, or use its actions menu to reach sessions, feedback/history or Preview and releases. **Switch website** offers recently visited websites first. **All websites** returns to the results without discarding open forms. Selecting a card doesn't create a draft. Refresh to pick up changes made elsewhere.
+
+For images, the Owner installs `renderer/` alongside `starter/` **outside editable folders**. Run `npm ci --ignore-scripts` in `renderer/`. Provide a maintained, sandbox-capable Chromium installation (tested with Chromium headless shell on macOS). Set these absolute paths on the Pi server and restart:
+
+```sh
+export PI_DOABLE_CAPTURE=/owner/pi-doable/renderer/render.mjs
+export PI_DOABLE_CHROME=/owner/bin/chrome-headless-shell
+```
+
+Both paths are trusted executables. Never accept them from project content. No Preview setup, secret or browser profile is needed for capture. Leave either unset to disable capture. Cards remain usable with neutral placeholders. Capturing uses additional Docker and Chromium capacity: one capture at a time, 12 outstanding maximum, 32 in-memory cache entries keyed by repository, project, website, Shared revision and `/`. Failed captures may be retried on Refresh. The first cold image can take several seconds; browsing doesn't wait for it. A new shared HEAD invalidates the previous key, including after another website changes. Access and the head are checked even on a cache hit.
+
+The server exports regular `src/` blobs from the validated shared Git tree, never a worktree. Only the restricted Compose **site** service runs, on its internal network with no relay or published ports. SSR and CSS are read within the container. A separate short-lived sandboxed Chromium, with a fresh profile, JavaScript and service workers disabled, offline routing and a restrictive CSP, renders the static snapshot. Only raster PNGs go to Pi. No Preview grants, integration calls, Edit surface, external assets or private draft rendering are involved. The List uses embedded PNG/WebP favicons or the starter's brand mark rasterized as a favicon, otherwise an initial. Client-only content or network-dependent styling may differ from Preview. This is not a sandbox for untrusted host users; retain the trusted-host restrictions above.
+
+### Disposable replay from repository root
+
+Install the plugin and validation dependencies first (see root README). Requires Docker Compose v2, OpenSSL, Node ≥26.15.1 and GNU `timeout`. Use a local Chromium binary supporting sandboxed headless rendering. No existing Pi workspace, session or deployment is used.
+
+```sh
+(cd renderer && npm ci --ignore-scripts)
+export CHROME_BIN=/absolute/path/to/chrome-headless-shell
+export PI_DOABLE_CHROME="$CHROME_BIN" PI_DOABLE_CAPTURE="$PWD/renderer/render.mjs"
+(cd plugins/pi-doable && timeout -k 5 90 node --import @earendil-works/pi-roam/v1/testing/register --test test/catalog.test.ts)
+WEBSITE_SESSIONS=discovery timeout -k 5 60 sh validation/catalog.sh
+CAPTURE=1 WEBSITE_SESSIONS=discovery timeout -k 5 120 sh validation/catalog.sh
+WEBSITE_SESSIONS=1 timeout -k 5 90 sh validation/catalog.sh
+```
+
+`validation/discovery.mjs` checks distinct empty states, retry after disconnecting the synthetic repository, custom Pi semantic colors, duplicate names, filtering, keyboard return focus, menus, unsent feedback and release history. It checks two columns vs stacked cards at 1280 and 375 CSS px (Editor and touch-emulated Viewer), rejects a saved draft version as a capture source and, when enabled, decodes a nonuniform 512×320 screenshot and a 24px favicon. `validation/sessions.mjs` drags Pi's real Chat split, then the sidebar divider on the standalone Websites page, and exercises Grid → List → website in the narrowed pane. The authenticated operation test reports cold/warm times and checks stale and revoked reads. Example with cached Docker layers: 3.58 s first capture vs 45 ms repeated read; not a latency guarantee. Without capture configuration the image operation test skips. This does not test physical phones, remote favicons, or private Edit/Widget rendering.

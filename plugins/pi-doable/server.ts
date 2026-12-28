@@ -8,10 +8,10 @@ import { FeedbackLog, reviewRevision, reviewFailed, sharedHistory } from './revi
 import { eventName } from './hook-event.ts'
 import { connections, configureHook, previewIntegrations } from './integrations.ts'
 import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
-import { draftPreviews, previewLinkMs, sharedPreviews, PreviewCapacity, PageFailure } from './shared.ts'
+import { thumbnails, draftPreviews, previewLinkMs, sharedPreviews, PreviewCapacity, PageFailure } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
 import type { Context, Static } from '@earendil-works/pi-roam/v1'
-import { DesignFailure, adoptDesign, createWebsite, identifier, independentDesign, listWebsites } from './catalog.ts'
+import { DesignFailure, adoptDesign, createWebsite, identifier, independentDesign, listWebsites, sharedCardRevision } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
@@ -250,6 +250,7 @@ export default defineFacet((host) => {
   })
   // Ephemeral selection only. Never a grant, a route or a source of discovery.
   const edits = new Map<string, Static<typeof CopyPatch>>()
+  const images = thumbnails()
   const focus = new Map<string, string>()
   const proposals = new Map<string, Static<typeof Brief>>()
   const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
@@ -754,9 +755,26 @@ export default defineFacet((host) => {
           if (caller.kind !== 'person') throw denied()
           return gateway.issue({ person: caller.person, workspace, thing, site: id }, ctx)
         },
+        thumbnail: async ({ id, revision }) => {
+          const repo = await access('launchSite')
+          if (revision !== await sharedCardRevision(repo, id)) return {}
+          const result = await images(repo, process.env.PI_DOABLE_PROJECT!, id, revision)
+          if (repo !== await access('launchSite') || revision !== await sharedCardRevision(repo, id)) return {}
+          return result
+        },
+        discovery: async ({ id }) => {
+          const repo = await access('launchSite')
+          const revision = await sharedCardRevision(repo, id)
+          const changed = (await sharedHistory(repo, revision, id))[0]?.at
+          const live = []
+          if (await current(repo, id)) live.push('staging')
+          if (process.env.PI_DOABLE_PRODUCTION === 'local' && await current(repo, id, 'production'))
+            live.push('production')
+          return { revision, changed, live }
+        },
         find: async ({ query }) =>
           (await listWebsites(await access('browse'))).filter((s) =>
-            [s.name, s.id].some((v) => v.toLowerCase().includes(query.toLowerCase())),
+            [s.name, s.id, s.brand].some((v) => v.toLowerCase().includes(query.toLowerCase())),
           ),
         create: async (brief, ctx) => {
           if (caller.kind !== 'person') throw denied()
