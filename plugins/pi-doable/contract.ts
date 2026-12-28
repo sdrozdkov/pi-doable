@@ -137,7 +137,9 @@ export const Review = obj({
 })
 const ConnectionList = obj({ available: arr(str()), bound: arr(str()), inactive: arr(str()) })
 export const WebsiteSession = obj({ session: WorkspaceId, id: str() })
-export const SessionInfo = obj({ project: WorkspaceId, creating: bool(), id: opt(str()), name: opt(str()) })
+export const SessionInfo = obj({
+  project: WorkspaceId, creating: bool(), id: opt(str()), name: opt(str()), selected: opt(str()),
+})
 export const Catalog = websites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },

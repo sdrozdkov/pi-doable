@@ -162,6 +162,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     void load(true)
   }, [!!browse])
   if (!browse) return null
+  const selected = cards.find((s) => s.id === session?.selected)
   const creating = editing && !!create
   const filtered = new Set(cards.filter((s) =>
     exact
@@ -254,6 +255,12 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
         </form>
       ) : (
         <>
+          {selected && (
+            <details key={selected.id} className={styles.sessions} onToggle={navigation.onToggle}>
+              <summary>View {selected.name} · {selected.id} sessions</summary>
+              <SessionButtons navigation={navigation} id={selected.id} />
+            </details>
+          )}
           <DesignManager
             held={held}
             designs={designs}

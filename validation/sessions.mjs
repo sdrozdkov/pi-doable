@@ -50,12 +50,29 @@ export async function websiteSessions({ page, url, restart }) {
   const rail = page.getByRole('navigation', { name: 'Websites in Team' })
   await rail.getByText('Websites', { exact: true }).click()
   await rail.getByText('Studio · studio', { exact: true }).click()
+  const active = page.url()
+  let archiveWarning = false
+  page.once('dialog', async dialog => {
+    archiveWarning = /unsaved/i.test(dialog.message())
+    await dialog.dismiss()
+  })
+  await rail.getByRole('button', { name: 'Actions for Studio', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Archive', exact: true }).click()
+  assert(archiveWarning, 'Archive of active session must warn before discarding unsaved copy')
+  assert.equal(page.url(), active)
+  assert.equal(await headline.inputValue(), 'Still typing')
+  console.log('PASS grouped Archive cancel keeps unsaved copy')
   const actions = rail.getByRole('button', { name: 'Actions for Website idea' })
   await actions.click()
   await page.getByText('Rename', { exact: true }).last().waitFor()
   await page.getByRole('menuitem', { name: 'Archive', exact: true }).waitFor()
-  await page.keyboard.press('Escape')
-  const grouped = rail.getByRole('link', { name: 'Website idea', exact: true })
+  await page.getByText('Rename', { exact: true }).last().click()
+  const rename = rail.getByRole('textbox')
+  await rename.fill('Original concept')
+  await rename.press('Enter')
+  const grouped = rail.getByRole('link', { name: 'Original concept', exact: true })
+  await grouped.waitFor()
+  assert.equal(await headline.inputValue(), 'Still typing')
   let guarded = false
   page.once('dialog', async dialog => {
     guarded = /unsaved/i.test(dialog.message())
@@ -77,13 +94,15 @@ export async function websiteSessions({ page, url, restart }) {
   await close.click()
   await edit.waitFor()
   let unexpected = false
-  page.once('dialog', async dialog => {
+  const onUnexpected = async dialog => {
     unexpected = true
     await dialog.accept()
-  })
+  }
+  page.once('dialog', onUnexpected)
   console.log('PASS Cancel navigation keeps unsaved copy')
   await grouped.click()
   await page.waitForURL(session)
+  page.off('dialog', onUnexpected)
   assert(!unexpected, 'confirmed discard must not warn again on navigation')
   console.log('PASS Close cancel/confirm, native Rename/Archive menu and guarded session link')
 
@@ -111,9 +130,34 @@ export async function websiteSessions({ page, url, restart }) {
   await entry.click()
   await edit.waitFor()
   console.log('PASS narrow desktop Chat split → Website → Edit session draft')
+
+  // Archive the current Studio session, then replace it for the two-session replay.
+  await page.goto(active)
+  await edit.click()
+  await headline.fill('Discard on purpose')
+  await rail.getByText('Websites', { exact: true }).click()
+  await rail.getByText('Studio · studio', { exact: true }).click()
+  const current = rail.getByRole('button', { name: 'Actions for Studio', exact: true })
+  await current.click()
+  let confirmed = false
+  page.once('dialog', async dialog => {
+    confirmed = /unsaved/i.test(dialog.message())
+    await dialog.accept()
+  })
+  await page.getByRole('menuitem', { name: 'Archive', exact: true }).click()
+  assert(confirmed)
+  await page.waitForURL((url) => url.href !== active)
+  await page.goto(url)
+  await rail.getByText('Websites', { exact: true }).click()
+  await rail.getByText('Studio · studio', { exact: true }).click()
+  await grouped.waitFor()
+  assert.equal(await current.count(), 0)
+  await rail.getByRole('button', { name: 'New session', exact: true }).click()
+  await entry.waitFor()
+  console.log('PASS confirmed grouped Archive leaves, removes only active row and keeps native sibling rename')
 }
 
-export async function collaboration({ page, url, member, editor, server, workspace, thing, ctx, Workspace, store, by }) {
+export async function collaboration({ sessionOf, page, url, member, editor, server, workspace, thing, ctx, Workspace, store, by }) {
   const { Catalog } = await import('../plugins/pi-doable/contract.ts')
   const as = ({ person, name }, where, fn) => server.host.root(async (c) =>
     fn(await c.get(Catalog.contract, { workspace: where, thing }), c), ctx,
@@ -142,13 +186,36 @@ export async function collaboration({ page, url, member, editor, server, workspa
   console.log('PASS 375px Participant resumes renamed session without Make')
   const second = siblings[1].session
   const studio = { id: 'studio' }
-  const brief = { id: 'studio-two', name: 'Studio', goal: 'Second studio' }
+  const brief = { id: 'studio-two', name: 'Gallery', goal: 'Second studio' }
   const read = (person, session) => as(person, session, (ref, c) => ref.draft(studio, c))
   const draft = await read(member, first)
   await as(member, first, (ref, c) => ref.saveDraft({ ...studio, version: draft.version,
     copy: { ...draft.copy, heading: 'Private idea' } }, c))
   assert.equal((await read(editor, first)).copy.heading, 'Studio')
   await project((ref, c) => ref.create(brief, c))
+  const gallery = await project((ref, c) => ref.startSession({ id: brief.id }, c))
+  await as(editor, gallery, async (_, c) => {
+    await (await c.get(Workspace, { workspace: gallery })).setName({ name: 'Second concept' }, c)
+  })
+  await server.host.root(async (c) => {
+    const ref = await c.get(Catalog.contract, { workspace: first, thing })
+    assert.equal((await ref.select({ name: 'Gallery' }, c)).id, 'studio-two')
+    assert.equal((await ref.sessionInfo(c)).id, 'studio')
+  }, ctx, { principal: { kind: 'worker', session: sessionOf(first) } })
+  await page.goto(original)
+  await page.getByRole('button', { name: 'Website: Studio · studio', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit session draft' }).waitFor()
+  await page.getByRole('button', { name: 'All websites', exact: true }).waitFor()
+  const offer = page.getByText('View Gallery · studio-two sessions', { exact: true })
+  assert(await offer.isVisible(), 'offer the selected Website sessions without another search')
+  await offer.click()
+  await page.getByRole('button', { name: 'Second concept' }).click()
+  await page.getByRole('button', { name: 'Website: Gallery · studio-two' }).waitFor()
+  await page.goto(original)
+  await page.getByRole('button', { name: 'Website: Studio · studio', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit session draft' }).click()
+  assert.equal(await page.getByLabel('Headline', { exact: true }).inputValue(), 'Private idea')
+  console.log('PASS worker open by name → chosen session → original saved draft')
   const latest = await project((ref, c) => ref.review(studio, c))
   const next = await project((ref, c) => ref.startSession(studio, c))
   const fresh = await read(member, next)

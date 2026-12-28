@@ -253,7 +253,7 @@ try {
       const flow = await import('./sessions.mjs')
       if (role === 'participant') {
         const editor = (await store.persons(ctx)).find((p) => p.name === 'editor')
-        await flow.collaboration({ page, url, member, editor, server, workspace, thing, ctx, Workspace, store, by })
+        await flow.collaboration({ sessionOf, page, url, member, editor, server, workspace, thing, ctx, Workspace, store, by })
         continue
       }
       await flow.websiteSessions({ page, url, restart: async () => {
