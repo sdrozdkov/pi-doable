@@ -35,3 +35,7 @@ The typecheck passed. Catalog tests: seven passed; the opt-in renderer check ski
 | [Viewer drawer · 375](drawer.png) · [Viewer grid](phone-grid.png) | Touch emulation: five visible Websites, no start action. Open the grid, then revoke project access and verify it disappears. |
 
 The normal **Sessions** tree in Places is not replaced; the additional shortcuts duplicate some native links. The expanded Websites group refreshes on a four-second timer for changes outside the current client. The replay has no screenshot renderer configured: cards show “No screenshot.” No physical device or screen-reader claim.
+
+### Refresh regression (#26)
+
+The `rail` replay without `REDESIGN_EVIDENCE` was rerun on `642b1a5` plus the visit-scoped Refresh fix (Node 26.15.1, disposable Team project). Keyboard **Website → Studio → All websites → Refresh** previously reopened Studio. The grid now stays visible. Re-entering Studio through the rail opens detail again; **Switch website → Field guide → Refresh** keeps Field guide. The full rail replay passed. Captures above are historical, not from this run.
