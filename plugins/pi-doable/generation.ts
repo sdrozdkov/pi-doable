@@ -34,6 +34,17 @@ export async function generate(repo: string, session: WorkspaceId, person: Perso
   })
 }
 
+async function withIndex<T>(repo: string, prefix: string,
+  stage: (run: (...args: string[]) => Promise<string>, root: string) => Promise<T>) {
+  const root = await mkdtemp(join(tmpdir(), prefix))
+  try {
+    const run = (...args: string[]) => git(repo, args, { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root })
+    return await stage(run, root)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
 // Never stage the mutable worktree. Confirm only the checked site's tree;
 // preserve intervening websites and rebuild their workspace importer list.
 export async function shareFirst(repo: string, session: WorkspaceId, person: PersonId,
@@ -54,9 +65,7 @@ export async function shareFirst(repo: string, session: WorkspaceId, person: Per
     await git(repo, ['merge-base', '--is-ancestor', checkpoint, base])
     return
   }
-  const root = await mkdtemp(join(tmpdir(), 'share-first-'))
-  try {
-    const run = (...args: string[]) => git(repo, args, { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root })
+  return withIndex(repo, 'share-first-', async (run, root) => {
     await mkdir(join(root, path), { recursive: true })
     await run('read-tree', base)
     await stageWorkspace(run, base, root, process.env.PI_DOABLE_STARTER!, path)
@@ -66,32 +75,24 @@ export async function shareFirst(repo: string, session: WorkspaceId, person: Per
     const shared = await run(...commitTree(person), tree, '-p', base, '-p', checkpoint, '-m', `Share ${id}`)
     await authorize()
     await run('update-ref', 'HEAD', shared, base)
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }
 
 // A retained checkpoint can predate other Websites and workspace changes.
 export async function restoreSite(repo: string, id: string, base: string, checkpoint: string) {
-  const root = await mkdtemp(join(tmpdir(), 'restore-'))
-  try {
-    const run = (...args: string[]) => git(repo, args, { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root })
+  return withIndex(repo, 'restore-', async (run) => {
     await run('read-tree', base)
     await run('restore', '--staged', `--source=${checkpoint}`, '--', `sites/${id}`)
     return await run('write-tree')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }
 
 // Recompose only generated files in a disposable index. Retain the exact
 // manifest, pin, package snapshots and workspace of the parent checkpoint.
 export async function recompose(repo: string, id: string, base: string, input: Static<typeof Generation>) {
-  const root = await mkdtemp(join(tmpdir(), 'iterate-'))
-  try {
+  return withIndex(repo, 'iterate-', async (run, root) => {
     const path = `sites/${id}/src`
     const src = join(root, path)
-    const run = (...args: string[]) => git(repo, args, { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root })
     const site = (await listWebsites(repo, base)).find(s => s.id === id)
     if (!site) throw Error('Unknown site')
     await cp(join(process.env.PI_DOABLE_STARTER!, 'src'), src, { recursive: true })
@@ -104,7 +105,5 @@ export async function recompose(repo: string, id: string, base: string, input: S
         await run('add', '-A', '--', entry)
     }
     return await run('write-tree')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }

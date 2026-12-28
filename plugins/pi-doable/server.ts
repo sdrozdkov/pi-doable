@@ -442,7 +442,9 @@ export default defineFacet((host) => {
           }
           const row = draftTarget(sessionDraft)
           if (row?.checkpoint && (!draftBelongsToSessionOrPerson(row, caller.person) || save)) throw denied()
-          return await editDraft(repo, workspace, row?.sessionDraft ? null : caller.person, id, save, row?.checkpoint)
+          const sessionBindings = hasSharedWebsite(association()) && await hasSessionBindings(repo, id)
+          const result = await editDraft(repo, workspace, row?.sessionDraft ? null : caller.person, id, save, row?.checkpoint)
+          return sessionBindings ? { ...result, sessionBindings: true } : result
         } catch {
           throw invalid('args', 'Draft unavailable', { message: messages.message('draftFailed') })
         }
@@ -477,8 +479,7 @@ export default defineFacet((host) => {
           const input = 'input' in change ? change.input : target?.input
           if (!input) throw invalid('args', 'Select a checkpoint from this draft history.')
           const summary = 'summary' in change ? change.summary : `Restored checkpoint ${restore!.slice(0, 10)}`
-          const refresh = async (checkpoint?: string) => {
-            if (!checkpoint) return // No active Session draft after initial sharing.
+          const refresh = async (checkpoint: string) => {
             try {
               await editDraft(repo, workspace, null, id, undefined, checkpoint)
             } catch {
@@ -487,10 +488,16 @@ export default defineFacet((host) => {
           }
           const prior = revisions.find(r => r.record.request === request)
           if (prior && prior.restore === restore && prior.record.base === base && prior.record.summary === summary && isDeepStrictEqual(input, prior.input)) {
-            await refresh(row.checkpoint)
+            // Initial sharing clears checkpoint, not the live Session tab.
+            // Replay may acknowledge an older edit; never rewind the worktree.
+            await refresh(row.checkpoint ?? revisions.at(-1)!.record.checkpoint)
             return prior.record
           }
           if (prior || (row.checkpoint ?? shared?.base) !== base) throw forbidden('Draft changed. Check current and resume before editing.')
+          // Git can acknowledge initial sharing before Pi persists the link.
+          // Keep the confirmed checkpoint retryable until a person finishes it.
+          if (row.checkpoint && !row.sharedBase && await git(repo, ['ls-tree', 'HEAD', `sites/${id}`]))
+            throw forbidden('Sharing is incomplete. Ask a participant to retry Share first draft before editing.')
           if (input.name !== previous.name || input.brand !== previous.brand || input.designSystem !== previous.designSystem)
             throw invalid('args', 'Keep the original name, brand and design pin.')
           // Carry unresolved request limits through edits in this Session draft.
@@ -655,6 +662,11 @@ export default defineFacet((host) => {
       ) {
         return release(await publisher(id, target, ctx), candidate, request)
       }
+      async function hasSessionBindings(repo: string, id: string) {
+        const row = association()
+        return !!(row?.sessionDraft || row?.sharedModel ||
+          (row?.project && !row.checkpoint && await sharedComposition(repo, id)))
+      }
       async function bindings(
         { id, sessionDraft }: { id: string; sessionDraft?: boolean },
         ctx: Context,
@@ -667,8 +679,7 @@ export default defineFacet((host) => {
           // The original Session grant outlives initial sharing, including
           // the interval before another checkpoint exists.
           const row = association()
-          if (sessionDraft && !row?.sessionDraft && !row?.sharedModel &&
-            (!row?.project || row.checkpoint || !(await sharedComposition(repo, id)))) throw denied()
+          if (sessionDraft && !await hasSessionBindings(repo, id)) throw denied()
           const owner = sessionDraft || draftTarget()?.sessionDraft ? null : caller.person
           await editDraft(repo, workspace, owner, id, undefined, owner === null ? row?.checkpoint : undefined)
           const scope = draftLocation(repo, workspace, owner, id)
@@ -950,6 +961,8 @@ export default defineFacet((host) => {
         sessionInfo: async () => {
           const repo = await access('browse')
           const row = association()
+          const cards = hasSharedWebsite(row) ? await catalogCards(repo) : []
+          const card = cards.find(s => s.id === row?.id)
           if (row?.checkpoint) {
             const project = process.env.PI_DOABLE_PROJECT as WorkspaceId
             if (caller.kind === 'agent' && caller.session === workspace && row.sessionDraft) {
@@ -957,19 +970,21 @@ export default defineFacet((host) => {
             } else {
               if (caller.kind !== 'person' || !draftBelongsToSessionOrPerson(row, caller.person))
                 return { project, creating: false }
-              await access('createSite')
+              if (card) {
+                // Browse is sufficient for the shared link, never the draft.
+                if (!await access('createSite').catch(() => undefined))
+                  return { project, creating: false, id: card.id, name: card.name }
+              } else await access('createSite')
             }
             const site = (await listWebsites(repo, row.checkpoint)).find(s => s.id === row.id)
             if (!site) throw denied()
             const suggestedPins = site.designSystem === independentDesign
               ? (await designs(repo)).filter(d => d.brand.toLowerCase() === site.brand.toLowerCase()).map(d => d.pin)
               : []
-            return { project, creating: false, id: site.id, name: site.name,
+            return { project, creating: false, id: site.id, name: card?.name ?? site.name,
               designSystem: site.designSystem, suggestedPins,
               sharedBase: row.sharedBase, sessionDraft: row.sessionDraft, checkpoint: row.checkpoint, assumptions: row.assumptions }
           }
-          const cards = row?.id ? await catalogCards(repo) : []
-          const card = cards.find((s) => s.id === row?.id)
           const selected = selectedWebsiteId()
           const shared = row?.project && card && caller.kind === 'agent' && caller.session === workspace
             ? await sharedComposition(await access('propose'), card.id) : undefined

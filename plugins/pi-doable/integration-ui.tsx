@@ -4,12 +4,13 @@ import type { Catalog } from './contract.ts'
 import { eventName, hookEvent } from './hook-event.ts'
 import styles from './catalog.module.css'
 
-type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
-export function Integrations({ held, id }: Props) {
+type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string; sessionBindings?: boolean }
+export function Integrations({ held, id, sessionBindings }: Props) {
   const edit = held.can.editDraft
   const admin = held.can.manageHooks
   const action = useAction(held)
   const [list, setList] = useState<{ bound: string[]; inactive: string[]; available: string[] }>()
+  const [sessionDraft, selectSession] = useState(false)
   const [event, setEvent] = useState('signup')
   const [status, setStatus] = useState('')
   async function allow() {
@@ -24,12 +25,12 @@ export function Integrations({ held, id }: Props) {
       setStatus(result.value ? 'Review the suggestion before approving.' : 'No current suggestion.')
     }
   }
-  async function refresh() {
-    const result = await action.run((c) => edit!.connections({ id }, c))
+  async function refresh(session = sessionDraft) {
+    const result = await action.run((c) => edit!.connections({ id, sessionDraft: session }, c))
     if (result.kind === 'done') setList(result.value)
   }
   async function bind(connection: string, enabled: boolean) {
-    const result = await action.run((c) => edit!.bindPreview({ id, connection, enabled }, c))
+    const result = await action.run((c) => edit!.bindPreview({ id, sessionDraft, connection, enabled }, c))
     if (result.kind === 'done') setList(result.value)
   }
   async function configure(event: string, enabled: boolean) {
@@ -48,6 +49,21 @@ export function Integrations({ held, id }: Props) {
         Reload the preview after binding. Preview access does not approve a release. Check release
         to verify each reference for your target.
       </p>
+      {sessionBindings && (
+        <label>
+          Integration draft
+          <select disabled={action.pending} value={sessionDraft ? 'session' : 'personal'}
+            onChange={e => {
+              const session = e.target.value === 'session'
+              selectSession(session)
+              setList(undefined)
+              void refresh(session)
+            }}>
+            <option value="personal">Personal draft</option>
+            <option value="session">Session draft</option>
+          </select>
+        </label>
+      )}
       {list &&
         [...new Set([...list.available, ...list.inactive])].map((connection) => {
           const bound = list.bound.includes(connection)

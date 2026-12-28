@@ -27,7 +27,7 @@ const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
-const generation = attachments || ((iteration || ['1', 'operations'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || ((iteration || ['1', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -184,6 +184,10 @@ scenario: try {
       name: 'synthetic-interruption',
       apply: 'serve',
       configureServer(server) {
+        server.middlewares.use('/fixture-exit', (_, response) => {
+          response.end('exiting')
+          setTimeout(() => process.exit(1), 50)
+        })
         server.watcher.on('add', file => {
           if (file.endsWith('/visit.tsx')) process.exit(1)
         })
@@ -335,6 +339,15 @@ scenario: try {
               return tools.doable__sites__catalog__restore({catalog,id,base,request:'bring-back',restore:history[0].checkpoint})
             ` }),
             'Restore checked.',
+            callAnswer('codemode', { code: `
+              const catalog = ${JSON.stringify(thing)}
+              const {id, sharedBase} = await tools.doable__sites__catalog__current({catalog})
+              const {history} = await tools.doable__sites__catalog__resume({catalog,id,base:sharedBase})
+              const {base,request,summary} = history.at(-1)
+              const input = {...${JSON.stringify(input)},previewTests:true}
+              return tools.doable__sites__catalog__revise({catalog,id,base,request,summary,input})
+            ` }),
+            'Recovery checked.',
           ] }, ctx),
           relocate: async (session, check) => {
             // Keep the same direct inheritance and native worker ticks, but

@@ -65,8 +65,14 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
   }, [!!held.can.browse, bound, ready, version, checkpoint])
   const project = useWorkspace(info?.checkpoint ? info.project : undefined, [])
   if (!info || !held.can.browse) return <SessionDisclosure />
+  const website = (
+    <button onClick={() => open({ kind: 'thing', workspace, thing })}>
+      {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
+    </button>
+  )
   if (info.checkpoint) return <div>
     <SessionDisclosure />
+    {info.sharedBase && website}
     {info.id && held.can.createSite && held.can.editDraft &&
       project.kind === 'ready' && project.held.can.request ? (
         <FirstDraft held={held} id={info.id} key={workspace + info.id} info={info} />
@@ -80,9 +86,7 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
           <strong>This draft is visible in this session, not in the shared catalog.</strong>{' '}
           <SessionDisclosure /></>}
     </span>}{' '}
-    <button onClick={() => open({ kind: 'thing', workspace, thing })}>
-      {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
-    </button>
+    {website}
   </div> : null
 }
 

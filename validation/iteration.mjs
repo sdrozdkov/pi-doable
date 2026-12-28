@@ -9,7 +9,7 @@ async function capture(page, name) {
 }
 
 export async function iterate({
-  session, call, current, worker, workerAccess, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
+  session, call, current, worker, workerAccess, changeRole, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
 }) {
   // Record only categories, never URLs, cookies, console text or application data.
   const events = { navigations: 0, vite: 0, errors: 0 }
@@ -81,15 +81,39 @@ export async function iterate({
     const projects = readdirSync(process.env.PI_DOABLE_REPO + '.runners')
     assert.equal(projects.length, 1)
     assert.match(projects[0], /^draft-[a-f0-9]{20}$/)
-    const containers = () => execFileSync('docker', ['ps', '-aq', '--filter',
-      'label=com.docker.compose.project=' + projects[0]], { encoding: 'utf8', timeout: 5000 }).trim()
-    assert.ok(containers())
-    const prior = tab.url()
+    const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 5000 }).trim()
+    const containers = (project, ...filters) => docker('ps', '-aq', '--filter',
+      'label=com.docker.compose.project=' + project, ...filters)
+    const renderer = containers(projects[0], '--filter', 'label=com.docker.compose.service=site')
+    assert.match(renderer, /^[a-f0-9]+$/)
+    // The relay can return 502 while Vite is restarting, including on
+    // the request that terminates it. Assert the renderer state, not its reply.
+    const status = () => docker('inspect', '-f', '{{.RestartCount}} {{.State.Status}}', renderer)
+    for (let i = 0; i < 24 && status() !== '2 exited'; i++) {
+      await tab.evaluate(async () => {
+        await fetch('/fixture-exit', { cache: 'no-store', signal: AbortSignal.timeout(1000) }).catch(() => {})
+      })
+      await delay(500)
+    }
+    assert.equal(status(), '2 exited')
+    await page.getByRole('button', { name: 'Resume preview' }).click()
+    const link = page.getByRole('link', { name: 'Open draft in new tab' })
+    await link.waitFor({ timeout: 90000 })
+    assert.equal(containers(projects[0]), '')
+    await expectForbidden(tab, tab.url(), () => tab.reload())
+    const [fresh] = await Promise.all([page.context().waitForEvent('page'), link.click()])
+    await fresh.getByRole('heading', { name: 'River Week' }).waitFor()
+    await fresh.getByRole('link', { name: 'Visit', exact: true }).waitFor()
+    const [replacement] = readdirSync(process.env.PI_DOABLE_REPO + '.runners')
+    assert.match(replacement, /^draft-[a-f0-9]{20}$/)
+    assert.ok(containers(replacement))
+    console.log('PASS reopen after exhausted restarts retires old grant and serves saved route edit')
+    const prior = fresh.url()
     await delay(43000)
-    await expectForbidden(tab, prior, () => tab.goto(prior))
+    await expectForbidden(fresh, prior, () => fresh.goto(prior))
     assert.equal((await current()).checkpoint, edited.checkpoint)
-    for (let check = 0; check < 10 && containers(); check++) await delay(500)
-    assert.equal(containers(), '')
+    for (let check = 0; check < 10 && containers(replacement); check++) await delay(500)
+    assert.equal(containers(replacement), '')
     console.log('PASS recovered Preview expires after idle with checkpoint intact and no remaining containers')
     return
   }
@@ -201,21 +225,27 @@ export async function iterate({
   console.log('PASS parallel session, worker revocation and protected operation denial')
   const bound = await call(session, 'bindPreview', binding)
   assert.deepEqual(bound.bound, ['mock-analytics'])
-  const integrated = await revise(update)
+  await interruptRefresh(() => revise(update))
+  const savedUpdate = (await current()).checkpoint
+  const beforeShare = await resume(savedUpdate)
+  const integrated = beforeShare.history.at(-1)
   assert.equal(integrated.base, base)
-  assert.deepEqual(await call(session, 'connections', { id }), bound)
-  await preview.getByRole('button', { name: 'Track visit' }).click({ timeout: 12000 })
-  await preview.getByText('Visits tracked: 1').waitFor()
+  assert.equal(beforeShare.history.length, 5)
   assert.deepEqual(await call(parallel, 'draft', { id: personal.id }), privateDraft)
   assert.deepEqual(await call(workspace, 'find', { query: '' }), [])
-  console.log('PASS approved Preview use; binding, Personal draft and catalog unchanged')
-  const beforeShare = await resume(integrated.checkpoint)
-  assert.equal(beforeShare.history.length, 5)
-  await call(session, 'shareFirst', { id, checkpoint: integrated.checkpoint })
+  await call(session, 'shareFirst', { id, checkpoint: savedUpdate })
   const sharedBase = (await current()).sharedBase
+  const trackVisit = preview.getByRole('button', { name: 'Track visit' })
+  assert.equal(await trackVisit.count(), 0)
+  await editorPage.getByRole('textbox').fill('Retry only the saved Preview refresh with the identical request.')
+  await editorPage.getByRole('button', { name: 'Send', exact: true }).click()
+  await editorPage.getByText('Recovery checked.').waitFor({ timeout: 30000 })
+  await trackVisit.click({ timeout: 12000 })
+  await preview.getByText('Visits tracked: 1').waitFor()
   assert.deepEqual((await resume(sharedBase)).history, beforeShare.history)
-  assert.deepEqual(await revise(update), integrated)
-  console.log('PASS explicit initial share preserves original session history and replay')
+  assert.deepEqual(await call(session, 'connections', { id, sessionDraft: true }), bound)
+  console.log('PASS worker replay after initial share updates original authenticated tab without duplicating edit')
+  await call(workspace, 'renameWebsite', { id, version: '', name: 'Water Forum' }, maker)
   const advance = () => revise({ ...update, request: 'autumn', base: sharedBase,
     input: { ...update.input, heading: 'Autumn' } })
   await interruptRefresh(advance)
@@ -229,14 +259,6 @@ export async function iterate({
   const track = preview.getByRole('button', { name: 'Track visit' })
   await track.click()
   await preview.getByText(/^Visits tracked: [12]$/).waitFor()
-  const mineBound = await call(session, 'bindPreview', binding)
-  assert.deepEqual(await call(session, 'connections', { id, sessionDraft: true }), bound)
-  await call(session, 'bindPreview', { ...binding, sessionDraft: true, enabled: false })
-  await track.click()
-  await preview.getByText(/Test failed. Check bindings/).waitFor()
-  assert.deepEqual(await call(session, 'connections', { id }), mineBound)
-  console.log('PASS Session revocation after sharing blocks already-open Preview without changing Personal binding')
-  await preview.close()
   const shared = await call(workspace, 'review', { id })
   const releases = await call(workspace, 'releases', { id, target: 'staging' })
   const sibling = await call(workspace, 'startSession', { id }, maker)
@@ -260,4 +282,21 @@ export async function iterate({
   assert.deepEqual(await call(workspace, 'review', { id }), shared)
   assert.deepEqual(await call(workspace, 'releases', { id, target: 'staging' }), releases)
   console.log('PASS generated Shared revision start, same-session Personal draft, Shared revision and releases unchanged')
+  await changeRole('viewer')
+  assert.deepEqual(await call(session, 'sessionInfo'), { project: workspace, creating: false, id, name: 'Water Forum' })
+  await assert.rejects(call(session, 'connections', { id, sessionDraft: true }))
+  await changeRole('participant')
+  console.log('PASS Viewer retains shared navigation without Session details or bindings')
+  await editorPage.getByRole('button', { name: 'Preview session draft' }).waitFor()
+  await editorPage.getByRole('button', { name: `Website: Water Forum · ${id}` }).click()
+  await editorPage.getByRole('button', { name: 'Edit session draft' }).waitFor()
+  console.log('PASS renamed shared Website opens alongside Session Preview after chat edit')
+  const mineBound = await call(session, 'bindPreview', binding, maker)
+  assert.deepEqual(await call(session, 'connections', { id, sessionDraft: true }), bound)
+  await (await import('./session-bindings.mjs')).removeSessionBinding(editorPage)
+  await track.click()
+  await preview.getByText(/Test failed. Check bindings/).waitFor()
+  assert.deepEqual(await call(session, 'connections', { id }, maker), mineBound)
+  console.log('PASS Session revocation after sharing blocks already-open Preview without changing Personal binding')
+  await preview.close()
 }

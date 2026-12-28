@@ -1,18 +1,22 @@
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { interruptRefresh } from './generation-failures.mjs'
+import { interruptCheckpoint, interruptRefresh } from './generation-failures.mjs'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
 // Real Pi and Git. Substitute only the external Compose process and HTTP relay;
 // rendering, authorization on the Preview origin and hot reload need iterate.
 export async function operations({ server, ctx, workspace, thing, principal, dir, listen, sessionOf }) {
-  const relay = createServer((_, res) => res.end('<h1>Ready</h1>'))
+  const offline = join(dir, 'renderer-exited')
+  const relay = createServer((_, res) => {
+    if (existsSync(offline)) res.writeHead(502).end()
+    else res.end('<h1>Ready</h1>')
+  })
   const port = await listen(relay)
   writeFileSync(join(dir, 'docker'), `#!/bin/sh
-case "$6" in port) echo 127.0.0.1:${port} ;; esac
+case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
 `, { mode: 0o700 })
   process.env.PATH = dir + ':' + process.env.PATH
   const call = (where, method, input, who = principal) => server.host.root(async c => {
@@ -36,16 +40,29 @@ case "$6" in port) echo 127.0.0.1:${port} ;; esac
       await assert.rejects(revise(), /unavailable.*retry/i)
     } finally { process.env.PI_DOABLE_STARTER = starter }
     assert.equal((await chat('resumeSession', { id, base: checkpoint })).failed, undefined)
-    const renamed = await revise()
-    assert.notEqual(renamed.checkpoint, checkpoint)
-    console.log('PASS host staging failure retries without a source failure')
     const person = (method, args) => call(session, method, { id, ...args })
     const binding = { connection: 'mock-analytics', enabled: true }
     const selected = { sessionDraft: true }
     const bound = await person('bindPreview', binding)
+    await interruptRefresh(revise)
+    const renamed = await chat('sessionInfo')
+    assert.notEqual(renamed.checkpoint, checkpoint)
+    console.log('PASS host staging failure retries without a source failure')
     await call(workspace, 'create', { name: 'Sibling', goal: 'Another Website' })
-    await person('shareFirst', { checkpoint: renamed.checkpoint })
+    const git = (...args) => execFileSync('git', args, { cwd: process.env.PI_DOABLE_REPO, timeout: 5000, encoding: 'utf8' }).trim()
+    const share = () => person('shareFirst', { checkpoint: renamed.checkpoint })
+    const previous = git('rev-parse', 'HEAD')
+    await interruptCheckpoint(share)
+    const shared = git('rev-parse', 'HEAD')
+    assert.notEqual(shared, previous)
+    await assert.rejects(revise({ base: renamed.checkpoint, request: 'pending' }), /shar/i)
+    await assert.rejects(chat('restoreSession', { id, base: renamed.checkpoint, request: 'undo', restore: checkpoint }), /shar/i)
+    await share()
+    assert.equal(git('rev-parse', 'HEAD'), shared)
+    assert.equal((await revise()).checkpoint, renamed.checkpoint)
+    assert.match(git('worktree', 'list', '--porcelain'), new RegExp('HEAD ' + renamed.checkpoint))
     assert.deepEqual(await person('connections', selected), bound)
+    console.log('PASS interrupted share blocks edit and restore until retry; replay refreshes saved head')
     const broken = { ...input, pages: [] }
     const fail = base => revise({ base, request: 'bad', input: broken })
     const before = (await chat('sessionInfo')).sharedBase
@@ -57,7 +74,9 @@ case "$6" in port) echo 127.0.0.1:${port} ;; esac
     assert.equal((await chat('resumeSession', { id, base: sharedBase })).failed, undefined)
     await assert.rejects(fail(sharedBase), /repairs remaining/i)
     console.log('PASS failed input and budget isolated by exact Shared revision')
+    await call(workspace, 'renameWebsite', { id, version: '', name: 'Water Forum' })
     const next = await revise({ base: sharedBase, request: 'shared', input })
+    assert.equal((await call(session, 'sessionInfo')).name, 'Water Forum')
     assert.deepEqual(await person('connections', selected), bound)
     assert.deepEqual((await person('connections')).bound, [])
     await person('bindPreview', binding)
@@ -65,7 +84,6 @@ case "$6" in port) echo 127.0.0.1:${port} ;; esac
     assert.deepEqual((await person('connections', selected)).bound, [])
     assert.deepEqual(await person('connections'), bound)
     console.log('PASS Session binding removable after sharing; Personal binding unchanged')
-    const git = (...args) => execFileSync('git', args, { cwd: process.env.PI_DOABLE_REPO, timeout: 5000, encoding: 'utf8' }).trim()
     const head = git('rev-parse', 'HEAD')
     const restored = await chat('restoreSession', { id, base: next.checkpoint, request: 'restore', restore: checkpoint })
     assert.equal(git('rev-parse', 'HEAD'), head)
@@ -96,5 +114,11 @@ case "$6" in port) echo 127.0.0.1:${port} ;; esac
     assert.equal(current.failed, undefined)
     await assert.rejects(bad(unrelated.checkpoint), /repair limit/i)
     console.log('PASS unrelated success clears stale input but not another request’s repair limit')
+    const reopen = () => person('previewDraft', selected)
+    await reopen()
+    writeFileSync(offline, '')
+    await reopen()
+    assert.equal(existsSync(offline), false, 'reopening returned the dead Session renderer')
+    console.log('PASS explicit reopen replaces unavailable Session renderer before idle')
   } finally { relay.close() }
 }
