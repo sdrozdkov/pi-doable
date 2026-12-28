@@ -344,9 +344,9 @@ scenario: try {
               const restore = () => tools.doable__sites__catalog__restore({catalog,id,base,request:'bring-back',restore:history[0].checkpoint})
               const saved = await restore()
               ${process.env.GENERATION === 'edit' ? `
-                if (saved.previewProblem && saved.edit?.widget) {
+                if (saved.retryPreview === true && saved.previewProblem && saved.edit?.widget) {
                   const replay = await restore()
-                  if (replay.previewProblem === saved.previewProblem && replay.edit?.widget === saved.edit.widget && replay.checkpoint === saved.checkpoint)
+                  if (replay.retryPreview === true && replay.previewProblem === saved.previewProblem && replay.edit?.widget === saved.edit.widget && replay.checkpoint === saved.checkpoint)
                     return 'Independent Edit on both attempts: ' + saved.previewProblem
                 }` : ''}
               return saved

@@ -93,6 +93,7 @@ export async function interruptRefresh(revise) {
     const saved = await revise()
     assert.ok(saved.checkpoint)
     assert.match(saved.previewProblem, /saved.*preview.*retry/i)
+    assert.equal(saved.retryPreview, true)
     return saved
   })
 }

@@ -208,7 +208,9 @@ export async function limits({
   await page.locator('[data-html-widgets-view="2"]').waitFor()
   console.log('PASS concurrent retry coalesced, revocation denied, superseded render discarded')
   const last = await revise(winner.value.checkpoint, 'Beyond limit')
-  assert.match((await edit(last.checkpoint)).problem, /limit.*preview/i)
+  const capped = await edit(last.checkpoint)
+  assert.match(capped.problem, /limit.*preview/i)
+  assert.equal(capped.retryEdit, false)
   await frame.getByText('Winner').waitFor()
   console.log('PASS retained limit leaves last snapshot and checkpoint saved')
 }
@@ -254,6 +256,7 @@ export async function boundary({
       const result = await show()
       assert.equal(result.widget, undefined)
       assert.match(result.problem, /(unsupported|too large).*retry.*preview/i)
+      assert.equal(result.retryEdit, true)
     }
   } finally {
     process.env.PI_DOABLE_STARTER = root
@@ -283,6 +286,7 @@ export async function boundary({
   assert.equal(stopped.widget, undefined)
   assert.match(stopped.problem, /replaced.*preview/i)
   assert.doesNotMatch(stopped.problem, /retry/i)
+  assert.equal(stopped.retryEdit, false)
   await page.frameLocator('iframe').getByText('Independent version').waitFor()
   console.log('PASS Personal and foreign sessions denied; native replacement stops refresh')
 }

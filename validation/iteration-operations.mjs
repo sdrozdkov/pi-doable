@@ -37,6 +37,9 @@ case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
       ] }] }
     await chat('generateSession', input)
     const { id, checkpoint } = await chat('sessionInfo')
+    const snapshot = await chat('editSession', { checkpoint })
+    assert.match(snapshot.problem, /retry.*preview/i)
+    assert.equal(snapshot.retryEdit, true)
     const revise = change => chat('reviseSession', { id, base: checkpoint, request: 'rename', summary: 'Rename',
       input: { ...input, heading: 'River Week' }, ...change })
     const starter = process.env.PI_DOABLE_STARTER

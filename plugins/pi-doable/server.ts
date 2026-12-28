@@ -541,7 +541,7 @@ export default defineFacet((host) => {
             try {
               await editDraft(repo, workspace, null, id, undefined, checkpoint)
             } catch {
-              return { ...record, previewProblem: 'Checkpoint saved, but Preview refresh failed. Retry the same request to refresh without another edit.' }
+              return { ...record, retryPreview: true, previewProblem: 'Checkpoint saved, but Preview refresh failed. Retry the same request to refresh without another edit.' }
             }
             return record
           }
@@ -970,7 +970,7 @@ export default defineFacet((host) => {
             if (!row?.project || !row.sessionDraft || !row.id || !row.checkpoint || !input) throw denied()
             const { checkpoint, id, widget } = row
             if (requested && requested !== checkpoint) throw denied()
-            const replaced = { problem: 'Edit was replaced independently. Refresh stopped. Open Preview session draft.' }
+            const replaced = { retryEdit: false, problem: 'Edit was replaced independently. Refresh stopped. Open Preview session draft.' }
             const surface = async () => {
               if (!widget) return
               const answer = await things.answerOf({ workspace, thing: widget, callerKey: callerKeyOf(caller) }, ctx)
@@ -985,12 +985,12 @@ export default defineFacet((host) => {
             if (widget && row.rendered === checkpoint) return { widget }
             const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
             const limit = Number.isInteger(configured) && configured > 0 && configured <= 12 ? configured : 12
-            if ((row.editWrites ?? 0) >= limit) return { problem: 'Edit history limit reached. Open Preview session draft.' }
+            if ((row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: 'Edit history limit reached. Open Preview session draft.' }
             const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
             const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
             const paths = routePaths(input)
             const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
-            if (!html) return { problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
+            if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
             return withDraftLock(repo, async () => {
               if (await access('propose') !== repo) throw denied()
               // Charge before the external write. Cancellation or lost
