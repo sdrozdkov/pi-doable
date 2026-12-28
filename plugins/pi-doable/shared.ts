@@ -267,7 +267,8 @@ export async function draftPreviews(repo: string) {
   return {
     // One-shot generation gate: check the exact staged site, not a mutable
     // worktree. Use the same constrained pool and never issue a launch grant.
-    async validate(tree: string, paths: string[]) {
+    async validate(tree: string, paths: string[], render?: (pages: string[], css: string) => string) {
+      const pages: string[] = []
       const dir = await mkdtemp(join(root, 'check-'))
       try {
         await source(repo, tree, dir)
@@ -283,7 +284,16 @@ export async function draftPreviews(repo: string) {
             if (reply.headers.get('x-preview-source') !== 'app') throw Error('Relay unavailable')
             throw new PageFailure('Page failed validation')
           }
-          if (!(await reply.text()).includes('<h1')) throw new PageFailure('Page failed validation')
+          const html = await reply.text()
+          if (!html.includes('<h1')) throw new PageFailure('Page failed validation')
+          if (render) pages.push(html)
+        }
+        if (render) {
+          const styles = await fetch(new URL('/src/styles.css?direct', route.target), {
+            headers: { authorization: route.authorization }, redirect: 'error', signal: AbortSignal.timeout(10000),
+          })
+          if (!styles.ok) throw Error('Styles unavailable')
+          return render(pages, await styles.text())
         }
       } finally {
         await drafts.release(dir)

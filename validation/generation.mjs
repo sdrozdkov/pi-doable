@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { routeFailures, interruptCheckpoint } from './generation-failures.mjs'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
-export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFor, script, relocate, workerAccess, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
+export async function generateFlow({ widgetURL, editor, editorPage, page, catalogUrl, urlFor, script, relocate, workerAccess, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
   const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
   const call = (where, method, input, principal = { kind: 'person', ...member }) =>
     server().host.root(async c => {
@@ -49,6 +49,13 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
     console.log('PASS native worker access revoked and restored', expected.creating ? 'before binding' : 'at checkpoint')
   }
   await checkRevoked(unbound)
+  if (process.env.GENERATION === 'edit-content') return (await import('./edit-session.mjs')).boundary({call,start,session,worker,river,server,ctx,widgetURL,page,current,maker})
+  if (process.env.GENERATION === 'edit-limits') return (await import('./edit-session.mjs')).limits({call,session,worker,river,server,ctx,widgetURL,page,workerAccess,current})
+  if (process.env.GENERATION === 'edit') {
+    river.pages[0].sections[0].items.push(...Array.from({ length: 14 }, (_, i) => ({
+      id:'session-' + i, title:'11:' + String(i).padStart(2,'0'), text:'Research briefing ' + (i+1),
+    })))
+  }
   await script(river)
   await editorPage.goto(urlFor(session))
   await editorPage.getByText('This draft is visible in this session, not in the shared catalog', { exact: false }).waitFor()
@@ -56,12 +63,21 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   const capture = async (tab, file) => {
     if (process.env.REDESIGN_EVIDENCE === '16') await tab.screenshot({ path: `../evidence/16/${file}.png` })
   }
+  if (process.env.GENERATION === 'edit')
+    assert.ok(await editorPage.getByText(/writers may replace.*membership changes/i).isVisible(), 'Missing Edit disclosure before prompting')
   const model = editorPage.getByRole('combobox', { name: 'Model', exact: true })
   await model.click()
   await editorPage.getByRole('option', { name: 'faux-1 Faux' }).click()
   await model.filter({ hasText: 'faux-1' }).waitFor()
   const attach = editorPage.getByRole('button', { name: 'Attach files' })
   const prompt = editorPage.getByRole('textbox')
+  const requests = []
+  if (process.env.GENERATION === 'edit') {
+    for (const p of [editorPage,page]) p.on('request', r => {
+      if (!r.isNavigationRequest() && r.frame().parentFrame()) requests.push(r.resourceType())
+    })
+  }
+  const started = Date.now()
   await prompt.fill('Create a River Assembly watershed conference site with field tracks, a blue accent and an agenda for morning talks.')
   if (process.env.GENERATION === 'attachments') {
     await attach.waitFor()
@@ -82,6 +98,65 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   await editorPage.getByRole('button', { name: 'Send', exact: true }).click()
   await editorPage.getByText('Conference draft checked.').waitFor({ timeout: 60000 })
   if (process.env.GENERATION === 'attachments') await editorPage.getByText('swatch.png', { exact: false }).first().waitFor()
+  if (process.env.GENERATION === 'edit') {
+    const frame = editorPage.frameLocator('[data-html-widgets-view] iframe')
+    await frame.getByRole('heading', { name: 'River Assembly' }).waitFor({timeout:5000})
+    const { capture, compare } = await import('./edit-session.mjs')
+    console.log('PASS native Edit beside chat ms',Date.now()-started)
+    await capture(editorPage,'created')
+    await frame.getByRole('button', {name:'390'}).press('Enter', {timeout:3000})
+    assert.equal(await frame.locator('main').evaluate(el => el.offsetWidth),390)
+    await frame.getByLabel('Route').selectOption('/agenda')
+    await frame.getByText('Morning talks').waitFor()
+    await frame.getByRole('button', {name:'768'}).click()
+    assert.equal(await frame.locator('main').evaluate(el => el.offsetWidth),768)
+    await frame.locator('#view').evaluate(el=>el.scrollTop=32)
+    assert.equal(await frame.locator('#view').evaluate(el=>el.scrollTop),32)
+    console.log('PASS routes and keyboard widths')
+    const edited = Date.now()
+    await prompt.fill('Stack the hero, change heading to River Week and add Visit.')
+    await editorPage.getByRole('button', {name:'Send',exact:true}).click()
+    await editorPage.getByText('Travel edit checked.').waitFor({timeout:60000})
+    await editorPage.locator('[data-html-widgets-view="2"]').waitFor({timeout:5000})
+    await frame.getByText('Morning talks').waitFor()
+    assert.equal(await frame.locator('main').evaluate(el => el.offsetWidth),768)
+    assert.equal(await frame.locator('#view').evaluate(el=>el.scrollTop),32)
+    await frame.getByLabel('Route').selectOption('/')
+    await frame.getByRole('heading',{name:'River Week'}).waitFor()
+    console.log('PASS same surface refresh and route/width restoration ms',Date.now()-edited)
+    await capture(editorPage,'refreshed')
+    const widget = (await call(session,'editSession',{},worker(session))).widget
+    const full = await editorPage.context().newPage()
+    await full.emulateMedia({colorScheme:'dark'})
+    await full.goto(widgetURL(session,widget))
+    const desktop = full.frameLocator('[data-html-widgets-view] iframe')
+    await desktop.getByRole('heading',{name:'River Week'}).waitFor()
+    await desktop.getByRole('button',{name:'Fit'}).click()
+    await capture(full,'desktop')
+    await compare({page:editorPage,frame:desktop,paths:['/','/agenda']})
+    await full.locator('[data-html-widgets-older]').click()
+    await desktop.getByText('Morning talks').waitFor()
+    await editorPage.getByRole('button',{name:'Close Edit',exact:true}).click()
+    await editorPage.locator('[data-html-widgets-view]').waitFor({state:'detached'})
+    await prompt.fill('Restore the first checkpoint.')
+    await editorPage.getByRole('button', {name:'Send',exact:true}).click()
+    await editorPage.getByText('Restore checked.').waitFor({timeout:60000})
+    assert.equal(await editorPage.locator('[data-html-widgets-view]').count(),0)
+    await full.locator('[data-html-widgets-view="1"]').waitFor()
+    await capture(full,'pinned')
+    await editorPage.getByRole('button',{name:'Open Edit',exact:true}).click()
+    await editorPage.locator('[data-html-widgets-view="3"]').waitFor()
+    await frame.getByText('Morning talks').waitFor()
+    await frame.getByLabel('Route').selectOption('/')
+    await frame.getByRole('heading',{name:'River Assembly'}).waitFor()
+    console.log('PASS pinned history, manual closure and native reference reopen')
+    await (await import('./edit-session.mjs')).history({session,widget,worker,server,ctx,maker})
+    await full.close()
+    assert.deepEqual(requests,[])
+    await (await import('./edit-session.mjs')).editSession({start,worker,call,maker,workspace,river,server,ctx,widgetURL,page,editorPage,urlFor})
+    assert.deepEqual(requests,[])
+    return
+  }
   await page.goto(urlFor(session))
   await page.getByText('Conference draft checked.').waitFor()
   await page.getByText('Session draft by Pi: River Assembly', { exact: false }).waitFor()
