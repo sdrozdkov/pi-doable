@@ -25,7 +25,7 @@ export function itemTags(kind: string) {
 
 // Only validated route identifiers and numeric indices enter code. All prose
 // goes through JSON imports and React text nodes, never HTML or templates.
-const layout = `@import './design.css';
+const layout = (mapped: boolean) => `@import './design.css';
 * { box-sizing: border-box }
 body { margin: 0; font: 1.15rem/1.55 system-ui; color: #142947; background: #f6f5f0 }
 main { min-height: 100dvh; padding: clamp(1rem,6vw,7rem); overflow-wrap: anywhere }
@@ -33,7 +33,7 @@ nav { display:flex; flex-wrap:wrap; gap:1.4rem; align-items:center }
 a { color: inherit; padding-block:.75rem }
 h1 { font: bold clamp(2.75rem,8vw,8rem)/1.05 Georgia,serif; letter-spacing:-.04em; max-width:16ch }
 p { max-width:50ch }
-.brand-action { display:inline-block; padding:1rem 2rem; margin-block:1rem; background:var(--brand-accent,#183e92); color:var(--brand-paper,white) }
+.brand-action { display:inline-block; ${mapped ? '' : 'padding:1rem 2rem;'} margin-block:1rem; background:var(--brand-accent,#183e92); color:var(--brand-paper,white) }
 button, input { font:inherit; max-width:100%; padding:.6rem; border:1px solid }
 button, summary { cursor:pointer }
 summary { padding-block:1rem; font-weight:bold }
@@ -191,8 +191,9 @@ export function generatedStyles(input: Static<typeof Generation>, version: 'curr
 @media(min-width:54rem){ .hero { display:grid; grid-template-columns:1.2fr 1fr; gap:2rem; align-items:center } }
 ` : ''
   // The imported .brand-action wins over layout defaults, including logical padding.
-  const base = input.designSystem && version === 'current' ? layout.replace('padding:1rem 2rem;', '') + `nav .brand-mark { width:2.5rem; height:2.5rem }
+  const mapped = !!input.designSystem && version === 'current'
+  const base = layout(mapped) + (mapped ? `nav .brand-mark { width:2.5rem; height:2.5rem }
 a:where(.brand-action), button:where(.brand-action) { padding:1rem 2rem }
-` : layout
+` : '')
   return base + accent + `h1 { font-family:${font} }\n` + split
 }

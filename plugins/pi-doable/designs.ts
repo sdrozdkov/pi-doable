@@ -1,3 +1,4 @@
+import { uploadLimits, validMark } from './design-upload.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -123,7 +124,7 @@ function normalize(source: string) {
 }
 // Apply upload limits at publication, not when resolving older immutable archives.
 function checkArchive(originals: Record<string, string>) {
-  if (Object.keys(originals).length > 32) throw Error('Too many originals')
+  if (Object.keys(originals).length > uploadLimits.files) throw Error('Too many originals')
   let bytes = 0
   for (const [name, value] of Object.entries(originals)) {
     if (!name.trim() || name === '.' || name === '..' || /[\\/:\x00-\x1f]/.test(name) || !value)
@@ -135,12 +136,13 @@ function checkArchive(originals: Record<string, string>) {
       if (file.toString('base64') !== encoded) throw Error('Invalid attachment')
       bytes += file.length
     } else bytes += Buffer.byteLength(value)
-    if (bytes > 120000) throw Error('Archive too large')
+    if (bytes > uploadLimits.bytes) throw Error('Archive too large')
   }
 }
 
 export async function publishDesign(repo: string, source: string) {
-  const { card } = normalize(source)
+  const { card, mark } = normalize(source)
+  if (!validMark(mark)) throw Error('Invalid mark')
   checkArchive(JSON.parse(source).originals)
   const dir = await mkdtemp(join(tmpdir(), 'design-'))
   try {
