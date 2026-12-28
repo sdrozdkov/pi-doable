@@ -199,8 +199,12 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
         <form
           onChange={e => {
             const initial = { ...proposal, designSystem: initialPin }
-            setBriefDirty(Array.from(new FormData(e.currentTarget)).some(([key, value]) =>
-              value !== (initial[key as keyof typeof initial] ?? '')
+            // FormData still omits the disabled custom Brand while switching back to Starter.
+            setBriefDirty(Array.from(e.currentTarget.elements).some(field =>
+              (field instanceof HTMLInputElement ||
+                field instanceof HTMLTextAreaElement ||
+                field instanceof HTMLSelectElement) &&
+              field.value !== (initial[field.name as keyof typeof initial] ?? '')
             ))
           }}
           onSubmit={async (e) => {

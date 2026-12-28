@@ -195,14 +195,13 @@ export function DesignPicker({
           {!chosen && pin !== 'starter@1.0.0' && <option value={pin}>Unavailable · {pin}</option>}
         </select>
       </label>
-      {chosen ? (
-        <p>Brand: {chosen.brand}</p>
-      ) : (
+      {chosen && <p>Brand: {chosen.brand}</p>}
+      <div hidden={!!chosen}>
         <label>
           Brand
-          <input name="brand" defaultValue={proposal?.brand} placeholder="Website name" />
+          <input name="brand" disabled={!!chosen} defaultValue={proposal?.brand} placeholder="Website name" />
         </label>
-      )}
+      </div>
     </>
   )
 }
