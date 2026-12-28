@@ -103,3 +103,22 @@ it('a Participant can read just the requested pin’s untrusted guidance before 
     await assert.rejects(ref.creationGuidance!({ pin: 'cove@2.0.0' }, c))
   })
 })
+
+it('archiving a temporary selection removes its design guidance', async t => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  await k.role(project, project, { kind: 'person', person: creator.person }, 'editor')
+  const source = readFileSync('../../validation/fixtures/cove.json', 'utf8')
+  await k.holding(creator, project, thing, async (ref, c) => {
+    await ref.publishDesign!({ source }, c)
+    await ref.create!({ name: 'Studio', goal: 'Book a class', designSystem: 'cove@1.0.0' }, c)
+  })
+  const agent = { kind: 'worker', session: ids.session('team') } as const
+  await k.holding(agent, project, thing, async (ref, c) => {
+    await ref.select!({ name: 'Studio' }, c)
+    assert.equal((await ref.guidance!(c)).pin, 'cove@1.0.0')
+    await k.holding(creator, project, thing, (sites, ctx) =>
+      sites.archiveWebsite!({ id: 'studio', action: 'confirmArchive', version: '' }, ctx))
+    assert.equal(await ref.focus!(c), '')
+    await assert.rejects(ref.guidance!(c), { code: 'forbidden' })
+  })
+})

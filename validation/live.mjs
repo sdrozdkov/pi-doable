@@ -270,7 +270,7 @@ try {
     )
     if (discovery) {
       const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
-      await (await import('./discovery.mjs')).discover({ page, role, url, member, server, ctx, workspace, thing })
+      await (await import('./discovery.mjs')).discover({ sessionOf, page, role, url, member, server, ctx, workspace, thing })
       continue
     }
     if (websiteSessions) {
