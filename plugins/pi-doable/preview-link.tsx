@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, type MouseEvent } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import type { Ticket } from './contract.ts'
 
@@ -33,16 +33,20 @@ export function PreviewLink({ ticket, label, clear }: {
     const timer = setTimeout(() => clear(true), remaining(ticket))
     return () => clearTimeout(timer)
   }, [ticket, clear])
+  function activate(event: MouseEvent<HTMLAnchorElement>) {
+    if (remaining(ticket) <= 0) {
+      event.preventDefault()
+      clear(true)
+    } else setTimeout(() => clear(false), 0)
+  }
   return (
     <a
       href={`${ticket.origin}/_preview/launch#${ticket.code}`}
       target="_blank"
       rel="noopener noreferrer"
-      onClick={(event) => {
-        if (remaining(ticket) <= 0) {
-          event.preventDefault()
-          clear(true)
-        } else setTimeout(() => clear(false), 0)
+      onClick={activate}
+      onAuxClick={(event) => {
+        if (event.button === 1) activate(event)
       }}
     >
       {label}
