@@ -117,3 +117,5 @@ In a fresh bound session the worker rendered **River Assembly**, not the Partici
 | 390 | [Edit](gallery-widget-390.png) | [Preview](gallery-preview-390.png) | 309.219 × 100.484 | 59,012.641 |
 
 This measures the supported generated inline vector path, not arbitrary raster images, pixel equality or active behavior. **Plain starter: unsupported in Edit** (no recognized generated composition), not a comparison pass. Offline #14 candidates and the oversized #18 refusal are not counted.
+
+**Post-merge replay:** `effd4fc` (including `f299cbe`) repeated `GENERATION=edit-gallery` with screenshots disabled and exact **Preview session draft** → **Open session draft in new tab** selectors. All 600 vector comparisons and three geometry checks passed again, same dimensions and 99,515 bytes, 6,982 ms for Edit. Both typechecks passed. This replay did not repeat the chat flow or replace the captures above.
