@@ -134,6 +134,22 @@ async function run({
     await tab.reload()
     await tab.getByRole('heading', { name: 'Saturday print club' }).waitFor()
     assert.equal(tab.url(), route)
+    process.env.PI_DOABLE_STAGING = 'off'
+    await v.page.reload()
+    await button(v, 'Archived websites').click()
+    await button(v, 'Open Book arts · open-studio').click()
+    await v.page.getByText('Deployment targets', { exact: true }).waitFor()
+    assert.equal(await button(v, 'Staging releases').count(), 1, 'Viewer lost disabled staging history')
+    await button(v, 'Staging releases').click()
+    await v.page.getByText('Current route', { exact: true }).waitFor()
+    await v.page.getByText(revision, { exact: true }).first().waitFor()
+    for (const name of ['Prepare staging', 'Roll back', 'Retry image'])
+      assert.equal(await button(v, name).count(), 0)
+    if (process.env.REDESIGN_EVIDENCE === '24') {
+      await button(v, 'Staging releases').evaluate(e => e.scrollIntoView({ block: 'start' }))
+      await v.page.screenshot({ path: '../evidence/24/disabled-history.png', animations: 'disabled' })
+    }
+    console.log('PASS disabled staging retains read-only Viewer history')
     console.log('PASS archived website retains exact staging route, release history and shared source')
     return
   }

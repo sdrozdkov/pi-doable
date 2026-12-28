@@ -1,23 +1,42 @@
 import { useEffect, useState } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
-import type { Catalog, Release, ReleaseRecord, Ticket } from './contract.ts'
+import type { Catalog, Release, ReleaseHistory, Ticket } from './contract.ts'
 import styles from './catalog.module.css'
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
 const reveal = (node: HTMLElement | null) => node?.scrollIntoView({ block: 'nearest' })
 
-export function DeploymentLink({ held, id, target }: Props & { target: 'production' | 'staging' }) {
-  const [rows, setRows] = useState<Static<typeof ReleaseRecord>[]>()
+function TargetStatus({ status }: { status: Static<typeof ReleaseHistory>['status'] }) {
+  if (status.state === 'unsupported')
+    return <p role="alert">Reconciliation unsupported. Pending switches cannot be verified.</p>
+  if (status.state === 'unknown') return <p role="status">Route unknown. Refresh to check again.</p>
+  if (status.state === 'absent') return <p>No current route.</p>
+  return (
+    <div className={styles.note}>
+      {status.mismatch && (
+        <strong role="alert">Live route mismatch: no matching release receipt.</strong>
+      )}
+      <div>Observed route: {status.revision ?? 'Revision unavailable'}</div>
+      <div>Observed image: {status.artifact ?? 'Digest unavailable'}</div>
+      <small>Health: {status.health}</small>
+    </div>
+  )
+}
+
+export function DeploymentLink({
+  held, id, target, enabled,
+}: Props & { target: 'production' | 'staging'; enabled: boolean }) {
+  const [history, setHistory] = useState<Static<typeof ReleaseHistory>>()
   const [review, setReview] = useState<Static<typeof Release>>()
-  const canPublish = held.can.publishStage && (target === 'staging' || held.can.publishProduction)
+  const canPublish = enabled && held.can.publishStage && (target === 'staging' || held.can.publishProduction)
   const name = target === 'production' ? 'Production' : 'Staging'
   const [ticket, setTicket] = useState<Static<typeof Ticket>>()
   const action = useAction(held)
   async function refresh() {
     setReview(undefined)
-    const result = await action.run((c) => held.can.launchSite!.releases({ id, target }, c))
-    setRows(result.kind === 'done' ? result.value : undefined)
+    const result = await action.run((c) => held.can.launchSite!.releaseHistory({ id, target }, c))
+    setHistory(result.kind === 'done' ? result.value : undefined)
   }
   async function restore(source: string, request?: string) {
     const result = await action.run((c) =>
@@ -39,7 +58,7 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
   return (
     <div className={styles.draft}>
       <div className={styles.row}>
-        {ticket ? (
+        {!enabled ? <small>Deployment disabled</small> : ticket ? (
           <a
             href={`${ticket.origin}/_preview/launch#${ticket.code}`}
             target="_blank"
@@ -67,30 +86,28 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
           {name} releases
         </button>
       </div>
-      {rows && (
+      {history && (
         <>
           <div className={styles.row}>
             <strong>{name} · local Compose</strong>
             <button
               disabled={action.pending}
               onClick={() => {
-                setRows(undefined)
+                setHistory(undefined)
                 setReview(undefined)
               }}
             >
               Hide
             </button>
           </div>
-          {rows.some((row) => row.mismatch) && (
-            <strong role="alert">Live route mismatch: no matching release receipt.</strong>
-          )}
-          {!rows.length && <p>No releases recorded.</p>}
+          <TargetStatus status={history.status} />
+          {!history.rows.length && <p>No releases recorded.</p>}
           {review && review.state !== 'ready' && (
             <p role="status" ref={reveal}>
               {review.message}
             </p>
           )}
-          {rows.map(({ actor, at, result, routed, health, observedRevision }) => (
+          {history.rows.map(({ actor, at, result, routed }) => (
             <div key={result.request} className={styles.note}>
               <div className={styles.row}>
                 <strong>
@@ -107,13 +124,7 @@ export function DeploymentLink({ held, id, target }: Props & { target: 'producti
                       : 'Failed attempt'}
                 </strong>
                 {routed && <small>Current route</small>}
-                {health && <small>Health: {health}</small>}
               </div>
-              {observedRevision && !routed && (
-                <p>
-                  Observed route: <code>{observedRevision}</code>
-                </p>
-              )}
               <p>{result.message}</p>
               <p>
                 {new Date(at).toLocaleString()} · Actor <span>{actor}</span>

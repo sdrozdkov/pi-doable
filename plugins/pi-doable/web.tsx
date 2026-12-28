@@ -483,8 +483,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               {held.can.launchSite && (
                 <footer className={styles.targets}>
                   <small>Deployment targets</small>
-                  {staging && <DeploymentLink held={held} id={website.id} target="staging" />}
-                  {production && <DeploymentLink held={held} id={website.id} target="production" />}
+                  <DeploymentLink held={held} id={website.id} target="staging" enabled={staging} />
+                  <DeploymentLink held={held} id={website.id} target="production" enabled={production} />
                 </footer>
               )}
             </article>

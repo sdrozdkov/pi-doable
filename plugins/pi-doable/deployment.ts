@@ -35,7 +35,8 @@ export function identity(route?: Route) {
 }
 
 export function unsupported({ guarantees: g }: Provider) {
-  if (!(g.restore && g.reconcile && g.pinned && g.atomicHealth))
+  if (!g.reconcile) return 'Reconciliation unsupported. Restore target recovery before deploying.'
+  if (!(g.restore && g.pinned && g.atomicHealth))
     return 'Unsupported target. Require pinned artifacts, atomic healthy switches, recovery and rollback.'
 }
 

@@ -8,11 +8,12 @@
 | --- | --- |
 | Deployment disabled | [Native Edit](edit.png) shows River Week after the second scripted chat turn. The later branded signup fixture overwrites [authenticated Preview](preview.png) with River Assembly at 390px. |
 | Editor | [Newer release](before.png), [older Pi journal vs observed revision](skew.png), [failed rollback](failed.png), [confirmation](confirmation.png). |
+| Viewer after staging disabled | [Read-only staging history](disabled-history.png) shows observed identity, health and original receipt, without launch or mutation controls. |
 | Viewer after restart | [Restored website](restored.png) and [release history](history.png). |
 
 ## Replay
 
-Use a dedicated disposable checkout and local Docker daemon. Install plugin and validation dependencies as in [#17](../17/README.md); use Git with `merge-tree --write-tree`, OpenSSL, Chromium, Docker Compose v2 and Node ≥26.15.1. Run from the repository root with Bash. Use an isolated HOME and only local Docker CLI plugins. Each browser run creates its own temporary HOME, Pi server, project and Git repository. No account, model service or public URL. Only the two `REDESIGN_EVIDENCE=24` runs below write these PNGs; omit that variable to avoid overwriting. Do not enable legacy `EVIDENCE`.
+Use a dedicated disposable checkout and local Docker daemon. Install plugin and validation dependencies as in [#17](../17/README.md); use Git with `merge-tree --write-tree`, OpenSSL, Chromium, Docker Compose v2 and Node ≥26.15.1. Run from the repository root with Bash. Use an isolated HOME and only local Docker CLI plugins. Each browser run creates its own temporary HOME, Pi server, project and Git repository. No account, model service or public URL. Only the `REDESIGN_EVIDENCE=24` runs below write these PNGs; omit that variable to avoid overwriting. Do not enable legacy `EVIDENCE`.
 
 ```bash
 set -e
@@ -32,15 +33,26 @@ ops() {
 }
 ops test/{provider,publish,production,rollback,release-bindings}.test.ts
 PUBLISH_SMOKE=1 ops --test-name-pattern='check and publish exactly|broken builds' test/publish.test.ts
-for flow in 1 production bindings identity; do
+for flow in 1 production bindings; do
   DRAFTS=1 PUBLISH_FLOW=$flow timeout -k 10 390 sh validation/catalog.sh
 done
+DRAFTS=1 PUBLISH_FLOW=identity REDESIGN_EVIDENCE=24 timeout -k 10 390 sh validation/catalog.sh
 DRAFTS=1 PUBLISH_FLOW=rollback timeout -k 10 390 sh validation/catalog.sh
 DRAFTS=1 PUBLISH_FLOW=rollback RESTORE_SMOKE=1 REDESIGN_EVIDENCE=24 timeout -k 10 390 sh validation/catalog.sh
 GENERATION=edit PUBLISH_FLOW=disabled REDESIGN_EVIDENCE=24 timeout -k 10 390 sh validation/catalog.sh
 ```
 
-## Results
+## Retrospective baseline and review checks
+
+The original pre-change operation run skipped both opt-in Compose tests. For the missing comparison, `git worktree add --detach <temporary-directory> 5680f2cd98395f83f9133874e7a2e99e099bc4f7` and install the same dependencies there. From that clean worktree, use the isolated HOME and `ops` definition above and run the exact `PUBLISH_SMOKE=1 ops …` command. Both original tests passed in 48.394 s total: exact confirmed commit and image (33.648 s), and broken build/types/links never advancing shared (13.962 s). This is a later run on unchanged code, not a claim the original implementation process ran them first.
+
+Review fix `932e571` passed both typechecks and 48 authenticated operation tests (two opt-in skips). The same two Compose opt-ins passed separately on this fix in 46.610 s. The four additional provider cases cover an unsupported reconciliation downgrade after lost acknowledgement, replay of terminal receipts despite downgrade, digest-only skew, and target observation without receipts including absent, unknown and malformed observations. The new `releaseHistory` operation returns the route and health separately from durable records. `releases` remains available to existing clients.
+
+**Fresh browser evidence on the review fix.** The identity replay (37 s) confirmed the archived website’s staging history remained visible to a Viewer after disabling staging, without launch or rollback controls. The cold restore replay (144 s) compared the running digest against the observed image shown in Websites during journal skew. The old receipt `dfd6f8ba51…` / `sha256:b8d721a5…` remained separate from observed `9ba95166eb…` / `sha256:f4720d0a…`. After realignment, failed replacement preserved Sunday clay club; confirmed rollback restored Saturday print club’s image and survived restart and replay. The disabled-history and rollback captures above are from these runs; Edit and Preview captures are unchanged.
+
+**Pre-existing network limit (independent QA, no-wait comparison).** With the earlier `5680f2c:validation/rollback.mjs` sequence (third Check immediately after Save), disposable diagnostic copies of both `5680f2c` and provider build `9b5258e` published the first two releases and blocked the third during link-check launch. Both showed “Check internal links, SSR and Docker. A page did not load.” A repeat with a filtered diagnostic on the failed Compose launch showed `could not find available non-overlapping address pool` on **both** versions (187 ms and 152 ms after starting Compose respectively). The UI does not distinguish this from a broken page. That identifies the immediate network allocation failure in those runs, not its underlying cause or the cause of all earlier timeouts. No daemon settings were changed and no global cleanup was performed. The regular fixture waits at most 60 seconds for Preview link expiry before that check; this is a staggered rollout, not verification of runner retirement or simultaneous capacity. See [operator guidance](../../plugins/pi-doable/publishing.md#target-configuration).
+
+## Original results
 
 - Both typechecks passed. Before implementation, the four existing operation files passed 35 tests with two Compose-only skips. After the change, 44 passed including nine new provider scenarios. The two skipped cases passed separately with real local Compose. All seven live commands above passed; these invoke the browser harness directly, not through Vitest. After merging latest integration (already up to date), both typechecks, nine provider tests and restart-only rollback passed again.
 - The cold restore run also performed the [#10 drill](../10/README.md#cold-restore-drill) with only its own temporary state, runners and images. The older journal contained only `65ad5f7bdf…` while the observed route was `8690d3b548…`; the UI warned instead of inventing a second receipt. After aligning the snapshot, the failed rollback kept Sunday clay club. A new confirmation restored Saturday print club (`sha256:03aa240f…`) without advancing source.

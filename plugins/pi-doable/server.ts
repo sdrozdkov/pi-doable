@@ -8,7 +8,7 @@ import { git, commitTree } from './git.ts'
 import { CompositionFailure, routePaths } from './compose.ts'
 import { restoreSite, recompose, generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
-import { ReleaseLog, history } from './releases.ts'
+import { ReleaseLog, history, legacyRows } from './releases.ts'
 import { release, secret } from './publish.ts'
 import { randomBytes } from 'node:crypto'
 import { FeedbackLog, reviewRevision, reviewFailed, sharedHistory } from './reviews.ts'
@@ -896,13 +896,18 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           })
         }
       }
+      async function releaseHistory(
+        { id, target }: { id: string; target: string },
+        ctx: Parameters<typeof receipts.update>[1],
+      ) {
+        if (caller.kind !== 'person' || (target !== 'production' && target !== 'staging'))
+          throw denied()
+        const repo = await access('launchSite')
+        return history({ log: receipts, ctx }, { repo, id, target, provider: resolve({ repo, id, target }) })
+      }
       return {
-        releases: async ({ id, target }, ctx) => {
-          if (caller.kind !== 'person' || (target !== 'production' && target !== 'staging'))
-            throw denied()
-          const repo = await access('launchSite')
-          return history({ log: receipts, ctx }, { repo, id, target, provider: resolve({ repo, id, target }) })
-        },
+        releaseHistory,
+        releases: async (site, ctx) => legacyRows(await releaseHistory(site, ctx)),
         stagingEnabled: async () => {
           if (caller.kind !== 'person') throw denied()
           await access('launchSite')
