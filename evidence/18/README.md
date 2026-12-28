@@ -1,6 +1,8 @@
 # [#18](https://github.com/sdrozdkov/pi-doable/issues/18) · Read-only Edit beside chat
 
-**Original capture code:** `04ee683e99de4edf8ffcfd181617cd0f7cb58c98`, including #23. **Final capture and explicit reopen test:** `090aef68e69297630e941c240b1cc8e2c160188d` (only validation changed). Disposable Pi Roam 1.12.0, Node 26.15.1, Git 2.50.1, Docker Engine 24.0.2 / Compose 2.19.1 and headless Chromium 159.0.8154.6. No production data, real model, public deployment or changes to an installed Pi. **Partial:** the host has no supported Widget fullscreen action. This is a session-visible snapshot, not a private editor, an application runtime or #19's mapped editing.
+**Original capture code:** `04ee683e99de4edf8ffcfd181617cd0f7cb58c98`, including #23. **Final capture and explicit reopen test:** `090aef68e69297630e941c240b1cc8e2c160188d` (only validation changed). Disposable Pi Roam 1.12.0, Node 26.15.1, Git 2.50.1, Docker Engine 24.0.2 / Compose 2.19.1 and headless Chromium 159.0.8154.6. No production data, real model, public deployment or changes to an installed Pi. This is a session-visible snapshot, not a private editor, an application runtime or #19's mapped editing.
+
+**[Approved exception](../../docs/specs/edit-rendering.md) for #18 on Pi Roam 1.12.0 only:** Documenting the lack of native Widget fullscreen (pane expansion) and Escape focus restoration on exit satisfies this part of criterion 4. Neither behavior was implemented or tested as passing.
 
 | Fresh browser evidence | Browser assertion |
 | --- | --- |

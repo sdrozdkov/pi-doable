@@ -17,6 +17,8 @@ Use the installed Pi Roam version, disposable identities and synthetic websites.
 | #18 Interaction | Prove keyboard, pointer and touch controls, fullscreen in the host and Escape restoration. Verify native open/reference behavior, updates without reopening, history pinning and refusal when permissions change. Record unsupported host controls explicitly. |
 | #18 Operational cost | Measure cold and warm SSR, update latency over repeated copy and layout edits, retained-version growth, cleanup policy and concurrent sessions. Bound retained output even without host pruning; stop refresh with an explanation at the limit. Show old completions cannot replace newer edits; no unbounded render loop. |
 
+**Approved exception for #18 on Pi Roam 1.12.0 only:** For the Interaction row and step 4 below, [document the host limitation](../../evidence/18/README.md) instead of implementing native Widget fullscreen (pane expansion) and restoring focus with Escape on exit. All other requirements remain unchanged, including #19 and Escape dismissal of an in-place editor.
+
 Installed contracts to recheck on upgrade: `pi.html-widgets` documentation and Pi Roam `plugins/html-widgets/{contract,frame,sends}.ts`, `widget-view.tsx`. At investigation time HTML is capped at 2 MiB per version; versions persist, shared state is writable even by Viewers, and widget creation requires destination Editor rights. The sandbox permits scripts and outbound HTTPS, but not nested frames. `pi.send` posts to the transcript, not a private composer or privileged API. Do not rely on private placement or exclusive authorship.
 
 ## Render and update contract
