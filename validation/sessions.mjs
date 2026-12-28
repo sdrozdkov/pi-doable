@@ -1,6 +1,12 @@
 import { createWebsite, openWebsite } from './navigation.mjs'
 import assert from 'node:assert/strict'
 
+async function capture(target, name) {
+  if (process.env.REDESIGN_EVIDENCE === '15') {
+    await target.screenshot({ path: `../evidence/15/${name}.png`, animations: 'disabled' })
+  }
+}
+
 async function dismissUnsavedWarning(trigger) {
   let warned = false
   trigger.page().once('dialog', async (dialog) => {
@@ -28,6 +34,7 @@ export async function websiteSessions({ page, url, restart }) {
   await page.getByText('Website sessions', { exact: true }).click()
   await page.getByRole('article').getByText('Website idea').waitFor()
   await composer.getByRole('button', { name: 'Website: Studio · studio' }).waitFor()
+  await capture(composer, 'bound-1280')
   await composer.close()
   console.log('PASS immediate discovery and live composer binding')
   await page.goto('about:blank')
@@ -75,6 +82,7 @@ export async function websiteSessions({ page, url, restart }) {
   await actions.click()
   await page.getByText('Rename', { exact: true }).last().waitFor()
   await page.getByRole('menuitem', { name: 'Archive', exact: true }).waitFor()
+  await capture(page, 'actions-1280')
   await page.getByText('Rename', { exact: true }).last().click()
   const rename = rail.getByRole('textbox')
   await rename.fill('Original concept')
@@ -197,6 +205,7 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   const box = await link.boundingBox()
   assert(box && box.width > 0 && box.x >= 0 && box.x + box.width <= 375)
   assert.equal(await article.getByRole('button', { name: 'New session' }).count(), 0)
+  await capture(page, 'sessions-375')
   await link.click()
   const original = page.url()
   await page.getByRole('button', { name: 'Website: Studio · studio' }).click()
@@ -226,6 +235,7 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   await page.getByRole('button', { name: 'All websites', exact: true }).waitFor()
   const offer = page.getByText('View Gallery · studio-two sessions', { exact: true })
   assert(await offer.isVisible(), 'offer the selected Website sessions without another search')
+  await capture(page, 'offer-375')
   await offer.click()
   await page.getByRole('button', { name: 'Second concept' }).click()
   await page.getByRole('button', { name: 'Website: Gallery · studio-two' }).waitFor()
