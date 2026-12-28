@@ -16,23 +16,31 @@ export function previousVersion(dir) {
   cpSync(join(current, 'node_modules'), join(old, 'node_modules'), { recursive: true })
   const plugin = join(dir, 'pi-doable')
   symlinkSync(old, plugin)
-  return { plugin, starter: join(dir, 'starter'), update() {
-    unlinkSync(plugin)
-    symlinkSync(current, plugin)
-  } }
+  return {
+    plugin,
+    starter: join(dir, 'starter'),
+    update() {
+      unlinkSync(plugin)
+      symlinkSync(current, plugin)
+    },
+  }
 }
 
 const name = 'Landing sites workshop'
 const goal = 'How to write about landing sites.'
 const heading = 'Workshop draft'
 export async function seed({ server, ctx, session, thing, person }) {
-  await server.host.root(async (c) => {
-    const ref = await c.get(Catalog.contract, { workspace: session, thing })
-    const { id } = await ref.create({ name, goal }, c)
-    const draft = await ref.draft({ id }, c)
-    await ref.saveDraft({ id, version: draft.version, copy: { ...draft.copy, heading } }, c)
-    await ref.comment({ id, revision: draft.shared, text: 'Keep the workshop title.' }, c)
-  }, ctx, { principal: { kind: 'person', person } })
+  await server.host.root(
+    async (c) => {
+      const ref = await c.get(Catalog.contract, { workspace: session, thing })
+      const { id } = await ref.create({ name, goal }, c)
+      const draft = await ref.draft({ id }, c)
+      await ref.saveDraft({ id, version: draft.version, copy: { ...draft.copy, heading } }, c)
+      await ref.comment({ id, revision: draft.shared, text: 'Keep the workshop title.' }, c)
+    },
+    ctx,
+    { principal: { kind: 'person', person } },
+  )
 }
 
 export async function reopen({ page, context, role, url }) {

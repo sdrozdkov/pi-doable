@@ -86,7 +86,7 @@ try {
   const host = `pi.test:${await ingress(() => piPort)}`,
     pi = `https://${host}`
   stage = 'testServer'
-  const upgrade = process.env.UPGRADE_SMOKE === '1' && await import('./upgrade.mjs')
+  const upgrade = catalog && process.env.UPGRADE_SMOKE === '1' ? await import('./upgrade.mjs') : null
   const previous = upgrade ? upgrade.previousVersion(dir) : undefined
   server = await testServer(
     {

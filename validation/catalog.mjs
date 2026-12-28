@@ -13,6 +13,12 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
   await page.goto(pi + path)
   const heading = page.getByRole('heading', { level: 1, name: 'Websites', exact: true })
   await heading.waitFor()
+  const checkWidth = async (control) => {
+    await control.waitFor()
+    const box = await control.boundingBox()
+    assert(box && box.width > 0 && box.x >= 0 && box.x + box.width <= width)
+    console.log('Catalog viewport', width, 'control width', box.width)
+  }
   const create = page.getByRole('button', { name: 'New website' })
   if (role === 'participant') {
     for (const [name, goal] of [
@@ -24,6 +30,7 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
         assert.equal(await page.getByLabel('Website name').inputValue(), name)
         assert.equal(await page.getByLabel('Campaign brief').inputValue(), goal)
         await page.getByLabel('Call to action').fill('   ')
+        await checkWidth(page.getByLabel('Website name'))
         await shot(page, 'brief')
       } else {
         await create.click()
@@ -50,7 +57,9 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
     await shot(page, 'catalog')
   }
   const name = width < 500 ? 'Field Notes' : 'Open Studio'
-  await page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
+  const search = page.getByRole('searchbox', { name: 'Search websites' })
+  await checkWidth(search)
+  await search.fill(name)
   const prepare = page.getByRole('button', { name: 'Prepare preview' })
   await prepare.click()
   const open = page.getByRole('link', { name: 'Open preview in new tab' })

@@ -8,7 +8,7 @@ The language of creating, editing and releasing websites in a Pi Roam project.
 The shared workspace through which collaborators access pi-doable capabilities on one Pi Roam installation.
 
 **Website**:
-An independently deployable experience that can contain multiple pages and have several **Website sessions**.
+An independently deployable application that can contain multiple pages and have several **Website sessions**.
 
 **Website manifest**:
 Validated, declarative metadata describing a website. It contains references, not credentials or deployment authorizations.
@@ -35,7 +35,7 @@ The confirmed action of advancing the **Shared revision** from a **Session draft
 An authenticated view of the real running website. Access is scoped to the project and revision or session draft. A preview is not a deployment target.
 
 **Catalog**:
-The project-level list of discoverable websites and entry point for opening or creating one.
+**Websites** in Pi Roam: the project-level list of discoverable websites and entry point for opening or creating one.
 
 **Brand**:
 A project-defined identity that a website can use. The plugin itself does not assume a brand.

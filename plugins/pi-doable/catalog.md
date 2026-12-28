@@ -54,3 +54,28 @@ Use one Websites catalog for the project. A Viewer or higher can choose **Prepar
 Choose **Review comments → Shared revision history** to see up to 50 recent changes to this website, newest first. Creation, design adoption and publishing record the acting Pi person ID in Git without a personal email. Times are Git commit times (for publication, candidate creation), not deployment times. The list follows the shared branch’s first parents, not draft snapshots. Releases without a source change appear in deployment receipts rather than as website changes. Older or external commits without plugin attribution show **Not recorded**. This relies on the host keeping the shared Git repository trusted; Git author metadata is not a signature.
 
 Only the current shared revision accepts new comments. No draft access is granted. Plain text (1–1500 characters) is visible to people reviewing this website across sessions, not sent to an agent. Do not post credentials or private information. Author IDs, display names at posting, timestamps, website IDs, full commit IDs and resolutions persist with the catalog thing in Pi state, not Git. Back up Pi state; deleting that thing deletes its feedback. Keep this catalog paired with the same repository and stable IDs. This small-team log is not paginated. [Browser and operation replay](../../evidence/4/README.md).
+
+## Upgrading to Websites
+
+Update the trusted plugin, starter and project skills together. Keep the existing catalog, Pi state, project configuration, Git repository and adjacent draft, integration and deployment data. **Do not create a replacement catalog.** Pi stores each instance's display name independently of the plugin title. If its previous label remains in navigation, use native Rename to call it **Websites** if desired. The plugin never rewrites user names, source or copy.
+
+Compatibility exceptions:
+
+- `doable.sites`, its thing/view and tool namespaces, tick IDs (including `createSite`, `launchSite`, `reviewSite`) and thing values stay stable for grants, links, feedback and release history. Skill names change; tool calls do not.
+- `sites/<id>/landing.json`, generated `site-` slug prefixes, `landing-<id>` application packages, `@landing/*` workspace packages and their frozen lock remain the storage/build contract, including for new siblings. Creation compares managed files byte-for-byte; publishing checks the package against the trusted template. Changing these names alone would break mixed workspaces and old drafts.
+- Compose service `site`, integration payloads and release approvals keyed by `site` remain external contracts. Historical evidence, research, the legacy author fixture and the upgrade test intentionally retain earlier wording.
+
+### Disposable verification
+
+Use a trusted full checkout containing baseline `f75263bc4405cf7ea7208ddeabb256134974e274`, [plugin prerequisites](README.md), Git, tar, Docker Compose, OpenSSL and Chromium. Set `CHROME_BIN` if not using Playwright's browser. Leave `EVIDENCE` unset.
+
+```sh
+(cd plugins/pi-doable && npm run check && npm test && pi-roam plugin check .)
+cd validation
+corepack pnpm install --frozen-lockfile
+npm run typecheck && npm test
+CATALOG_SMOKE=1 npm test -- catalog.test.ts
+UPGRADE_SMOKE=1 sh catalog.sh
+```
+
+The first browser workflow checks creation, search and separate-tab Preview at 375 and 1280 CSS px. The upgrade replay loads the pinned plugin and starter in a temporary test server, saves a website, comment and private draft as a Participant, then restarts with the current plugin and starter. It reopens the same catalog in the same session, previews both versions, adds a sibling and verifies Viewer access to the original shared website. No live installation is needed. To audit terminology from the repository root, run `git grep -in landing -- ':!evidence' ':!docs/research'` and compare against the exceptions above; this also checks tracked hidden skills and camel-case variants.
