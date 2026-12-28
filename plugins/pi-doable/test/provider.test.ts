@@ -282,6 +282,34 @@ it('shows target status without inventing releases for an empty journal', async 
   assert.doesNotMatch(JSON.stringify(unknown), /private/)
 })
 
+it('discovery distinguishes observation failure from confirmed absence', async (t) => {
+  const staging = new Memory()
+  const production = new Memory()
+  const { k, alice, a, thing } = await fixture(t, ({ target }) => target === 'staging' ? staging : production)
+  const discover = () => k.holding(alice, a, thing, (ref, c) => ref.discovery!({ id: 'studio' }, c))
+  const absent = await discover()
+  staging.observe = async () => { throw Error('private') }
+  const unknown = await discover()
+  const history = (target: string) => k.holding(alice, a, thing, (ref, c) =>
+    ref.releaseHistory!({ id: 'studio', target }, c))
+  assert.equal((await history('staging')).status.state, 'unknown')
+  production.route = { instance: 'private', revision: 'a'.repeat(40), artifact: `sha256:${'b'.repeat(64)}` }
+  assert.equal((await history('production')).status.state, 'observed')
+  const routed = await discover()
+  assert.deepEqual(absent.routes, [
+    { target: 'staging', configuration: 'enabled', state: 'absent' },
+    { target: 'production', configuration: 'unconfigured', state: 'absent' },
+  ])
+  assert.equal(unknown.routes[0].state, 'unknown')
+  assert.deepEqual(routed.routes, [
+    { target: 'staging', configuration: 'enabled', state: 'unknown' },
+    { target: 'production', configuration: 'unconfigured', state: 'observed' },
+  ])
+  assert.doesNotMatch(JSON.stringify(routed), /private/)
+  production.guarantees.reconcile = false
+  assert.equal((await discover()).routes[1].state, 'unsupported')
+})
+
 it('returns terminal publish and rollback receipts even when recovery becomes unsupported', async (t) => {
   const { stage, staging, check } = await setup(t)
   const first = await check()
