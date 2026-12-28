@@ -102,7 +102,7 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
       ) : null}
   </div>
   return info.creating || info.id ? <div>
-    {info.id && <SessionDisclosure />}
+    {info.id && <><SessionDisclosure /> Shared Edit is read-only. Review selections and correct text only in a current Session draft. </>}
     {info.creating && <span>{info.confirmedOnly
       ? 'To create a website, choose Websites → Show more → New. Your work stays in this older session.'
       : <>Describe your website, attach references, or choose a design system.{' '}

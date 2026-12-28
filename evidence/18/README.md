@@ -119,3 +119,10 @@ In a fresh bound session the worker rendered **River Assembly**, not the Partici
 This measures the supported generated inline vector path, not arbitrary raster images, pixel equality or active behavior. **Plain starter: unsupported in Edit** (no recognized generated composition), not a comparison pass. Offline #14 candidates and the oversized #18 refusal are not counted.
 
 **Post-merge replay:** `effd4fc` (including `f299cbe`) repeated `GENERATION=edit-gallery` with screenshots disabled and exact **Preview session draft** → **Open session draft in new tab** selectors. All 600 vector comparisons and three geometry checks passed again, same dimensions and 99,515 bytes, 6,982 ms for Edit. Both typechecks passed. This replay did not repeat the chat flow or replace the captures above.
+
+### Shared-only guidance and Preview retry · `59caf84`
+
+Repeated `GENERATION=edit` and `GENERATION=iterate` separately with `timeout -k 8 530 sh validation/catalog.sh`, **without** screenshot flags. Node 26.15.1, Pi Roam 1.12.0, synthetic disposable projects, scripted native worker, headless Chromium and local Compose. The captures above remain historical. Native attachments were skipped with inherited device access disabled.
+
+- `edit` (28 PASS lines): previously the fresh Shared revision offered “Review selection beside chat”. Now it says read-only both before selection and after double-click. The reused version 3 has a clarification beside chat, not a rewritten Widget (15,532 / 18,392 / 15,532 bytes). Revoked access and stale review remained denied. The changed shared tree refreshed without review instructions; the next Session edit restored native review and **Correct text**.
+- `iterate` (22 PASS lines): after initial sharing the identical retry returned a historical checkpoint without an Edit or Preview failure, verified via the worker result in the native transcript. The original authenticated tab refreshed, history stayed unchanged and revocation remained effective. The separate `GENERATION=operations` replay (substitute Compose and relay, 260 s bound) verified noncurrent receipts and stale completion rejection; it is not browser evidence.

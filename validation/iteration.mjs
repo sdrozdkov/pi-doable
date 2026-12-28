@@ -9,7 +9,7 @@ async function capture(page, name) {
 }
 
 export async function iterate({
-  session, call, current, worker, workerAccess, changeRole, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
+  server, ctx, session, call, current, worker, workerAccess, changeRole, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
 }) {
   // Record only categories, never URLs, cookies, console text or application data.
   const events = { navigations: 0, vite: 0, errors: 0 }
@@ -240,6 +240,9 @@ export async function iterate({
   await editorPage.getByRole('textbox').fill('Retry only the saved Preview refresh with the identical request.')
   await editorPage.getByRole('button', { name: 'Send', exact: true }).click()
   await editorPage.getByText('Recovery checked.').waitFor({ timeout: 30000 })
+  const { conversation } = await import('./edit-session.mjs')
+  const transcript = await conversation({ session, worker, server, ctx, maker })
+  assert.ok(transcript.includes(`Shared replay refreshed: ${savedUpdate}`), 'Expected historical receipt without Edit or Preview failure')
   await trackVisit.click({ timeout: 12000 })
   await preview.getByText('Visits tracked: 1').waitFor()
   assert.deepEqual((await resume(sharedBase)).history, beforeShare.history)
