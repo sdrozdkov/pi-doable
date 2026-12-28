@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { interruptCheckpoint, interruptRefresh } from './generation-failures.mjs'
+import { seedWebsite } from '../plugins/pi-doable/test/seed.ts'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
 // Real Pi and Git. Substitute only the external Compose process and HTTP relay;
@@ -57,7 +58,7 @@ case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
     const renamed = await chat('sessionInfo')
     assert.notEqual(renamed.checkpoint, checkpoint)
     console.log('PASS host staging failure retries without a source failure')
-    await call(workspace, 'create', { name: 'Sibling', goal: 'Another Website' })
+    await seedWebsite(process.env.PI_DOABLE_REPO, principal.person, { name: 'Sibling', goal: 'Another Website' })
     const git = (...args) => execFileSync('git', args, { cwd: process.env.PI_DOABLE_REPO, timeout: 5000, encoding: 'utf8' }).trim()
     const share = () => person('shareFirst', { checkpoint: renamed.checkpoint })
     const previous = git('rev-parse', 'HEAD')
@@ -93,7 +94,7 @@ case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
     const before = (await chat('sessionInfo')).sharedBase
     await assert.rejects(fail(before), /repairs remaining/i)
     assert.equal((await chat('resumeSession', { id, base: before })).failed.request, 'bad')
-    await call(workspace, 'create', { name: 'Neighbor', goal: 'Independent change' })
+    await seedWebsite(process.env.PI_DOABLE_REPO, principal.person, { name: 'Neighbor', goal: 'Independent change' })
     const { sharedBase } = await chat('sessionInfo')
     assert.notEqual(sharedBase, before)
     assert.equal((await chat('resumeSession', { id, base: sharedBase })).failed, undefined)
