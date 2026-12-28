@@ -27,7 +27,7 @@ const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
-const generation = attachments || ((iteration || ['1', 'edit', 'edit-limits', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || ((iteration || ['1', 'edit','edit-selection', 'edit-limits', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -318,11 +318,11 @@ scenario: try {
             callAnswer('codemode', { code: `return tools.doable__sites__catalog__current(${JSON.stringify({ catalog: thing })})` }),
             callAnswer('codemode', { code: `
               const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
-              ${process.env.GENERATION === 'edit' ? 'if(result.edit?.widget) await tools.pi__things__workspace__open({thing:result.edit.widget})' : ''}
+              ${['edit','edit-selection'].includes(process.env.GENERATION) ? 'if(result.edit?.widget) await tools.pi__things__workspace__open({thing:result.edit.widget})' : ''}
               return result
             ` }),
             input.designSystem ? 'Waitlist draft checked.' : 'Conference draft checked.',
-            ...(process.env.GENERATION === 'edit' ? [] : [callAnswer('codemode', { code: `
+            ...(process.env.GENERATION === 'edit-selection' ? ['Selection received.'] : process.env.GENERATION === 'edit' ? [] : [callAnswer('codemode', { code: `
               const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
               return 'Retried checkpoint: ' + result.checkpoint
             ` }),

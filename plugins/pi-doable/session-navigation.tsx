@@ -6,7 +6,7 @@ import { useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
-import { Catalog, type WebsiteSession, type SessionInfo, type Card } from './contract.ts'
+import { Catalog, type WebsiteSession, type SessionInfo, type Selection, type Card } from './contract.ts'
 import { DraftPreview } from './draft-preview.tsx'
 import { mayLeave } from './leave-guard.ts'
 import styles from './catalog.module.css'
@@ -106,6 +106,7 @@ function FirstDraft({ held, id, info }: { held: CatalogHold; id: string; info: S
     {!!info.suggestedPins?.length && <span>Suggested for this brand (not applied): {info.suggestedPins.join(', ')}. </span>}
     {info.sessionDraft && <span>Checkpoint {info.checkpoint?.slice(0, 10)}</span>}{' '}
     {info.assumptions} Verify claims and placeholders.{' '}
+    {info.sessionDraft && <SelectionReview held={held} checkpoint={info.checkpoint} />}
     <DraftPreview held={held} id={id} sessionDraft={info.sessionDraft} />{' '}
     {!info.sharedBase && <button disabled={action.pending} onClick={share}>Share first draft</button>}
     <ErrorLine text={action.error} />
@@ -261,5 +262,46 @@ function RailSites({ model, workspace, thing, held }: CatalogLocation & { held: 
       </details>
     ))}
     <ErrorLine text={action.error || navigation.error} />
+  </>
+}
+
+function SelectionReview({ held, checkpoint }: { held: CatalogHold; checkpoint?: string }) {
+  const action = useAction(held)
+  const [review, setReview] = useState<Static<typeof Selection>>()
+  const [notice, setNotice] = useState('')
+  const edit = held.can.editDraft
+  async function inspect() {
+    const result = await action.run(ctx => edit!.reviewSelection(ctx))
+    if (result.kind === 'done') setReview(result.value)
+  }
+  async function save() {
+    const result = await action.run(ctx => edit!.saveCorrection(review!, ctx))
+    setReview(undefined)
+    if (result.kind === 'done') {
+      setNotice([result.value.edit?.problem, result.value.previewProblem && 'Checkpoint saved. Reopen Preview to refresh.'].filter(Boolean).join(' '))
+      refreshWebsites()
+    }
+  }
+  async function send() {
+    await action.run(ctx => edit!.sendSelection(review!, ctx))
+    setReview(undefined)
+  }
+  if (!edit) return null
+  return <>
+    {notice && <span role="status">{notice}</span>}
+    {review && review.checkpoint === checkpoint ? <div style={{ overflowWrap: 'anywhere' }}>
+      {review.proposal !== undefined ? <>
+        <div>Save to this Session draft only · {review.route} · {review.label}</div>
+        Replace <bdi>{review.original}</bdi> with shared proposal (no chat message):
+        <div style={{whiteSpace: 'pre-wrap'}}><bdi>{review.proposal}</bdi></div>
+        <button disabled={action.pending} onClick={save}>{action.pending ? 'Saving…' : 'Save correction'}</button>{' '}
+      </> : <>
+        Shared selection · To Pi in this session (visible in chat):
+        <div>{review.message}</div>
+        <button disabled={action.pending} onClick={send}>Send selection to Pi</button>{' '}
+      </>}
+      <button disabled={action.pending} onClick={() => setReview(undefined)}>Cancel</button>
+    </div> : <button disabled={action.pending} onClick={inspect}>Review selection</button>}{' '}
+    <ErrorLine text={action.error} />
   </>
 }
