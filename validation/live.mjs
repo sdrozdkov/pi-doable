@@ -281,9 +281,12 @@ try {
         if (role === 'editor') { editorPage = page; continue }
         const editor = (await store.persons(ctx)).find(p => p.name === 'editor')
         await (await import('./generation.mjs')).generateFlow({ editor, editorPage, page, catalogUrl: url, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
-          script: () => testModelProvider(server, { workspace, by, script: [
+          script: input => testModelProvider(server, { workspace, by, script: [
             callAnswer('codemode', { code: `return tools.doable__sites__catalog__current(${JSON.stringify({ catalog: thing })})` }),
-            'Private generation unavailable in chat.',
+            callAnswer('codemode', { code: `return tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})` }),
+            'Conference draft checked.',
+            callAnswer('codemode', { code: `return tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})` }),
+            'Retry checked.',
           ] }, ctx),
           changeRole: role => store.setRole({ workspace, party: { kind: 'person', person: member.person },
             role, source: by, by, caller: by }, ctx),

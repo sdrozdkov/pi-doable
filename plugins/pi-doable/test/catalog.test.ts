@@ -112,7 +112,15 @@ it('the agent sees no dedicated website in a general session, even after selecti
 it('only a signed-in Participant can submit a private generation payload, never a session worker', async t => {
   const { k, project, thing, creator, reader } = await websiteFixture(t)
   const worker = { kind: 'worker', session: ids.session('team') } as const
-  await k.holding(worker, project, thing, async ref => assert.equal(typeof ref.generate, 'undefined'))
+  await k.holding(worker, project, thing, async (ref, c) => {
+    assert.equal(ref.generate, undefined)
+    assert.equal(ref.shareFirst, undefined)
+    assert.equal(ref.previewDraft, undefined)
+    assert.equal(typeof ref.generateSession, 'function')
+    await assert.rejects(ref.generateSession!({
+      heading: 'Team', description: 'A team site', assumptions: 'Demo only', cta: 'Meet us', pages: [],
+    }, c), /new Website session/i)
+  })
   await k.holding(reader, project, thing, async ref => assert.equal(typeof ref.generate, 'undefined'))
   await k.holding(creator, project, thing, async ref => assert.equal(typeof ref.generate, 'function'))
 })

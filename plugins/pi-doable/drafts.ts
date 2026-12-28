@@ -7,18 +7,18 @@ import { git, listWebsites } from './catalog.ts'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 
-function draftScope(repo: string, workspace: WorkspaceId, person: PersonId) {
+function draftScope(repo: string, workspace: WorkspaceId, person: PersonId | null) {
   return [resolve(repo), process.env.PI_DOABLE_PROJECT, workspace, person] as const
 }
 
 // The first request exists before a collision-free website ID has been chosen.
-export function firstRequest(repo: string, workspace: WorkspaceId, person: PersonId) {
+export function firstRequest(repo: string, workspace: WorkspaceId, person: PersonId | null) {
   return digest(JSON.stringify(draftScope(repo, workspace, person)))
 }
 
-export function draftLocation(repo: string, workspace: WorkspaceId, person: PersonId, id: string) {
+export function draftLocation<T extends PersonId | null>(repo: string, workspace: WorkspaceId, person: T, id: string) {
   if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw Error('Bad website')
-  // A website editing session is scoped more narrowly than a shared chat.
+  // null is a separate session-owned namespace, never a personal fallback.
   const key = digest(JSON.stringify([...draftScope(repo, workspace, person), id]))
   const dir = join(resolve(repo) + '.drafts', key)
   return { repo, person, id, key, dir, src: join(dir, 'sites', id, 'src') }
@@ -38,7 +38,7 @@ export async function withDraftLock<T>(dir: string, run: () => Promise<T>) {
 export async function editDraft(
   repo: string,
   workspace: WorkspaceId,
-  person: PersonId,
+  person: PersonId | null,
   id: string,
   save?: { change: Static<typeof DraftChange>; authorize: () => Promise<string> },
   checkpoint?: string,

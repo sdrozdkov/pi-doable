@@ -60,12 +60,16 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
   const project = useWorkspace(info?.checkpoint ? info.project : undefined, [])
   if (info?.checkpoint) return info.id && held.can.createSite && held.can.editDraft &&
     project.kind === 'ready' && project.held.can.request ? (
-    <PrivateDraft held={held} id={info.id} key={workspace + info.id} info={info} />
+    <FirstDraft held={held} id={info.id} key={workspace + info.id} info={info} />
   ) : null
   return (info?.creating || info?.id) && held.can.browse ? <div>
-    {info.creating && <span>Private generation is unavailable in chat. Don't send private details.{' '}
-      {info.confirmedOnly && 'This older session supports confirmed creation only. '}
-      For a shared website, choose Create from brief in Websites.</span>}{' '}
+    {info.creating && <span>{info.confirmedOnly
+      ? 'This older session supports confirmed creation only. Choose Create from brief in Websites.'
+      : <>Describe your website, attach references, or choose a design system.{' '}
+          <strong>This draft is visible in this session, not in the shared catalog.</strong>{' '}
+          Current and future session readers and agents may see prompts, attachments, tool inputs,
+          generated content and retained versions. Don’t include secrets or private material.</>}
+    </span>}{' '}
     <button onClick={() => open({ kind: 'thing', workspace, thing })}>
       {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
     </button>
@@ -74,7 +78,7 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
 
 type CatalogHold = ThingViewProps<typeof Catalog>['held']
 
-function PrivateDraft({ held, id, info }: { held: CatalogHold; id: string; info: Static<typeof SessionInfo> }) {
+function FirstDraft({ held, id, info }: { held: CatalogHold; id: string; info: Static<typeof SessionInfo> }) {
   const action = useAction(held)
   async function share() {
     if (!info.checkpoint || !window.confirm(
@@ -84,10 +88,10 @@ function PrivateDraft({ held, id, info }: { held: CatalogHold; id: string; info:
     if (result.kind === 'done') refreshWebsites()
   }
   return <div>
-    <strong>Private draft: {info.name} · {id}</strong> · {info.designSystem}.{' '}
+    <strong>{info.sessionDraft ? 'Session draft by Pi' : 'Private draft'}: {info.name} · {id}</strong> · {info.designSystem}.{' '}
     {!!info.suggestedPins?.length && <span>Suggested for this brand (not applied): {info.suggestedPins.join(', ')}. </span>}
     {info.assumptions} Verify claims and placeholders.{' '}
-    <DraftPreview held={held} id={id} />{' '}
+    <DraftPreview held={held} id={id} sessionDraft={info.sessionDraft} />{' '}
     <button disabled={action.pending} onClick={share}>Share first draft</button>
     <ErrorLine text={action.error} />
   </div>
