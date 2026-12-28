@@ -183,7 +183,7 @@ export const Route = createFileRoute('/${page.slug}')({
   }
 }
 
-export function generatedStyles(input: Static<typeof Generation>) {
+export function generatedStyles(input: Static<typeof Generation>, version: 'current' | 'preMark' = 'current') {
   const accent = input.accent && !input.designSystem ? independentAccent(input.accent) : ''
   const font = input.designSystem ? 'var(--brand-font, Georgia)' :
     input.typography === 'mono' ? 'monospace' : input.typography === 'sans' ? 'system-ui' : 'Georgia,serif'
@@ -191,7 +191,7 @@ export function generatedStyles(input: Static<typeof Generation>) {
 @media(min-width:54rem){ .hero { display:grid; grid-template-columns:1.2fr 1fr; gap:2rem; align-items:center } }
 ` : ''
   // The imported .brand-action wins over layout defaults, including logical padding.
-  const base = input.designSystem ? layout.replace('padding:1rem 2rem;', '') + `nav .brand-mark { width:2.5rem; height:2.5rem }
+  const base = input.designSystem && version === 'current' ? layout.replace('padding:1rem 2rem;', '') + `nav .brand-mark { width:2.5rem; height:2.5rem }
 a:where(.brand-action), button:where(.brand-action) { padding:1rem 2rem }
 ` : layout
   return base + accent + `h1 { font-family:${font} }\n` + split

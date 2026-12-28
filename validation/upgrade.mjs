@@ -8,8 +8,10 @@ import { existingWebsite, openWebsite } from './navigation.mjs'
 // Reviewed pre-rename plugin and template, never participant-supplied source.
 const baseline = 'f75263bc4405cf7ea7208ddeabb256134974e274'
 const current = resolve('../plugins/pi-doable')
-export function previousVersion(dir) {
-  const archive = execFileSync('git', ['archive', baseline, 'plugins/pi-doable', 'starter'], {
+export function previousVersion(dir, variant) {
+  // Reviewed integration after #26, before generated marks and mapped action padding.
+  const revision = variant === 'design' ? '0549ce858b79fb9b16265dfc1dc678117a719e19' : baseline
+  const archive = execFileSync('git', ['archive', revision, 'plugins/pi-doable', 'starter'], {
     cwd: resolve('..'),
   })
   execFileSync('tar', ['-xf', '-', '-C', dir], { input: archive })

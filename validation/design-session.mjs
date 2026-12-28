@@ -153,3 +153,33 @@ export async function designSession({ call, workspace, maker, session, start, wo
   assert.deepEqual(await cards(), before)
   console.log('PASS selected guidance, ambiguous Brand, retry, unchanged checkpoint and catalog, no release candidate')
 }
+
+// Generate using the old public contract and server, without opening Edit. A new
+// Widget after restart must come from the old Checkpoint, not a cached surface.
+export async function upgradeDesign({ workspace, thing, ctx, previous, sessionOf, principal, server, restart }) {
+  const { pathToFileURL } = await import('node:url')
+  const old = await import(pathToFileURL(previous.plugin + '/contract.ts'))
+  const call = (catalog, where, name, input, who = principal) => server().host.root(async c => {
+    const ref = await c.get(catalog.contract, { workspace: where, thing })
+    return input === undefined ? ref[name](c) : ref[name](input, c)
+  }, ctx, { principal: who })
+  await call(old.Catalog, workspace, 'publishDesign', { source: JSON.stringify(cove) })
+  const session = await call(old.Catalog, workspace, 'startSession', {})
+  const worker = { kind: 'worker', session: sessionOf(session) }
+  await call(old.Catalog, session, 'generateSession', {
+    designSystem: cove.pin, heading: 'River', description: 'A gathering of researchers',
+    cta: 'Agenda', assumptions: 'Placeholder', pages: [{ slug: 'agenda', title: 'Agenda', sections: [
+      { id: 'talks', kind: 'schedule', heading: 'Talks', items: [{ id: 'one', title: 'Morning', text: 'Talk' }] },
+    ] }],
+  }, worker)
+  const before = await call(old.Catalog, session, 'sessionInfo', undefined, worker)
+  assert.ok(before.checkpoint)
+  assert.equal(before.designSystem, cove.pin)
+  console.log('PASS generated pre-#27 pinned Checkpoint')
+  await restart()
+  const { Catalog } = await import('../plugins/pi-doable/contract.ts')
+  const result = await call(Catalog, session, 'editSession', { checkpoint: before.checkpoint }, worker)
+  assert.ok(result.widget && result.created, result.problem ?? 'Expected new Widget for saved Checkpoint')
+  assert.deepEqual(await call(Catalog, session, 'sessionInfo', undefined, worker), before)
+  console.log('PASS new Edit on pre-#27 CSS, unchanged pin and Checkpoint')
+}

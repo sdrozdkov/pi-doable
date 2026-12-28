@@ -27,7 +27,7 @@ const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const attachments = ['attachments', 'design-session'].includes(process.env.GENERATION) && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
-const generation = attachments || ((iteration || ['1', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || ((iteration || ['1', 'design-upgrade', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -98,7 +98,8 @@ scenario: try {
     pi = `https://${host}`
   stage = 'testServer'
   const upgrade = catalog && process.env.UPGRADE_SMOKE === '1' ? await import('./upgrade.mjs') : null
-  const previous = upgrade ? upgrade.previousVersion(dir) : undefined
+  const designUpgrade = generation && process.env.GENERATION === 'design-upgrade'
+  const previous = designUpgrade ? (await import('./upgrade.mjs')).previousVersion(dir, 'design') : upgrade?.previousVersion(dir)
   server = await testServer(
     {
       plugins: [previous?.plugin ?? resolve('../plugins/pi-doable'), ...(generation ? [TEST_MODEL_PROVIDER] : [])],
@@ -246,6 +247,19 @@ scenario: try {
     stage = 'Session draft operations'
     await (await import('./iteration-operations.mjs')).operations({ server, ctx, workspace, thing,
       principal: await owner(server, ctx), dir, listen, sessionOf })
+    break scenario
+  }
+  if (designUpgrade) {
+    stage = 'Pre-#27 pinned checkpoint'
+    const { upgradeDesign } = await import('./design-session.mjs')
+    await upgradeDesign({ workspace, thing, ctx, previous, sessionOf, principal: await owner(server, ctx),
+      server: () => server, restart: async () => {
+        previous.update()
+        process.env.PI_DOABLE_STARTER = resolve(root, 'starter')
+        server = await server.restart(ctx)
+        piPort = server.port
+      },
+    })
     break scenario
   }
   stage = 'browser'
