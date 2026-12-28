@@ -3,7 +3,7 @@ import { expectForbidden } from './navigation.mjs'
 import { chromium } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:tls'
 import { createServer as tcp, connect } from 'node:net'
@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 const api = (file) =>
   import(pathToFileURL(join(process.env.ROAM_ROOT, 'dist/src/api/v1', file + '.js')))
-const { testServer, thingsStore, owner, targetPath } = await api('testing')
+const { TEST_MODEL_PROVIDER, testModelProvider, callAnswer, testServer, thingsStore, owner, targetPath } = await api('testing')
 const {
   BACKGROUND_CONTEXT: ctx,
   defineFacet,
@@ -25,7 +25,14 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
-const websiteSessions = process.env.WEBSITE_SESSIONS === '1' && process.env.CATALOG === '1'
+const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
+const generation = attachments || (process.env.GENERATION === '1' && process.env.CATALOG === '1')
+if (attachments) {
+  assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
+  assert.equal(homedir(), process.env.HOME)
+  assert(!process.env.PI_HOME && !process.env.PI_ROAM_HOME)
+}
+const websiteSessions = generation || process.env.WEBSITE_SESSIONS === '1' && process.env.CATALOG === '1'
 const baseline = process.env.EDIT_BASELINE === '1'
 const review = process.env.REVIEW_FLOW === '1'
 const integrations = process.env.INTEGRATIONS === '1'
@@ -92,7 +99,7 @@ try {
   const previous = upgrade ? upgrade.previousVersion(dir) : undefined
   server = await testServer(
     {
-      plugins: [previous?.plugin ?? resolve('../plugins/pi-doable')],
+      plugins: [previous?.plugin ?? resolve('../plugins/pi-doable'), ...(generation ? [TEST_MODEL_PROVIDER] : [])],
       facets: [
         {
           name: 'test.admission',
@@ -124,10 +131,10 @@ try {
     PI_DOABLE_PI_ORIGIN: pi,
     PI_DOABLE_ORIGIN: origin,
     PI_DOABLE_PORT: String(port),
-    ...((drafts || upgrade) && {
+    ...((generation || drafts || upgrade) && {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
-      PI_DOABLE_IDLE_SECONDS: integrations ? '120' : '16',
-      PI_DOABLE_DRAFT_LIMIT: '2',
+      PI_DOABLE_IDLE_SECONDS: integrations || generation ? '120' : '16',
+      PI_DOABLE_DRAFT_LIMIT: generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {
@@ -164,7 +171,10 @@ try {
   await server.host.root(
     async (c) => {
       const here = await c.get(Workspace, { workspace })
-      for (const kind of ['pi.environments.this-device', 'pi.tools.coding']) {
+      // Optional synthetic attach replay only: keep testServer's native
+      // machine default. No coding tools, no grants, no production provider.
+      const hide = attachments ? ['pi.tools.coding'] : ['pi.environments.this-device', 'pi.tools.coding']
+      for (const kind of hide) {
         let seed
         for (let i = 0; i < 100 && !seed; i++) {
           seed = (await store.placesIn(store.pi, ctx)).find((p) => p.kind === kind)
@@ -250,6 +260,21 @@ try {
     )
     if (websiteSessions) {
       const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
+      if (generation) {
+        await (await import('./generation.mjs')).generateFlow({ page, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
+          script: website => testModelProvider(server, { workspace, by, script: [
+            callAnswer('codemode', { code: `return tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, website })})` }),
+            'Generation request finished.',
+          ] }, ctx),
+          changeRole: role => store.setRole({ workspace, party: { kind: 'person', person: member.person },
+            role, source: by, by, caller: by }, ctx),
+          server: () => server, restart: async () => {
+            server = await server.restart(ctx)
+            piPort = server.port
+            store = await thingsStore(server.host, ctx)
+          } })
+        break
+      }
       const flow = await import('./sessions.mjs')
       if (role === 'participant') {
         const editor = (await store.persons(ctx)).find((p) => p.name === 'editor')
