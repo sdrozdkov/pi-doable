@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { matchesWebsite } from './search.ts'
 import { git, commitTree } from './git.ts'
-import { CompositionFailure } from './compose.ts'
+import { CompositionFailure, routePaths } from './compose.ts'
 import { restoreSite, recompose, generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
 import { current, stagingHost, healthy } from './staging.ts'
@@ -535,19 +535,21 @@ export default defineFacet((host) => {
           const input = 'input' in change ? change.input : target?.input
           if (!input) throw invalid('args', 'Select a checkpoint from this draft history.')
           const summary = 'summary' in change ? change.summary : `Restored checkpoint ${restore!.slice(0, 10)}`
-          const refresh = async (checkpoint: string) => {
+          // Preview is best-effort after persistence. Keep the saved identity
+          // available to Edit, without storing transient outcomes in history.
+          const refresh = async (record: Static<typeof Checkpoint>, checkpoint = record.checkpoint) => {
             try {
               await editDraft(repo, workspace, null, id, undefined, checkpoint)
             } catch {
-              throw invalid('args', 'Checkpoint saved, but Preview refresh failed. Retry the same request to refresh without another edit.')
+              return { ...record, previewProblem: 'Checkpoint saved, but Preview refresh failed. Retry the same request to refresh without another edit.' }
             }
+            return record
           }
           const prior = revisions.find(r => r.record.request === request)
           if (prior && prior.restore === restore && prior.record.base === base && prior.record.summary === summary && isDeepStrictEqual(input, prior.input)) {
             // Initial sharing clears checkpoint, not the live Session tab.
             // Replay may acknowledge an older edit; never rewind the worktree.
-            await refresh(row.checkpoint ?? revisions.at(-1)!.record.checkpoint)
-            return prior.record
+            return refresh(prior.record, row.checkpoint ?? revisions.at(-1)!.record.checkpoint)
           }
           const shared = !row.checkpoint ? await sharedComposition(repo, id) : undefined
           const previous = shared?.input ?? revisions.at(-1)?.input
@@ -598,7 +600,7 @@ export default defineFacet((host) => {
             throw invalid('args', 'Draft staging unavailable. Check host storage and starter, then retry.')
           })
           const site = await git(repo, ['rev-parse', `${tree}:sites/${id}`])
-          const { failure, pageFailed } = await gateway.validate({ tree: site, paths: ['/', ...input.pages.map(p => '/' + p.slug)] }, ctx)
+          const { failure, pageFailed } = await gateway.validate({ tree: site, paths: routePaths(input) }, ctx)
           if (failure && pageFailed) return sourceFailure(failure)
           if (failure) throw invalid('args', failure)
           if (await access('propose') !== repo) throw denied()
@@ -618,8 +620,7 @@ export default defineFacet((host) => {
             current.assumptions = input.assumptions
             current.revisions.push({ record, input, ...(restore ? { restore } : {}) })
           })
-          await refresh(checkpoint)
-          return record
+          return refresh(record)
         })
       }
       async function firstDraft(
@@ -969,23 +970,25 @@ export default defineFacet((host) => {
             if (!row?.project || !row.sessionDraft || !row.id || !row.checkpoint || !input) throw denied()
             const { checkpoint, id, widget } = row
             if (requested && requested !== checkpoint) throw denied()
+            const replaced = { problem: 'Edit was replaced independently. Refresh stopped. Open Preview session draft.' }
             const surface = async () => {
               if (!widget) return
               const answer = await things.answerOf({ workspace, thing: widget, callerKey: callerKeyOf(caller) }, ctx)
               if (answer?.depth !== 0 || !answer.ticks.includes('write')) throw denied()
               const ref = await ctx.get(WidgetKind.contract, { workspace, thing: widget as WidgetId })
-              if (!ref.writeVersion || ref.newest?.value.version !== row.editVersion) throw denied()
+              if (!ref.writeVersion || !ref.newest) throw denied()
+              if (ref.newest.value.version !== row.editVersion) return null
               return ref
             }
             if (await access('propose') !== repo) throw denied()
-            await surface()
+            if (await surface() === null) return replaced
             if (widget && row.rendered === checkpoint) return { widget }
             const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
             const limit = Number.isInteger(configured) && configured > 0 && configured <= 12 ? configured : 12
             if ((row.editWrites ?? 0) >= limit) return { problem: 'Edit history limit reached. Open Preview session draft.' }
             const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
             const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
-            const paths = ['/', ...input.pages.map(p => '/' + p.slug)]
+            const paths = routePaths(input)
             const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
             if (!html) return { problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
             return withDraftLock(repo, async () => {
@@ -999,6 +1002,7 @@ export default defineFacet((host) => {
                 return rows
               }, ctx)
               const target = await surface()
+              if (target === null) return replaced
               const destination = await ctx.get(Workspace, { workspace })
               if (ctx.principal?.kind !== 'worker' || await access('propose') !== repo || association()?.checkpoint !== checkpoint) throw denied()
               const version = target ? await target.writeVersion!({ html }, ctx) : 1

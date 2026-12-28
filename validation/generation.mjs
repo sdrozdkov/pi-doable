@@ -1,7 +1,7 @@
 import { checkExpiredMiddleClick, checkPreviewExpiry, expectForbidden, openWebsite } from './navigation.mjs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
-import { routeFailures, interruptCheckpoint } from './generation-failures.mjs'
+import { routeFailures, interruptCheckpoint, withBrokenRefresh } from './generation-failures.mjs'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
 export async function generateFlow({ widgetURL, editor, editorPage, page, catalogUrl, urlFor, script, relocate, workerAccess, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
@@ -49,8 +49,10 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
     console.log('PASS native worker access revoked and restored', expected.creating ? 'before binding' : 'at checkpoint')
   }
   await checkRevoked(unbound)
-  if (process.env.GENERATION === 'edit-content') return (await import('./edit-session.mjs')).boundary({call,start,session,worker,river,server,ctx,widgetURL,page,current,maker})
-  if (process.env.GENERATION === 'edit-limits') return (await import('./edit-session.mjs')).limits({call,session,worker,river,server,ctx,widgetURL,page,workerAccess,current})
+  const fixture = {call,start,session,worker,river,server,ctx,widgetURL,page,current,maker,workerAccess,workspace,editorPage,urlFor}
+  if (process.env.GENERATION === 'edit-content') return (await import('./edit-session.mjs')).boundary(fixture)
+  if (process.env.GENERATION === 'edit-limits') return (await import('./edit-session.mjs')).limits(fixture)
+  if (process.env.GENERATION === 'edit-cost') return (await import('./edit-session.mjs')).cost(fixture)
   if (process.env.GENERATION === 'edit') {
     river.pages[0].sections[0].items.push(...Array.from({ length: 14 }, (_, i) => ({
       id:'session-' + i, title:'11:' + String(i).padStart(2,'0'), text:'Research briefing ' + (i+1),
@@ -101,7 +103,7 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
   if (process.env.GENERATION === 'edit') {
     const frame = editorPage.frameLocator('[data-html-widgets-view] iframe')
     await frame.getByRole('heading', { name: 'River Assembly' }).waitFor({timeout:5000})
-    const { capture, compare } = await import('./edit-session.mjs')
+    const { capture, compare, theme } = await import('./edit-session.mjs')
     console.log('PASS native Edit beside chat ms',Date.now()-started)
     await capture(editorPage,'created')
     if (process.env.REDESIGN_EVIDENCE === '18')
@@ -129,20 +131,22 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
     await capture(editorPage,'refreshed')
     const widget = (await call(session,'editSession',{},worker(session))).widget
     const full = await editorPage.context().newPage()
-    await full.emulateMedia({colorScheme:'dark'})
     await full.goto(widgetURL(session,widget))
     const desktop = full.frameLocator('[data-html-widgets-view] iframe')
     await desktop.getByRole('heading',{name:'River Week'}).waitFor()
     await desktop.getByRole('button',{name:'Fit'}).click()
+    await theme(fixture, full, desktop)
     await capture(full,'desktop')
     await compare({page:editorPage,frame:desktop,paths:['/','/agenda']})
     await full.locator('[data-html-widgets-older]').click()
     await desktop.getByText('Morning talks').waitFor()
     await editorPage.getByRole('button',{name:'Close Edit',exact:true}).click()
     await editorPage.locator('[data-html-widgets-view]').waitFor({state:'detached'})
-    await prompt.fill('Restore the first checkpoint.')
-    await editorPage.getByRole('button', {name:'Send',exact:true}).click()
-    await editorPage.getByText('Restore checked.').waitFor({timeout:60000})
+    await withBrokenRefresh(async () => {
+      await prompt.fill('Restore the first checkpoint.')
+      await editorPage.getByRole('button', {name:'Send',exact:true}).click()
+      await editorPage.getByText('Restore checked.').waitFor({timeout:60000})
+    })
     assert.equal(await editorPage.locator('[data-html-widgets-view]').count(),0)
     await full.locator('[data-html-widgets-view="1"]').waitFor()
     await capture(full,'pinned')
@@ -154,15 +158,20 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
     console.log('PASS pinned history, manual closure and native reference reopen')
     await editorPage.getByRole('button',{name:'Close Edit',exact:true}).click()
     await editorPage.locator('[data-html-widgets-view]').waitFor({state:'detached'})
+    await prompt.fill('Retry Edit only. Leave it closed.')
+    await editorPage.getByRole('button', {name:'Send',exact:true}).click()
+    await editorPage.getByText('Snapshot retried.').waitFor({timeout:30000})
+    assert.equal(await editorPage.locator('[data-html-widgets-view]').count(),0)
+    console.log('PASS retry-only turn leaves Edit closed')
     await prompt.fill('Open Edit again.')
     await editorPage.getByRole('button', {name:'Send',exact:true}).click()
     await editorPage.getByText('Open checked.').waitFor({timeout:30000})
     await editorPage.locator('[data-html-widgets-view="3"]').waitFor()
     console.log('PASS explicit Edit request reuses the same version')
-    await (await import('./edit-session.mjs')).history({session,widget,worker,server,ctx,maker})
+    await (await import('./edit-session.mjs')).history({...fixture,widget})
     await full.close()
     assert.deepEqual(requests,[])
-    await (await import('./edit-session.mjs')).editSession({start,worker,call,maker,workspace,river,server,ctx,widgetURL,page,editorPage,urlFor})
+    await (await import('./edit-session.mjs')).editSession(fixture)
     assert.deepEqual(requests,[])
     return
   }

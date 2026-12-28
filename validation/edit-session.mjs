@@ -10,6 +10,7 @@ export async function history({ session, widget, worker, server, ctx, maker }) {
   await server().host.root(
     async (c) => {
       const ref = await c.get(WidgetKind.contract, { workspace: session, thing: widget })
+      assert.equal(ref.newest.value.version, 3, 'replay and retry must reuse version 3')
       let bytes = 0
       for (const version of [1, 2, 3]) {
         const { html } = await ref.readVersion({ version }, c)
@@ -29,7 +30,10 @@ export async function history({ session, widget, worker, server, ctx, maker }) {
         session: worker(session).session,
         conversation: ROOT_MAIN,
       })
-      assert.ok(!JSON.stringify(await ref.entries({ limit: 100 }, c)).includes('pi.html-widgets.send'))
+      const transcript = JSON.stringify(await ref.entries({ limit: 100 }, c))
+      assert.ok(!transcript.includes('pi.html-widgets.send'))
+      assert.ok(/Independent Edit on both attempts: Checkpoint saved.*Preview refresh failed.*Retry/.test(transcript))
+      console.log('PASS failed Preview refresh and failed replay reported with same Edit and checkpoint')
     },
     ctx,
     { principal: maker },
@@ -43,8 +47,6 @@ export async function editSession({
   maker,
   workspace,
   river,
-  server,
-  ctx,
   widgetURL,
   page,
   editorPage,
@@ -86,7 +88,11 @@ export async function capture(page, name) {
 
 async function geometry(view) {
   return view.locator('main').evaluate(async (main) => {
-    await document.fonts.ready
+    await Promise.race([
+      document.fonts.ready,
+      new Promise((_, reject) => setTimeout(() => reject(Error('Fonts did not settle')), 10000)),
+    ])
+    if (Array.from(document.fonts).some(face => face.status === 'error')) throw Error('Font unavailable')
     const selectors = ['h1', 'nav', 'p', '.brand-action', 'article', 'svg', 'li', 'h2']
     return selectors.map((selector) => {
       const item = main.querySelector(selector)
@@ -107,6 +113,21 @@ async function geometry(view) {
   })
 }
 
+export async function theme({server, ctx, maker}, tab, frame) {
+  const { MyPreferences } = await contract('preferences')
+  const before = await geometry(frame)
+  await server().host.root(async c => {
+    const ref = await c.get(MyPreferences, {key: 'pi.chrome.theme'})
+    await ref.set({version:1, value:'dark'}, c)
+  }, ctx, {principal:maker})
+  await tab.locator('html[data-color-scheme="dark"]').waitFor({timeout:5000})
+  assert.ok(await tab.locator('[data-html-widgets-older]').isVisible())
+  assert.ok(await frame.getByRole('button',{name:'Fit'}).isVisible())
+  assert.ok(await frame.getByLabel('Route').isVisible())
+  assert.deepEqual(await geometry(frame), before)
+  console.log('PASS native Pi Dark preference, controls visible, unchanged site geometry and colors')
+}
+
 export async function compare({ page, frame, paths, heading = 'River Week' }) {
   await page.getByRole('button', { name: 'Preview session draft' }).click()
   const link = page.getByRole('link', { name: 'Open draft in new tab' })
@@ -120,6 +141,9 @@ export async function compare({ page, frame, paths, heading = 'River Week' }) {
       .locator('h1')
       .filter({ hasText: path === '/' ? heading : 'Agenda' })
       .waitFor()
+    // The SSR heading can paint before Vite attaches the generated stylesheet.
+    // Wait for the reset before measuring, never retry a geometry mismatch.
+    await tab.waitForFunction(() => getComputedStyle(document.body).margin === '0px', null, {timeout:10000})
     for (const width of ['Fit', '390', '768']) {
       await frame.getByRole('button', { name: width }).click()
       const w = await frame.locator('main').evaluate((el) => el.offsetWidth)
@@ -136,8 +160,6 @@ export async function limits({
   session,
   worker,
   river,
-  server,
-  ctx,
   widgetURL,
   page,
   workerAccess,
@@ -203,7 +225,6 @@ export async function boundary({
   ctx,
   widgetURL,
   page,
-  current,
   maker,
 }) {
   const { cpSync, mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
@@ -258,7 +279,55 @@ export async function boundary({
     ctx,
     { principal: maker },
   )
-  await assert.rejects(show())
+  const stopped = await show()
+  assert.equal(stopped.widget, undefined)
+  assert.match(stopped.problem, /replaced.*preview/i)
+  assert.doesNotMatch(stopped.problem, /retry/i)
   await page.frameLocator('iframe').getByText('Independent version').waitFor()
   console.log('PASS Personal and foreign sessions denied; native replacement stops refresh')
+}
+
+// Measure complete public requests, including isolation, validation and Widget
+// persistence. A round starts both requests before waiting for either result.
+export async function cost({call,start,session,worker,river,server,ctx,page,editorPage,widgetURL}) {
+  const { WidgetKind } = await contract('html-widgets')
+  const drafts = []
+  for (const [where, tab, name] of [[session, page, 'East'], [await start(), editorPage, 'West']]) {
+    const invoke = (method, input) => call(where, method, input, worker(where))
+    const input = {...river, heading: name}
+    await invoke('generateSession', input)
+    const {id, checkpoint} = await invoke('sessionInfo')
+    const {widget} = await invoke('editSession', {checkpoint})
+    assert.ok(widget)
+    const size = version => server().host.root(async c => {
+      const ref = await c.get(WidgetKind.contract, {workspace:where,thing:widget})
+      return Buffer.byteLength((await ref.readVersion({version}, c)).html)
+    }, ctx, {principal:worker(where)})
+    await tab.setViewportSize({ width: 1440, height: 900 })
+    await tab.goto(widgetURL(where, widget))
+    drafts.push({tab, widget, invoke, input, id, base:checkpoint, name, size, retained:await size(1)})
+  }
+  assert.notEqual(drafts[0].widget, drafts[1].widget)
+  for (const [i, kind] of ['copy','layout','copy','layout'].entries()) {
+    const version = i + 2
+    await Promise.all(drafts.map(async draft => {
+      const {tab,widget,invoke,input,id,base,name,size} = draft
+      if (kind === 'copy') input.heading = `${name} ${version}`
+      else input.composition = input.composition === 'split' ? 'stack' : 'split'
+      const started = Date.now()
+      const {checkpoint} = await invoke('reviseSession', {id,base,input,request:`change-${i}`,summary:kind})
+      const result = await invoke('editSession', {checkpoint})
+      assert.equal(result.widget, widget, result.problem)
+      const elapsed = Date.now() - started
+      const view = tab.frameLocator(`[data-html-widgets-view="${version}"] iframe`)
+      await view.getByRole('heading',{name:input.heading}).waitFor()
+      await view.getByText(checkpoint.slice(0, 10), { exact: false }).waitFor()
+      const display = await view.locator('main header').evaluate(el => getComputedStyle(el).display)
+      assert.equal(display, input.composition === 'split' ? 'grid' : 'block')
+      const bytes = await size(version)
+      draft.retained += bytes
+      draft.base = checkpoint
+      console.log('PASS concurrent session, version, kind, ms, bytes, retained',name,version,kind,elapsed,bytes,draft.retained)
+    }))
+  }
 }
