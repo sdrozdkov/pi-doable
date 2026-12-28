@@ -147,6 +147,10 @@ export async function switchRoute(
   return 'unknown' as const
 }
 
+export function replayReceipt({ result }: Static<typeof ReleaseRecord>, blocker?: string) {
+  return result.state === 'promoting' ? uncertain(result, blocker) : result
+}
+
 export function uncertain(result: Static<typeof ReleaseRecord>['result'], blocker?: string) {
   return {
     ...result,

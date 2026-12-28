@@ -323,3 +323,25 @@ it('returns terminal publish and rollback receipts even when recovery becomes un
   assert.deepEqual(await stage.publish(first), receipt)
   assert.deepEqual(await confirm(), restored)
 })
+
+it('replays an uncertain rollback until reconciliation is supported again', async (t) => {
+  const { stage, staging, save } = await setup(t)
+  const first = await stage.next()
+  await save('Later version')
+  await stage.next()
+  const review = await stage.restore(first.request!)
+  const confirm = () => stage.restore(first.request!, review.request)
+  const restore = staging.restore.bind(staging)
+  staging.restore = async (...args) => {
+    await restore(...args)
+    throw Error('lost acknowledgement')
+  }
+  assert.equal((await confirm()).state, 'promoting')
+  staging.guarantees.reconcile = false
+  const replay = await confirm()
+  assert.equal(replay.state, 'promoting')
+  assert.equal(replay.request, review.request)
+  assert.match(replay.message, /unsupported/i)
+  staging.guarantees.reconcile = true
+  assert.equal((await confirm()).state, 'live')
+})

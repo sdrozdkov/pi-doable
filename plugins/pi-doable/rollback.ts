@@ -5,6 +5,7 @@ import type { Scope } from './publish.ts'
 import {
   unresolved,
   switchRoute,
+  replayReceipt,
   uncertain,
   coordinated,
   matches,
@@ -42,10 +43,7 @@ export function redeploy(scope: Scope & { journal: Journal }, source: string, re
         (row) =>
           row.actor === actor && row.result.source === source && row.result.request === request,
       )
-      if (receipt)
-        return receipt.result.state === 'promoting'
-          ? uncertain(receipt.result, blocker)
-          : receipt.result
+      if (receipt) return replayReceipt(receipt, blocker)
       if (!job || job.scope !== key || job.expired()) return denied
     }
     if (rows.some((row) => row.result.state === 'promoting'))
