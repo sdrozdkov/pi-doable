@@ -1,12 +1,12 @@
 # [#13](https://github.com/sdrozdkov/pi-doable/issues/13) · Upgrade to Websites
 
-**Passed on `4dda064` plus capture hooks.** The catalog title should change, not the author's words. Playwright saw **Landing sites** on `f75263b`, then **Websites** after switching plugin and starter and restarting the same disposable Pi Roam host. The original website, comment and session draft were seeded through authenticated operations before restart, not recreated afterward.
+**Passed on `4dda064` plus capture hooks.** The catalog title should change, not the author's words. Playwright saw **Landing sites** on `f75263b`, then **Websites** after switching plugin and starter and restarting the same disposable Pi Roam host. The original website, comment and the Participant’s Personal draft were seeded through authenticated operations before restart, not recreated afterward.
 
 | Participant · 375 × 812 touch emulation | Viewer · 1280 × 812 |
 | --- | --- |
 | [Original website in Websites](workshop-375.png) | [Original alongside the newly created sibling](catalog-1280.png) |
 | [Shared preview](shared-375.png) | [Shared preview after sibling creation](shared-1280.png) |
-| [Distinct session draft](draft-375.png) | |
+| [Participant’s Personal draft](draft-375.png) | |
 
 Both roles found **Landing sites workshop**, opened its shared heading and exact goal “How to write about landing sites.” in a separate-origin tab, and saw “Keep the workshop title.” in Pi (below the phone crop). The Participant opened **Workshop draft** with the same goal and created **Another workshop**. The Viewer had no **Edit session draft** button. The legacy negative check names **New website**, not today's **Create from brief**; the desktop image shows the latter absent, not an authorization test. Card thumbnails were disabled.
 

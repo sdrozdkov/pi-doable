@@ -7,7 +7,7 @@ Playwright captured these unmodified viewports on `4dda064` plus the capture hoo
 | Grid · Shared revision screenshots | [Side by side, customized Pi colors](grid-1280.png) | [Stacked, no creation actions](grid-375.png) |
 | List · search `STUDIO` | [Two compact favicon rows](list-1280.png) | [Both matches, List focused](list-375.png) |
 
-**Actual: passed, exit 0.** Both images decoded in each view. For `city`, the browser verified a nonuniform 512 × 320 thumbnail and 24 px favicon width. Requesting the saved Session draft version returned no image. The replay also passed empty states, retry, keyboard navigation, Brand and ID filtering, return focus and retained search, unsent comment recovery, release history, brief exit guards, rename, archive and restore.
+**Actual: passed, exit 0.** Both images decoded in each view. For `city`, the browser verified a nonuniform 512 × 320 thumbnail and 24 px favicon width. Requesting a thumbnail for the Editor’s saved Personal draft returned no image. The replay also passed empty states, retry, keyboard navigation, Brand and ID filtering, return focus and retained search, unsent comment recovery, release history, brief exit guards, rename, archive and restore.
 
 ## Replay from the repository root
 
