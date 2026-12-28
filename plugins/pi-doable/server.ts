@@ -342,7 +342,9 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
       const sessions = Sessions.at(self, thing)
       const identities = Identities.at(self, thing)
       async function catalogCards(repo: string) {
-        const cards = await listWebsites(repo)
+        return withIdentities(await listWebsites(repo))
+      }
+      function withIdentities(cards: Awaited<ReturnType<typeof listWebsites>>) {
         const overrides = new Map(identities.value.value.map(row => [row.id, row]))
         return cards.map(card => ({ ...card, ...overrides.get(card.id) }))
       }
@@ -1300,8 +1302,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             recent = { repo, head, cards: await bySharedChange(repo, head) }
           const { cards } = recent
           if (repo !== await access('browse')) throw denied()
-          const overrides = new Map(identities.value.value.map(row => [row.id, row]))
-          return cards.map(site => ({ ...site, ...overrides.get(site.id) })).filter(site => !site.archived).slice(0, 5)
+          return withIdentities(cards).filter(site => !site.archived).slice(0, 5)
         },
         find: async ({ query, includeArchived }) =>
           (await catalogCards(await access('browse')))
