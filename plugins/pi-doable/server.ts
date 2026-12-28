@@ -1,3 +1,5 @@
+import { localProvider } from './staging.ts'
+import { enabled, identity, type Resolve } from './deployment.ts'
 import { applyChanges, heroAt, withHero } from './apply.ts'
 import { lstat } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
@@ -6,7 +8,6 @@ import { git, commitTree } from './git.ts'
 import { CompositionFailure, routePaths } from './compose.ts'
 import { restoreSite, recompose, generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
-import { current, stagingHost, healthy } from './staging.ts'
 import { ReleaseLog, history } from './releases.ts'
 import { release, secret } from './publish.ts'
 import { randomBytes } from 'node:crypto'
@@ -142,7 +143,7 @@ function denied() {
   return forbidden('Preview unavailable', { message: messages.message('denied') })
 }
 
-export default defineFacet((host) => {
+export const serverWith = (resolve: Resolve = localProvider) => defineFacet((host) => {
   type ReviewPurpose = 'context' | 'correction'
   const reviews = new Confirmations<{ selection: Static<typeof Selection>; purpose: ReviewPurpose }>()
   host.serve(Gateway, (_, self) => {
@@ -250,22 +251,22 @@ export default defineFacet((host) => {
         try {
           if (target) {
             if (
-              target !== 'staging' &&
-              !(target === 'production' && process.env.PI_DOABLE_PRODUCTION === 'local')
+              (target !== 'staging' && target !== 'production') || !enabled(target)
             )
               throw denied()
             if (!site || !runtime.draftOrigin) throw denied()
             const repo = process.env.PI_DOABLE_REPO!
-            const live = await current(repo, site, target)
-            if (!live || !(await healthy(repo, live))) throw denied()
-            const host = stagingHost(runtime.draftOrigin, site, target)
+            const provider = resolve({ repo, id: site, target })
+            const live = await provider.observe()
+            if (!live || !provider.ingress || !(await provider.healthy(live))) throw denied()
+            const { host, address, key } = await provider.ingress(live, runtime.draftOrigin)
             if (host.hostname === new URL(origin).hostname) throw denied()
             const active = async () =>
-              (await canRead()) && (await current(repo, site, target))?.project === live.project
+              (await canRead()) && enabled(target) && identity(await provider.observe()) === identity(live)
             const route = {
               source: 'release' as const,
-              target: new URL('http://' + live.address),
-              authorization: `Bearer ${live.key}`,
+              target: new URL('http://' + address),
+              authorization: `Bearer ${key}`,
             }
             return { origin: host.origin, code: service.issue(active, route, host.origin) }
           }
@@ -822,14 +823,16 @@ export default defineFacet((host) => {
           throw denied()
         requireDraftSite(id)
         const authorize = async () => {
+          if (!enabled(target as 'production' | 'staging')) throw denied()
           if (target === 'production') {
-            if (process.env.PI_DOABLE_PRODUCTION !== 'local') throw denied()
             await access('publishProduction')
           }
           return access('publishStage')
         }
+        const repo = await authorize()
         return {
-          repo: await authorize(),
+          repo,
+          provider: resolve({ repo, id, target }),
           workspace,
           person: caller.person,
           id,
@@ -898,12 +901,17 @@ export default defineFacet((host) => {
           if (caller.kind !== 'person' || (target !== 'production' && target !== 'staging'))
             throw denied()
           const repo = await access('launchSite')
-          return history({ log: receipts, ctx }, { repo, id, target })
+          return history({ log: receipts, ctx }, { repo, id, target, provider: resolve({ repo, id, target }) })
+        },
+        stagingEnabled: async () => {
+          if (caller.kind !== 'person') throw denied()
+          await access('launchSite')
+          return enabled('staging')
         },
         productionEnabled: async () => {
           if (caller.kind !== 'person') throw denied()
           await access('launchSite')
-          return process.env.PI_DOABLE_PRODUCTION === 'local'
+          return enabled('production')
         },
         openProduction: async ({ id }, ctx) => {
           if (caller.kind !== 'person') throw denied()
@@ -1280,9 +1288,10 @@ export default defineFacet((host) => {
           const revision = await sharedCardRevision(repo, id)
           const changed = (await sharedHistory(repo, revision, id))[0]?.at
           const live = []
-          if (await current(repo, id)) live.push('staging')
-          if (process.env.PI_DOABLE_PRODUCTION === 'local' && await current(repo, id, 'production'))
-            live.push('production')
+          for (const target of ['staging', 'production'] as const) {
+            if (enabled(target) && await resolve({ repo, id, target }).observe().catch(() => undefined))
+              live.push(target)
+          }
           return { revision, changed, live }
         },
         find: async ({ query, includeArchived }) =>
@@ -1363,3 +1372,5 @@ export default defineFacet((host) => {
     },
   })
 })
+
+export default serverWith()

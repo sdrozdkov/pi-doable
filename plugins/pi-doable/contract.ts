@@ -123,6 +123,8 @@ export const Release = obj({
 })
 export const ReleaseRecord = obj({
   routed: opt(bool()),
+  health: opt(str()),
+  observedRevision: opt(str()),
   mismatch: opt(bool()),
   id: str(),
   target: str(),
@@ -190,6 +192,7 @@ export const Catalog = websites.thing('catalog', {
   placeAtLeast: admin,
   state: { bound: bool(), privateReady: bool(), draftVersion: str() },
   methods: {
+    stagingEnabled: method(undefined, bool()),
     productionEnabled: method(undefined, bool()),
     openProduction: method(obj({ id: str() }), Ticket),
     openStaging: method(obj({ id: str() }), Ticket),
@@ -291,7 +294,7 @@ export const Catalog = websites.thing('catalog', {
     },
     launchSite: {
       label: messages.message('prepare'),
-      gives: ['thumbnail', 'discovery', 'prepare', 'openStaging', 'openProduction', 'productionEnabled', 'releases'],
+      gives: ['thumbnail', 'discovery', 'prepare', 'openStaging', 'openProduction', 'stagingEnabled', 'productionEnabled', 'releases'],
       atLeast: viewer,
       for: 'people',
     },

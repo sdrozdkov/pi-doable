@@ -44,7 +44,7 @@ function SessionChanges({ held, website: { id }, applied }: Props & { applied: (
   </section>
 }
 
-export function DraftEditor({ held, website, production }: Props & { production: boolean }) {
+export function DraftEditor({ held, website, staging, production }: Props & { staging: boolean; production: boolean }) {
   const { id } = website
   const edit = held.can.editDraft
   const { action, control, prepare, reset } = useDraftPreview({ held, id })
@@ -174,6 +174,7 @@ export function DraftEditor({ held, website, production }: Props & { production:
       {held.can.createSite && <Apply held={held} id={id} sessionDraft={false} key={`${draft.version}:${dirty}`} disabled={action.pending || dirty}
         onApplied={applied} />}
       <Publish
+        staging={staging}
         production={production}
         key={draft.version}
         held={held}

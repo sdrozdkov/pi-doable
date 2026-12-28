@@ -1,8 +1,18 @@
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { coordinated, published, record, recover, type Journal } from './releases.ts'
-import { build, links, deploy, current, type Target } from './staging.ts'
+import {
+  unresolved,
+  switchRoute,
+  uncertain,
+  coordinated,
+  published,
+  record,
+  recover,
+  type Journal,
+} from './releases.ts'
+import { missing, unsupported, identity, type Target, type Provider } from './deployment.ts'
+import { build, links } from './staging.ts'
 import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -19,6 +29,7 @@ export type Scope = {
   person: PersonId
   id: string
   target: Target
+  provider: Provider
   journal?: Journal
   authorize: () => Promise<string>
 }
@@ -112,7 +123,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
     shared: '',
     checks: [],
   }
-  const { repo, id, authorize } = scope
+  const { repo, id, authorize, provider } = scope
   const root = await mkdtemp(join(tmpdir(), 'publish-'))
   try {
     result.message = 'Open a valid session draft first.'
@@ -133,8 +144,13 @@ export async function release(scope: Scope, candidate?: string, request?: string
               row.result.candidate === candidate &&
               (request === undefined || request === row.result.request),
           )
-          if (receipt) return receipt.result
+          if (receipt)
+            return receipt.result.state === 'promoting' ? uncertain(receipt.result) : receipt.result
+          if (rows.some((row) => row.result.state === 'promoting'))
+            return { ...result, message: unresolved }
         }
+        const blocker = unsupported(provider)
+        if (blocker) return { ...result, message: blocker }
         const job = pending.get(key)
         if (
           !job ||
@@ -160,9 +176,13 @@ export async function release(scope: Scope, candidate?: string, request?: string
               job.tree !== tree ||
               job.result.shared !== shared ||
               job.expired() ||
-              (await current(repo, id, target))?.project !== job.previous
+              identity(await provider.observe()) !== job.previous
             )
               return false
+            if (!(await provider.available(job.result.artifact).catch(() => false))) {
+              result.message = missing
+              return false
+            }
             const bindings = await checkBindings(repo, candidate, id, target)
             if (bindings.error !== undefined) {
               result.message = bindings.error
@@ -178,10 +198,15 @@ export async function release(scope: Scope, candidate?: string, request?: string
             result.merged = true
             await save({ ...result, state: 'promoting', message: 'Merged. Promotion in progress.' })
             const { artifact, request } = job.result
-            const outcome = await deploy(
-              { repo, id, target, artifact, revision: candidate, request },
-              authorize,
+            const outcome = await switchRoute(
+              provider,
+              'promote',
+              { artifact, revision: candidate, request },
+              async () => {
+                if ((await authorize()) !== repo) throw Error('Access changed')
+              },
             )
+            if (outcome === 'unknown') return uncertain(result)
             if (outcome === 'live') {
               Object.assign(result, published(result, target))
             } else {
@@ -200,7 +225,10 @@ export async function release(scope: Scope, candidate?: string, request?: string
         return result
       })
     }
-    const previous = (await current(repo, id, scope.target))?.project
+    const blocker = unsupported(provider)
+    if (blocker) return { ...result, message: blocker }
+    result.message = unresolved
+    const previous = identity(await provider.observe())
     const snap = await withDraftLock(dir, () => snapshot(scope, root))
     const { tree, shared, isolated } = snap
     result.shared = shared
@@ -229,6 +257,8 @@ export async function release(scope: Scope, candidate?: string, request?: string
     result.message = 'Check internal links, SSR and Docker. A page did not load.'
     await links(repo, result.artifact, revision, id, scope.target)
     result.checks.push('Links')
+    result.message = missing
+    if (!(await provider.available(result.artifact))) return result
     result.message = 'Access or revision changed. Run checks again.'
     await authorize()
     if (shared !== (await git(repo, ['rev-parse', 'HEAD']))) return result

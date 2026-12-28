@@ -15,6 +15,11 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
   const start = () => call(workspace, 'startSession', {}, maker)
   await assert.rejects(call(workspace, 'startSession', {}))
   const session = await start()
+  if (process.env.PUBLISH_FLOW === 'disabled') {
+    for (const method of ['stagingEnabled', 'productionEnabled'])
+      assert.equal(await call(session, method, undefined, maker), false)
+    console.log('PASS both deployment targets disabled')
+  }
   await server().host.root(async c => {
     const ref = await c.get(Catalog.contract, { workspace: session, thing })
     assert.equal(typeof ref.generate, 'undefined')
@@ -130,6 +135,8 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
     await frame.getByRole('heading',{name:'River Week'}).waitFor()
     console.log('PASS same surface refresh and route/width restoration ms',Date.now()-edited)
     await capture(editorPage,'refreshed')
+    if (process.env.REDESIGN_EVIDENCE === '24' && process.env.PUBLISH_FLOW === 'disabled')
+      await editorPage.screenshot({path:'../evidence/24/edit.png', animations:'disabled'})
     const widget = (await call(session,'editSession',{},worker(session))).widget
     const full = await editorPage.context().newPage()
     await full.goto(widgetURL(session,widget))

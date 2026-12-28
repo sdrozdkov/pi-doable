@@ -8,11 +8,14 @@ import { execFileSync } from 'node:child_process'
 import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
 import { ids, kindServer, Place } from '@earendil-works/pi-roam/v1/testing'
 import { Catalog } from '../contract.ts'
-import server from '../server.ts'
+import { localProvider } from '../staging.ts'
+import { serverWith } from '../server.ts'
+import type { Resolve } from '../deployment.ts'
 import { createServer } from 'node:http'
 
 import type { TestContext } from 'node:test'
-export async function fixture(t: TestContext) {
+export async function fixture(t: TestContext, resolveProvider?: Resolve) {
+  const server = serverWith(resolveProvider)
   const root = mkdtempSync(join(tmpdir(), 'drafts-'))
   t.after(() => {
     if (process.env.PUBLISH_SMOKE === '1') dispose(repo)
@@ -121,7 +124,7 @@ export async function fixture(t: TestContext) {
     src,
     competing,
     advance,
-    scope,
+    scope: { ...scope, provider: (resolveProvider ?? localProvider)(scope) },
   }
 }
 
