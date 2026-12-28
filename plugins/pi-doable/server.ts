@@ -464,7 +464,7 @@ export default defineFacet((host) => {
           if (
             caller.kind !== 'person' ||
             workspace === process.env.PI_DOABLE_PROJECT ||
-            !(await listWebsites(await access('manageHooks'))).some((site) => site.id === id)
+            !(await listWebsites(await access('manageHooks'))).some((website) => website.id === id)
           )
             throw denied()
           if (hookProposals.size >= 128) hookProposals.delete(hookProposals.keys().next().value!)
@@ -509,7 +509,7 @@ export default defineFacet((host) => {
         suggestEdit: async ({ id, copy }) => {
           if (
             workspace === process.env.PI_DOABLE_PROJECT ||
-            !(await listWebsites(await access('propose'))).some((site) => site.id === id)
+            !(await listWebsites(await access('propose'))).some((website) => website.id === id)
           )
             throw denied()
           if (edits.size >= 256) edits.delete(edits.keys().next().value!)
@@ -572,9 +572,9 @@ export default defineFacet((host) => {
           if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')
           try {
-            const site = await createWebsite(repo, brief, caller.person)
+            const website = await createWebsite(repo, brief, caller.person)
             proposals.delete(key)
-            return site
+            return website
           } catch {
             throw invalid('args', 'Cannot create website', { message: messages.message('failed') })
           }
@@ -588,7 +588,7 @@ export default defineFacet((host) => {
           designAction('createSite', (repo, person) => adoptDesign(repo, request, person)),
         guidance: async () => {
           const repo = await access('propose')
-          const selected = (await listWebsites(repo)).find((site) => site.id === focus.get(key))
+          const selected = (await listWebsites(repo)).find((website) => website.id === focus.get(key))
           if (!selected) throw denied()
           const pin = selected.designSystem
           if (pin === 'starter@1.0.0') return { pin, untrustedGuidance: '' }

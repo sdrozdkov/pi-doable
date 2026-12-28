@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
+import { createWebsite } from './navigation.mjs'
 
 export async function reviewFlow({
   previews: [participant, viewer],
@@ -30,13 +31,11 @@ export async function reviewFlow({
     page.getByText(sha.slice(0, 12), { exact: true }).filter({ visible: true }).waitFor()
   const message = 'Could we add the workshop start time under the headline?'
   await author.goto(pi + path)
-  await button(author, 'New website').click()
-  await author.getByLabel('Website name').fill('Open Studio')
-  await author
-    .getByLabel('Campaign brief')
-    .fill('Join our Saturday workshop in paper, ink and hand-bound books.')
-  await button(author, 'Create website').click()
-  await author.getByRole('heading', { name: 'Open Studio' }).waitFor()
+  await createWebsite(
+    author,
+    'Open Studio',
+    'Join our Saturday workshop in paper, ink and hand-bound books.',
+  )
   const head = () =>
     execFileSync('git', ['rev-parse', 'HEAD'], {
       cwd: process.env.PI_DOABLE_REPO,
@@ -100,11 +99,7 @@ export async function reviewFlow({
   assert.equal(head(), revision)
   // Do not retarget in-progress feedback when HEAD advances in another session.
   await page.getByLabel('Comment').fill('A note about the old preview')
-  await button(author, 'New website').click()
-  await author.getByLabel('Website name').fill('Workshop calendar')
-  await author.getByLabel('Campaign brief').fill('Monthly events')
-  await button(author, 'Create website').click()
-  await author.getByRole('heading', { name: 'Workshop calendar' }).waitFor()
+  await createWebsite(author, 'Workshop calendar', 'Monthly events')
   await button(page, 'Post comment').click()
   await page.getByText(/Review unavailable/).waitFor()
   await button(page, 'Prepare preview').click()
@@ -122,11 +117,7 @@ export async function reviewFlow({
   const search = page.getByLabel('Search websites')
   await search.fill('unmatched')
   await page.getByText('No matching websites.').waitFor()
-  await button(author, 'New website').click()
-  await author.getByLabel('Website name').fill('Art fair')
-  await author.getByLabel('Campaign brief').fill('Summer events')
-  await button(author, 'Create website').click()
-  await author.getByRole('heading', { name: 'Art fair' }).waitFor()
+  await createWebsite(author, 'Art fair', 'Summer events')
   assert.notEqual(head(), reviewed)
   await search.fill('Open Studio')
   await button(page, 'Review comments').click()

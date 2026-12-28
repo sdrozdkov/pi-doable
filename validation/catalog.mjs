@@ -1,4 +1,4 @@
-import { expectForbidden } from './navigation.mjs'
+import { createWebsite, expectForbidden } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { mkdirSync } from 'node:fs'
@@ -32,13 +32,11 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
         await page.getByLabel('Call to action').fill('   ')
         await checkWidth(page.getByLabel('Website name'))
         await shot(page, 'brief')
+        await page.getByRole('button', { name: 'Create website' }).click()
+        await page.getByRole('heading', { name }).waitFor()
       } else {
-        await create.click()
-        await page.getByLabel('Website name').fill(name)
-        await page.getByLabel('Campaign brief').fill(goal)
+        await createWebsite(page, name, goal)
       }
-      await page.getByRole('button', { name: 'Create website' }).click()
-      await page.getByRole('heading', { name }).waitFor()
     }
     await page
       .getByText(/unverified/)

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
+import { createWebsite } from './navigation.mjs'
 
 // Reviewed pre-rename plugin and template, never participant-supplied source.
 const baseline = 'f75263bc4405cf7ea7208ddeabb256134974e274'
@@ -64,11 +65,7 @@ export async function reopen({ page, context, role, url }) {
   if (role === 'participant') {
     await button('Edit session draft').click()
     await launch('Open draft in new tab', heading)
-    await button('New website').click()
-    await page.getByLabel('Website name').fill('Another workshop')
-    await page.getByLabel('Campaign brief').fill('A separate event.')
-    await button('Create website').click()
-    await page.getByRole('heading', { name: 'Another workshop' }).waitFor()
+    await createWebsite(page, 'Another workshop', 'A separate event.')
   } else {
     assert.equal(await button('New website').count(), 0)
     assert.equal(await button('Edit session draft').count(), 0)

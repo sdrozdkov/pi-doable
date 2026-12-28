@@ -38,9 +38,11 @@ async function snapshot({ repo, workspace, person, id }: Scope, root: string) {
   const tree = await run('write-tree')
   return { shared, base, tree, key, isolated }
 }
+const materializationFailure =
+  'Possible secret or unsupported file. Remove credentials and check website files and dependencies.'
 const secret =
   /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[A-Z0-9]{16}|gh[pousr]_[\w]{20,}|sk-[\w-]{20,}|(?:api[_-]?key|secret|password|access[_-]?token)["']?\s*[:=]\s*["']?[^\s'",;]{8,})/i
-// Sites scaffolded before b958490 retain starter/vite.config.ts from 40315e7.
+// Websites scaffolded before b958490 retain starter/vite.config.ts from 40315e7.
 const priorViteSha256 = '27ed66b58da642359b8a7f3500002ec3b04a131cf643dc455a859f4c1dab2aa7'
 
 async function materialize(repo: string, id: string, rev: string, root: string) {
@@ -211,8 +213,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
     const { tree, shared, isolated } = snap
     result.shared = shared
     // Check both parents' new content, even if the merge drops a draft change.
-    result.message =
-      'Possible secret or unsupported file. Remove credentials and check website files and dependencies.'
+    result.message = materializationFailure
     await materialize(isolated, id, tree, join(root, 'snapshot'))
     result.message =
       'Merge conflict. Compare your draft with the latest shared website before retrying.'
@@ -224,8 +225,7 @@ export async function release(scope: Scope, candidate?: string, request?: string
     if (bindings.error !== undefined) return { ...result, message: bindings.error }
     const bindingCheckIndex = result.checks.length
     result.checks.push(bindings.check)
-    result.message =
-      'Possible secret or unsupported file. Remove credentials and check website files and dependencies.'
+    result.message = materializationFailure
     await materialize(isolated, id, revision, root)
     await git(repo, ['fetch', '--no-write-fetch-head', '--no-tags', isolated, revision])
     result.checks.push('Secrets')

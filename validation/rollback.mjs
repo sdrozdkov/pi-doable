@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { recoveryDrill } from './restore.mjs'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
+import { createWebsite } from './navigation.mjs'
 
 function running(digest) {
   const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
@@ -92,17 +93,11 @@ export async function draftFlow({
     )
     const name = 'Open Studio',
       heading = 'Saturday print club'
-    const selectSite = (name) => page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
+    const selectWebsite = (name) => page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
     const create = async (name) => {
       await page.goto(editor.path)
-      await button(page, 'New website').click()
-      await page.getByLabel('Website name').fill(name)
-      await page
-        .getByLabel('Campaign brief')
-        .fill('Small group workshops every Saturday. Materials included.')
-      await button(page, 'Create website').click()
-      await page.getByRole('heading', { name, exact: true }).waitFor()
-      await selectSite(name)
+      await createWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
+      await selectWebsite(name)
       await button(page, 'Edit session draft').click()
     }
     const other = 'Garden Club'
@@ -136,7 +131,7 @@ export async function draftFlow({
       server = await restart()
     }
     await page.goto(editor.path)
-    await selectSite(name)
+    await selectWebsite(name)
     await button(page, 'Edit session draft').click()
     const second = await publish('Sunday clay club')
     assert.notEqual(first, second)
@@ -148,7 +143,7 @@ export async function draftFlow({
       drill.recover([gardenRevision, first, second])
       server = await restart()
       await page.goto(editor.path)
-      await selectSite(name)
+      await selectWebsite(name)
       await button(page, 'Production releases').click()
       const warning = page.getByText('Live route mismatch: no matching release receipt.', {
         exact: true,
@@ -186,7 +181,7 @@ export async function draftFlow({
       console.log('PASS: older Pi warning, aligned history, running image and Viewer route')
     }
     await page.goto(editor.path)
-    await selectSite(name)
+    await selectWebsite(name)
     await button(page, 'Production releases').click()
     await page.getByText(first, { exact: true }).waitFor()
     await button(page, 'Roll back').click()

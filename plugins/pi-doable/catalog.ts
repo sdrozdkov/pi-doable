@@ -138,7 +138,7 @@ export async function createWebsite(repo: string, brief: Static<typeof Brief>, p
     // Only the final CAS makes the complete website discoverable. A second
     // creator racing on this base can never overwrite the winner's tree.
     const tree = await run('write-tree')
-    if (!(await listWebsites(repo, tree)).some((site) => site.id === id))
+    if (!(await listWebsites(repo, tree)).some((website) => website.id === id))
       throw Error('Invalid scaffold')
     await commitShared(run, tree, base, `Create ${id}`, person)
     return card

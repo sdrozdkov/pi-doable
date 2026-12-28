@@ -79,7 +79,7 @@ export async function configureHook(
 ) {
   if (
     !eventName.test(event) ||
-    !(await listWebsites(repo)).some((site) => site.id === id) ||
+    !(await listWebsites(repo)).some((website) => website.id === id) ||
     updating.has(id)
   )
     throw Error('Invalid hook')

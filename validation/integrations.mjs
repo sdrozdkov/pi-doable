@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
+import { createWebsite } from './navigation.mjs'
 
 function previewLogs(root) {
   const containers = execFileSync(
@@ -70,11 +71,7 @@ export async function draftFlow({
     }
   }
   await page.goto(path)
-  await button('New website').click()
-  await page.getByLabel('Website name').fill('Open Studio')
-  await page.getByLabel('Campaign brief').fill('Print a first edition by hand.')
-  await button('Create website').click()
-  await page.getByRole('heading', { name: 'Open Studio' }).waitFor()
+  await createWebsite(page, 'Open Studio', 'Print a first edition by hand.')
   const approve = (enabled) =>
     server.host.root(
       async (c) => {
