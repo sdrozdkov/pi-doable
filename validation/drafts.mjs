@@ -31,6 +31,11 @@ export async function draftFlow({
     mkdirSync('../evidence/3', { recursive: true })
     await tab.screenshot({ path: `../evidence/3/${name}.png` })
   }
+  const previewShot = async (target, name) => {
+    if (process.env.REDESIGN_EVIDENCE !== '20') return
+    mkdirSync('../evidence/20', { recursive: true })
+    await target.screenshot({ path: `../evidence/20/${name}.png` })
+  }
   for (const p of [a, b, v]) {
     p.page.setDefaultTimeout(12000)
     p.workspace = await store.makeWorkspace(
@@ -182,6 +187,7 @@ export async function draftFlow({
     await p.page.getByText('Draft saved.', { exact: true }).waitFor()
     await shot(p.page, `saved-${p.width}`)
     await shot(p.tab, `live-${p.width}`)
+    if (p === b) await previewShot(p.tab, 'live-1280')
     assert(!p.ws.isClosed())
   }
   assert.equal(refs(), base)
@@ -252,14 +258,20 @@ export async function draftFlow({
   console.log('Revocation and idle expiry')
   const expired = a.page.getByText('Preview link expired. Resume to prepare a fresh link.', { exact: true })
   assert(await expired.isVisible(), 'Explain grant expiry before resume')
+  if (process.env.REDESIGN_EVIDENCE === '20') {
+    await a.page.locator('form').filter({ has: heading(a) }).evaluate((form) => form.scrollIntoView())
+    await previewShot(a.page, 'expired-375')
+  }
   const tabs = a.context.pages().length
   await button(a, 'Resume preview').click()
   const renewed = a.page.getByRole('link', { name: 'Open draft in new tab' })
   await renewed.waitFor({ timeout: 90000 })
+  await previewShot(a.page, 'renewed-375')
   assert.equal(a.context.pages().length, tabs)
   const [resumed] = await Promise.all([a.context.waitForEvent('page'), renewed.click()])
   await resumed.getByRole('heading', { name: 'Ink on paper' }).waitFor()
   assert.equal(resumed.url(), savedUrl)
+  await previewShot(resumed, 'resumed-375')
   await deep.reload()
   await deep.getByRole('heading', { name: 'Who it’s for' }).waitFor()
   await deep.waitForLoadState('networkidle')
@@ -271,6 +283,7 @@ export async function draftFlow({
   await resumed.getByRole('link', { name: 'Find out more' }).click()
   await resumed.waitForURL('**/details')
   await resumed.getByRole('heading', { name: 'Who it’s for' }).waitFor()
+  await previewShot(resumed, 'details-375')
   await resumed.getByRole('link', { name: 'Back to home' }).click()
   await resumed.getByRole('heading', { name: 'Ink on paper' }).waitFor()
   await button(a, 'Staging releases').click()
@@ -331,6 +344,7 @@ export async function draftFlow({
     const open = p.page.getByRole('link', { name: 'Open preview in new tab' })
     await open.waitFor({ timeout: 90000 })
     await p.page.getByText(`Preview shared revision · ${revisionId}`).waitFor()
+    if (p === v) await previewShot(p.page.locator('section').filter({ has: open }).last(), 'shared-1280')
     const [tab] = await Promise.all([p.context.waitForEvent('page'), open.click()])
     await tab.getByRole('heading', { name: 'Website failed to render' }).waitFor()
     await tab.getByRole('link', { name: 'Retry' }).waitFor()
@@ -338,6 +352,7 @@ export async function draftFlow({
     assert.equal(await repair.count(), p === a ? 1 : 0, 'Shared repair only for a draft editor')
     if (p === a) {
       await repair.click()
+      await previewShot(tab, 'repair-375')
       const prompt = await tab.locator('blockquote').innerText()
       assert(prompt.includes(revisionId) && prompt.includes('broken-page') && prompt.includes('my session draft'))
     }

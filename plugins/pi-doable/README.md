@@ -1,6 +1,6 @@
 # Websites
 
-Pi Roam 1.12.0 plugin for a [website catalog](catalog.md), [private session drafts](drafts.md) and the original shared starter gate. For trusted teams only; [publishing](publishing.md) uses private local Compose targets, never public production. Nothing is installed by checking out this directory.
+Pi Roam 1.12.0 plugin for a [website catalog](catalog.md), [Personal drafts](drafts.md) and the original shared starter gate. For trusted teams only; [publishing](publishing.md) uses private local Compose targets, never public production. Nothing is installed by checking out this directory.
 
 ## Owner setup on a disposable Pi
 

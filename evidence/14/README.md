@@ -1,5 +1,54 @@
 # #14 — native HTML Widget Edit feasibility
 
+> **Decision addendum — investigation complete.** The original NO-GO below applies to private content. [ADR-0003](../../docs/adr/0003-session-visible-drafts.md) removes private Widget lifetime as a prerequisite for session-visible content only. #18 may proceed after #17. Keep Personal drafts out of Widgets; verify rendering, retention, ordering and interaction in #18 and selection and authenticated mapped edits in #19 under the [revised contract](../../docs/specs/edit-rendering.md). This is a scope change, not a pass. The original investigation called private work a “Session draft”; this page now uses **Personal draft** for private work and **Session draft** for session-visible work.
+
+## Native Widget replay — investigation only
+
+These crops show the actual Pi Widget version bar and handwritten synthetic content, not a working Website editor. One disposable shared session, desktop Chrome at 1280 × 812. No running app, Personal draft or real conversation was captured.
+
+| Participant selects in v3 | Same view after v4 replaces the frame content |
+|---|---|
+| ![Version 3 offers Send selection to Pi: Hero / Heading](selection.png) | ![Version 4 shows Refresh and no selection disclosure](refresh.png) |
+
+The selection was lost. “Image unavailable” is the deliberate invalid PNG fallback. Only after reselection and explicit keyboard confirmation did the scripted session receive the section and role. This was a transcript message, not a mapped write.
+
+| Reopened from the transcript | Same pane after releasing the older render |
+|---|---|
+| ![Version 5 shows Later](reopened.png) | ![Version 6 shows Earlier](stale.png) |
+
+The delayed result replaced the newer one. Meanwhile the invited Viewer stayed on v1, with **Go to newest** available:
+
+![Viewer pinned to Version 1, Sample one](pinned.png)
+
+### Replay these five PNGs
+
+From the repo root, use Bash, `timeout` with `-k`, Corepack, npm, a trusted installed Pi Roam package with testing API, local Chrome and loopback access. Verified on macOS 27.2.1, Node 26.15.0, Pi Roam 1.12.0, Chrome 159.0.8154.113 and Playwright 1.66.1. The offline install assumes a populated pnpm store; omit `--offline` for initial dependency setup. No Docker or live Pi instance required. The Vitest wrapper deliberately filters environment variables, so run its same child directly with a temporary HOME for capture, then run the unmodified wrapper separately.
+
+```bash
+(
+  set -eu
+  cd validation
+  export PI_ROAM_ROOT='/absolute/path/to/node_modules/@earendil-works/pi-roam'
+  export CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  timeout 40 corepack pnpm install --offline --frozen-lockfile
+  mkdir -p /tmp/pi-redesign-baba
+  lock=/tmp/pi-redesign-baba/proof-live.lock
+  mkdir "$lock" || exit 1 # if busy, retry later
+  trap 'rmdir "$lock"' EXIT
+  (
+    h=$(mktemp -d)
+    trap 'rm -rf "$h"' EXIT
+    timeout -k 5 80 env -i PATH="$PATH" HOME="$h" ROAM_ROOT="$PI_ROAM_ROOT" \
+      CHROME_BIN="$CHROME_BIN" EDIT_WIDGET=1 REDESIGN_EVIDENCE=14 node edit-widget.mjs
+  )
+  EDIT_WIDGET=1 timeout -k 5 100 npm test -- edit-widget.test.ts
+)
+```
+
+**Verified:** capture exited successfully; separate Vitest run passed 1/1. Both reported the stale overwrite, 4,162 / 4,174 / 4,188 readable HTML bytes through v4/v5/v6 and creator `read,write` grants after project removal. All five crops were visually checked for personal details and secrets. This replay did not repeat the Docker rendering measurements or Catalog regressions below. Passing reproduces the failures; it does not establish production support.
+
+## Original investigation
+
 Confirmed seams (before tests):
 
 * Native Pi UI on a disposable new project, then its existing shared session: observes actual invited-person visibility, history and interactions, not underlying storage.
@@ -7,9 +56,9 @@ Confirmed seams (before tests):
 * HTML Widget and Preview: compare isolated synthetic candidates against an authenticated running Preview; this does not prove native scaling or safe rendering of arbitrary input.
 * Publish/rollback is not a prerequisite for the measurements. Only the existing Catalog UI changes: keyboard focus transfer and updated shared metadata for open editors.
 
-## Decision: NO-GO. Keep #18 blocked
+## Original decision: NO-GO. Keep #18 blocked
 
-A Viewer saw the first version and a second Participant replaced it. The creator still had Widget read/write grants after project membership removal. These are normal shared Widget semantics, **not** Session draft semantics. Session placement, hiding a button, and checking only the current version cannot fix this mismatch. Do not put private content in a Widget. Keep native chat, existing controls and authenticated Preview independent. No screenshot, embedded app or public URL substitute.
+A Viewer saw the first version and a second Participant replaced it. The creator still had Widget read/write grants after project membership removal. These are normal shared Widget semantics, **not** Personal draft semantics. Session placement, hiding a button, and checking only the current version cannot fix this mismatch. Do not put private content in a Widget. Keep native chat, existing controls and authenticated Preview independent. No screenshot, embedded app or public URL substitute.
 
 ### Reproduction
 
