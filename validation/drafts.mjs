@@ -62,6 +62,12 @@ export async function draftFlow({
   const onward = await focused(button(a, 'Prepare preview'))
   console.log({ selected, next, restored, onward })
   assert(selected && next && restored && onward)
+  await button(a, 'Focus website').press('Space')
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  await search.fill('summer')
+  await button(a, 'All websites').press('Enter')
+  assert(await focused(search), 'Clearing a manual search should return focus to Search')
   const base = refs()
   console.log('Website created')
   await server.host.root(
@@ -142,6 +148,10 @@ export async function draftFlow({
   await b.page.getByLabel('Search websites').fill('unmatched')
   await b.page.getByText('No matching websites.').waitFor()
   await button(b, 'All websites').click()
+  assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
+  await button(b, 'New website').press('Enter')
+  await button(b, 'Cancel').press('Enter')
+  assert(await heading(b).isVisible(), 'Cancel should return to the open Session draft')
   assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
   for (const p of [a, b]) {
     await p.page.getByRole('combobox', { name: 'Target', exact: true }).selectOption('staging')
