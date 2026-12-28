@@ -5,7 +5,7 @@ import { join } from 'node:path'
 const contract = (name) =>
   import(pathToFileURL(join(process.env.ROAM_ROOT, 'dist/plugins', name, 'contract.js')))
 
-export async function history({ session, widget, worker, server, ctx, maker }) {
+export async function widgetVersions({ session, widget, worker, server, ctx }) {
   const { WidgetKind } = await contract('html-widgets')
   await server().host.root(
     async (c) => {
@@ -23,6 +23,10 @@ export async function history({ session, widget, worker, server, ctx, maker }) {
     ctx,
     { principal: worker(session) },
   )
+}
+
+export async function history({ session, widget, worker, server, ctx, maker }) {
+  await widgetVersions({session, widget, worker, server, ctx})
   const { AgentConversation, ROOT_MAIN } = await contract('sessions')
   await server().host.root(
     async (c) => {

@@ -86,7 +86,7 @@ function styles(input: Input, css: string, design: string) {
   return { font, sheet }
 }
 
-export function snapshot(input: Input, checkpoint: string, pages: string[], css: string, design: string) {
+export function snapshot(input: Input, checkpoint: string, pages: string[], css: string, design: string, previous = '') {
   const { font, sheet: compiled } = styles(input, css, design)
   if (pages.length !== input.pages.length + 1) unsupported()
   const html = pages.map((page, index) => {
@@ -114,17 +114,14 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
 header,nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px}header{padding:8px 10px;justify-content:space-between}
 output{overflow-wrap:anywhere}small{width:100%;line-height:1.5}select,button{font:inherit;color:inherit;border:1px solid GrayText;border-radius:6px;background:Canvas;padding:7px 9px;min-height:38px;max-width:100%}
 button[aria-pressed=true]{color:Canvas;background:CanvasText}#view{flex:1;overflow:auto;background:color-mix(in srgb,CanvasText 8%,Canvas)}
-dialog{max-width:min(26em,75vw)}textarea{display:block;width:100%;font:inherit}
+#selection{display:block;height:5lh;overflow:auto;flex:none}
 #paper{margin:auto;overflow:clip}#site{transform-origin:top left;container-type:inline-size;color-scheme:light;display:block;}
 </style>
 <header><small>Snapshot · ${checkpoint.slice(0, 10)} · May be stale</small>
 <select aria-label="Route">${paths.map((path) => `<option>${path}</option>`).join('')}</select>
 <nav>${['Fit', '768', '390'].map((label) => `<button>${label}</button>`).join('')}</nav></header>
-<header><output aria-live="polite">Select text</output><span hidden>Context only</span><button hidden id="correct">Propose correction</button>
-<small>Shared selection · Review selection beside chat</small></header>
-<dialog><label>Correction<textarea rows="3" maxlength="120"></textarea></label>
-<p>Anyone with Widget access may see or replace proposals. No private text.</p>
-<button>Share proposal</button> <button>Cancel</button></dialog>
+<header id="selection"><output aria-live="polite">Select text</output> <span hidden>Context only</span>
+<div><small>Shared selection · Review selection beside chat</small></div></header>
 <div id="view" tabindex="0" aria-label="Page snapshot"><div id="paper"><div id="site"></div></div></div>
 ${html
   .map(
@@ -151,71 +148,59 @@ function layout(){
   paperNode.style.height=Math.ceil(siteNode.offsetHeight*scale)+'px'
   buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===width)))
 }
-const dialog=document.querySelector('dialog'), field=dialog.querySelector('textarea')
-const correct=document.querySelector('#correct'), statusLine=document.querySelector('output')
-function pick(el,proposal){
-  const key=el.dataset.key,route=routes.value
-  const selection={checkpoint:'${checkpoint}',route,key}
-  if(proposal!==undefined)selection.proposal=proposal
-  return pi.state.change(s=>{s.pick=selection;s.route=route})
-}
+const statusLine=document.querySelector('output'), hint=document.querySelector('#selection small')
+const checkpoint='${checkpoint}', slot='pick:'+checkpoint, view='view:'+checkpoint
+let sequence=0
 function highlight(el){
   shadow.querySelector('[aria-current]')?.removeAttribute('aria-current')
   el.setAttribute('aria-current','true')
-  statusLine.textContent=routes.value+' · '+el.dataset.label
-  correct.hidden=!Number(el.dataset.limit)
-  statusLine.nextElementSibling.hidden=!correct.hidden
-  correct.onclick=()=>{
-    field.maxLength=Number(el.dataset.limit)
-    field.value=[...el.childNodes].find(n=>n.nodeType===3).data
-    dialog.showModal()
-    field.select()
-    dialog.onclose=()=>el.focus()
-    dialog.lastElementChild.onclick=()=>dialog.close()
-    dialog.querySelector('button').onclick=async()=>{
-      try {
-        await pick(el,field.value)
-        statusLine.textContent+=' · Proposal shared'
-        dialog.close()
-      } catch {dialog.close();statusLine.textContent='Not shared. Select again.'}
-    }
-  }
+  statusLine.nextElementSibling.hidden=!!Number(el.dataset.limit)
+  return routes.value+' · '+el.dataset.label
+}
+async function pick(el){
+  const id=++sequence, label=highlight(el), route=routes.value
+  statusLine.textContent='Selecting…'
+  hint.textContent='Shared selection · Review selection beside chat'
+  try {
+    await pi.state.change(s=>{s[slot]={checkpoint,route,key:el.dataset.key};s[view]={route,size:width,top:viewport.scrollTop}})
+    if(sequence===id)statusLine.textContent=label
+  } catch {if(sequence===id)statusLine.textContent='Selection unavailable. Retry.'}
 }
 function show(previous){
   shadow.replaceChildren(document.querySelectorAll('template')[routes.selectedIndex].content.cloneNode(true))
-  correct.hidden=true
+  sequence++
+  hint.textContent='Shared selection · Review selection beside chat'
   statusLine.nextElementSibling.hidden=true
   statusLine.textContent='Select text'
   for(const el of shadow.querySelectorAll('[data-key]')){
     if(previous?.route===routes.value&&previous.key===el.dataset.key){
-      highlight(el)
-      if(previous.checkpoint!=='${checkpoint}')statusLine.textContent+=' · Select again for chat'
+      statusLine.textContent=highlight(el)
+      if(previous.checkpoint!==checkpoint)statusLine.textContent+=' · Select again for review'
     }
-    el.onclick=e=>{
+    el.onclick=e=>{e.stopPropagation();pick(el)}
+    el.ondblclick=e=>{
       e.stopPropagation()
-      highlight(el)
-      pick(el).catch(()=>{statusLine.textContent='Selection unavailable. Retry.'})
+      if(Number(el.dataset.limit))hint.textContent='Review selection beside chat → Correct text'
     }
-    el.ondblclick=e=>{e.stopPropagation();if(Number(el.dataset.limit))correct.click()}
     el.onkeydown=e=>{
       if(e.target!==el||!['Enter',' '].includes(e.key))return
       e.preventDefault();el.click()
-      if(!correct.hidden)correct.focus()
     }
   }
   layout()
 }
 function save(){
   const route=routes.value, size=width, top=viewport.scrollTop
-  pi.state.change(s=>{s.route=route;s.size=size;s.top=top}).catch(()=>{})
+  pi.state.change(s=>{s[view]={route,size,top}}).catch(()=>{})
 }
-pi.state.get().catch(()=>({})).then(s=>{
+pi.state.get().catch(()=>({})).then(state=>{
+  const s=state[view]??state['view:${previous}']??state
   if([...routes.options].some(o=>o.value===s.route)) routes.value=s.route
   if(buttons.some(b=>b.textContent===s.size)) width=s.size
-  show(s.pick)
+  show(state[slot]??state['pick:${previous}'])
   if(Number.isFinite(s.top))viewport.scrollTop=s.top
   const observer=new ResizeObserver(layout);observer.observe(viewport);observer.observe(siteNode)
-  routes.onchange=()=>{show();pi.state.change(s=>{delete s.pick}).catch(()=>{});viewport.scrollTop=0;save()}
+  routes.onchange=()=>{show();pi.state.change(s=>{s[slot]=false}).catch(()=>{});viewport.scrollTop=0;save()}
   buttons.forEach(b=>b.onclick=()=>{width=b.textContent;layout();save()})
   viewport.onscroll=()=>{clearTimeout(timer);timer=setTimeout(save,180)}
 })

@@ -32,7 +32,7 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
   const river = { ...conference, accent: '#273e7f', typography: 'sans', composition: 'split', illustration: 'mountains', home: [
     { kind: 'cards', id: 'tracks', heading: 'Field tracks', items: [
       { id: 'estuaries', title: 'Estuaries', text: 'Compare coastal habitats.' },
-      { id: 'sources', title: 'Headwaters', text: 'Trace seasonal snowmelt.' },
+      { id: 'sources', title: 'Headwaters', text: process.env.GENERATION === 'edit-selection' ? 'Compare coastal habitats.' : 'Trace seasonal snowmelt.' },
     ] },
   ] }
   const worker = where => ({ kind: 'worker', session: sessionOf(where) })
