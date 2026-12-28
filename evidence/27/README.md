@@ -1,0 +1,28 @@
+# [#27](https://github.com/sdrozdkov/pi-doable/issues/27) · Design System in a creation session
+
+Tested revision: `756f857` (integrated with #26 `f5c1af4`). Real Pi Roam 1.12, disposable project and Git store, Chromium and local Compose. A deterministic Faux provider sends the prescribed tool calls, not a production model. Original synthetic examples only.
+
+[Editor mapping and rights review](review.png) → [approved pin back in the same session, **not** selected](returned.png). The Editor explicitly asks for that version in chat. A [one-off request](attachments.png) uses native references instead. The browser exercises the same generated conference and agenda at 1280×844 and 390×844 CSS pixels on authenticated Preview origins.
+
+| Design | Desktop | Phone viewport | Normal text / action contrast |
+|---|---|---|---|
+| [Cove Press 1](../../validation/fixtures/cove.json): cream, serif, rust hourglass, square action | [Home](print-home-1280.png) · [Agenda](print-agenda-1280.png) | [Home](print-home-390.png) · [Agenda](print-agenda-390.png) | 12.18 / 5.72 |
+| [Cove Press 2](../../validation/design-session.mjs): midnight, monospace, mint diamond, custom rounded action, stacked layout and orbits | [Home](night-home-1280.png) · [Agenda](night-agenda-1280.png) | [Home](night-home-390.png) · [Agenda](night-agenda-390.png) | 15.54 / 12.15 |
+| One-off text reference: system sans heading and blue `#273e7f` action; no pin or mark | [Home](reference-home-1280.png) · [Agenda](reference-agenda-1280.png) | [Home](reference-home-390.png) · [Agenda](reference-agenda-390.png) | 13.38 / 10.09 |
+
+Contrast ratios use sRGB relative luminance from the expected color pairs. The replay checks actual computed styles, mapped mark fills and paths, custom action padding and tracking, route navigation, and no horizontal overflow. These are browser viewports, not physical phones.
+
+## Replay
+
+From a disposable checkout with [plugin dependencies](../../plugins/pi-doable/README.md), validation and starter prerequisites installed, Chrome, OpenSSL, Git, Docker Compose v2 and Node ≥26.15.1. Run serially. The live harness isolates HOME and test server; native uploads retain the test device as in [#16](../16/README.md), with coding tools hidden. No changes to real Pi. The capture flag overwrites **only** the synthetic #27 images; omit it to run assertions without capture.
+
+```sh
+export CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+(cd plugins/pi-doable && timeout 60 npm run check && timeout 60 node --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=1 test/design.test.ts test/worker.test.ts)
+DESIGN_FLOW=1 timeout -k 10 500 sh validation/catalog.sh
+REDESIGN_EVIDENCE=27 GENERATION=design-session timeout -k 10 500 sh validation/catalog.sh
+```
+
+- Public Catalog tests cover rights refusal, upload byte and count limits, invalid mapping, same-pin collision, immutable retrieval, role loss and worker denials. Two existing Websites stay pinned until a separate authorized adoption; the existing-site browser replay verifies this with both Editor and Participant, including the mapped WOFF2.
+- In the [Session replay](../../validation/design-session.mjs), a failed oversize upload followed by successful review preserves exact originals. The script checks no automatic generation, unavailable guidance, rejected legacy starter, ambiguous Brand summaries and exact-pin guidance, Brand mismatch, source-derived `sessionInfo.designSystem`, stable retry and earlier Checkpoint, unchanged shared catalog and denied Release preparation for drafts. No live deployment, rollback, or Personal draft access requested.
+- The native one-off upload includes long text and an unsupported binary. The script demonstrates transport and an agreed approximation, **not** a model reading the whole attachment, making a clarification decision or resisting prompt injection. Worker discovery tests check the guidance for truncated and unsupported mentions. Natural-language selection and consent are agent instructions, not inference from a human identity on worker calls. The trusted library independently enforces human publication. Return suggestions are local to the current browser visit; otherwise copy the pin. No vendor import, arbitrary paths or archive unpacking. [Supported mapping and limits](../../plugins/pi-doable/designs.md).
