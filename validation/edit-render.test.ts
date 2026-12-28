@@ -10,7 +10,7 @@ test.skipIf(process.env.EDIT_RENDER !== '1')(
     })
     console.log(report)
     expect(report).toContain('asset-heavy / over budget')
-    expect(report).toContain('18 static layout comparisons')
+    expect(report).toContain('18 authenticated Preview comparisons')
   },
   160000,
 )

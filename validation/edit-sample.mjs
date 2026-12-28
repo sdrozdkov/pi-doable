@@ -9,6 +9,10 @@ const get = async (path) => {
 const result = []
 for (const path of ['/', '/details']) {
   const start = performance.now()
+  // Polling can observe JSON and JSX invalidations on different ticks.
+  const heading = process.argv[1]
+  const layout = heading === 'asset-heavy' ? 'gap-8' : heading === 'branded' ? 'gap-12' : 'gap-10'
+  const matches = (html) => html?.includes(heading) && (path !== '/' || html.includes(layout))
   let html
   do {
     try {
@@ -18,9 +22,9 @@ for (const path of ['/', '/details']) {
       await wait(100)
     }
     if (performance.now() - start > 15000) throw Error('stale')
-    if (html && !html.includes(process.argv[1])) await wait(50)
-  } while (!html || !html.includes(process.argv[1]))
-  const cold = performance.now() - start
+    if (html && !matches(html)) await wait(50)
+  } while (!matches(html))
+  const firstMatchingResponseMs = performance.now() - start
   const warm = []
   for (let i = 0; i < 3; i++) {
     const t = performance.now()
@@ -38,7 +42,7 @@ for (const path of ['/', '/details']) {
     reads.push(performance.now() - t)
     if (cached !== html) throw Error('snapshot mismatch')
   }
-  result.push({ path, cold, warm, write, reads, html })
+  result.push({ path, firstMatchingResponseMs, warm, write, reads, html })
 }
 const css = await get('/src/styles.css?direct')
 const metric = (f) => readFileSync('/sys/fs/cgroup/' + f, 'utf8').split('\n')[0]

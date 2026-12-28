@@ -25,6 +25,7 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const baseline = process.env.EDIT_BASELINE === '1'
 const review = process.env.REVIEW_FLOW === '1'
 const integrations = process.env.INTEGRATIONS === '1'
 const drafts = process.env.DRAFTS === '1'
@@ -341,6 +342,15 @@ try {
     assert(await preview.evaluate(() => window.opener === null))
     assert.equal(preview.url(), origin + '/')
     assert(ws.url().startsWith(origin.replace('https', 'wss') + '/'))
+    if (baseline) {
+      const { geometry } = await import('./edit-geometry.mjs')
+      const rows = { '/': await geometry(preview) }
+      await preview.goto(origin + '/details', { waitUntil: 'networkidle' })
+      await preview.getByRole('heading', { name: 'Who it’s for' }).waitFor()
+      rows['/details'] = await geometry(preview)
+      writeFileSync(join(root, 'baseline.json'), JSON.stringify(rows))
+      break
+    }
     previews.push({ preview, ws, person: member.person })
   }
   if (review) {
@@ -394,7 +404,7 @@ try {
       },
     })
   }
-  if (!catalog) {
+  if (!catalog && !baseline) {
     stage = 'edit'
     changed = true
     writeFileSync(hero, JSON.stringify({ heading: 'Changed in session', description: 'Live edit' }))

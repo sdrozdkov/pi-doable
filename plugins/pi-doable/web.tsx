@@ -4,7 +4,7 @@ import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
 import { Catalog, CatalogView, type Card, type Design, type Brief } from './contract.ts'
 import styles from './catalog.module.css'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
 import {
   AddIcon,
@@ -105,6 +105,17 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const [cards, setCards] = useState<Static<typeof Card>[]>([])
   const [{ query, exact }, setFilter] = useState({ query: '', exact: false })
   const search = (query: string, exact = false) => setFilter({ query, exact })
+  const searchBox = useRef<HTMLInputElement>(null)
+  const [origin, setOrigin] = useState<string>()
+  const returnButton = useRef<HTMLButtonElement>(null)
+  const clearing = useRef(false)
+  useLayoutEffect(() => {
+    if (!clearing.current) return
+    clearing.current = false
+    setOrigin(undefined)
+    const target = returnButton.current ?? searchBox.current
+    target?.focus()
+  }, [query])
   const [proposal, propose] = useState<Static<typeof Brief>>()
   const [editing, edit] = useState(false)
   async function load(initial = false) {
@@ -222,6 +233,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
           />
           <div className={styles.row}>
             <input
+              ref={searchBox}
               type="search"
               aria-label="Search websites"
               placeholder="Search websites"
@@ -236,7 +248,12 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                 ? `${filtered.size} of ${cards.length} ${cards.length === 1 ? 'website' : 'websites'}`
                 : action.pending ? 'Loading…' : query ? 'No matching websites.' : 'No websites yet.'}
             </span>
-            {query && <button onClick={() => search('')}>All websites</button>}
+            {query && (
+              <button onClick={() => {
+                clearing.current = true
+                search('')
+              }}>All websites</button>
+            )}
           </div>
           {cards.map((website) => (
             <article key={website.id} hidden={!filtered.has(website)}>
@@ -245,7 +262,16 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                   <h2>{website.name}</h2>
                   <span>{website.brand} · {website.id} · {website.designSystem}</span>
                 </div>
-                {!exact && <button onClick={() => search(website.id, true)}>Focus website</button>}
+                {!exact && (
+                  <button
+                    ref={origin === website.id ? returnButton : undefined}
+                    onClick={() => {
+                      setOrigin(website.id)
+                      searchBox.current?.focus()
+                      search(website.id, true)
+                    }}
+                  >Focus website</button>
+                )}
               </header>
               <div className={styles.workbench}>
                 <section className={styles.shared}>
@@ -294,7 +320,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                     prepared={launch?.id === website.id ? launch.ticket : undefined}
                   />}
                 </section>
-                <DraftEditor production={production} key={workspace} held={held} id={website.id} />
+                <DraftEditor production={production} key={workspace} held={held} website={website} />
               </div>
               {held.can.launchSite && (
                 <footer className={styles.targets}>

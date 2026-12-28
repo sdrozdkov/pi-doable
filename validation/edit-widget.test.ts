@@ -23,6 +23,9 @@ test.skipIf(process.env.EDIT_WIDGET !== '1')(
       console.log(report)
       expect(report).toContain('same agent read,source,write')
       expect(report).toContain('parallel agent none')
+      expect(report).toContain('older completion replaced newer')
+      expect(report).toContain('independent parallel update')
+      expect(report).toContain('fixture assets decoded; refusal and failure stayed local')
       expect(report).toContain('creator after project removal read,write')
     } finally {
       rmSync(home, { recursive: true, force: true })

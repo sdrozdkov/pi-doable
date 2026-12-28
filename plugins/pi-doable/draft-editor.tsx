@@ -3,7 +3,7 @@ import { Integrations } from './integration-ui.tsx'
 import { useEffect, useState } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
-import type { Catalog, Draft, CopyPatch, Ticket } from './contract.ts'
+import type { Card, Catalog, Draft, CopyPatch, Ticket } from './contract.ts'
 import styles from './catalog.module.css'
 
 const messages = {
@@ -13,8 +13,9 @@ const messages = {
   saved: 'Draft saved.',
 }
 
-type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string }
-export function DraftEditor({ held, id, production }: Props & { production: boolean }) {
+type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { website: Static<typeof Card> }
+export function DraftEditor({ held, website, production }: Props & { production: boolean }) {
+  const { id } = website
   const edit = held.can.editDraft
   const action = useAction(held)
   const [draft, setDraft] = useState<Static<typeof Draft>>()
@@ -27,6 +28,19 @@ export function DraftEditor({ held, id, production }: Props & { production: bool
     const timeout = setTimeout(() => setTicket(undefined), Math.max(0, remaining))
     return () => clearTimeout(timeout)
   }, [ticket])
+  // Catalog refresh replaces cards even while filtered. Update only the shared
+  // head; never reload the draft over local copy or replace its save version.
+  const head = useAction(held)
+  useEffect(() => {
+    const review = held.can.reviewSite
+    if (!draft || !review) return
+    let current = true
+    void head.run((ctx) => review.review({ id }, ctx)).then((result) => {
+      if (current && result.kind === 'done')
+        setDraft((old) => old && { ...old, shared: result.value.revision })
+    })
+    return () => { current = false }
+  }, [website, draft?.version])
   if (!edit) return null
   async function prepare() {
     const started = performance.now()
@@ -118,6 +132,7 @@ export function DraftEditor({ held, id, production }: Props & { production: bool
         </button>
       )}
       <ErrorLine text={action.error} />
+      <ErrorLine text={head.error} />
       <fieldset disabled={action.pending}>
         {patch && (
           <button
