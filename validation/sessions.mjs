@@ -223,8 +223,12 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   assert.equal(await article.getByRole('button', { name: 'New session' }).count(), 0)
   await capture(page, 'sessions-375')
   await link.click()
+  // Resume checks the association asynchronously before navigating.
+  const bound = page.getByRole('button', { name: 'Website: Studio · studio', exact:true })
+  await bound.waitFor()
   const original = page.url()
-  await page.getByRole('button', { name: 'Website: Studio · studio' }).click()
+  assert(original.includes(first), 'Saved route must identify the resumed session')
+  await bound.click()
   await page.getByRole('button', { name: 'Edit personal draft', exact: true }).waitFor()
   console.log('PASS 375px Participant resumes renamed session without Make')
   const second = siblings[1].session

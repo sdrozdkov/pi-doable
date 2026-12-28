@@ -141,7 +141,7 @@ it('a Viewer can read only a current Shared revision screenshot, never a session
   await assert.rejects(capture())
 })
 
-it('latest five shared changes filter invalid and archived before limiting and break ties by ID', async t => {
+it('latest five shared changes filter before limiting, break ties by ID and rank unknown times last', async t => {
   const { k, repo, git, project, creator, reader, thing } = await websiteFixture(t)
   const latest = () => k.holding(reader, project, thing, async (ref, c) =>
     (await ref.recent!(c)).map(site => site.id))
@@ -166,6 +166,21 @@ it('latest five shared changes filter invalid and archived before limiting and b
   assert.deepEqual(await latest(), ['g','a','b','c','d'])
   await k.holding(creator, project, thing, (ref,c) => ref.archiveWebsite!({ id:'a', action:'confirmArchive', version:'' }, c))
   assert.deepEqual(await latest(), ['g','b','c','d','e'])
+  // Git can emit a non-ISO expanded year (10000, missing the leading +).
+  // The shared Website is still valid even when its history date is not.
+  writeFileSync(join(repo, 'sites/b/index.html'), 'Unknown date')
+  commit('@253402300800 +0000')
+  assert.deepEqual(await latest(), ['g','c','d','e','f'])
+  for (const id of ['c','d']) {
+    await k.holding(creator, project, thing, (ref,c) => ref.archiveWebsite!({ id, action:'confirmArchive', version:'' }, c))
+  }
+  assert.deepEqual(await latest(), ['g','e','f','b'])
+  await k.holding(creator, project, thing, (ref,c) => ref.renameWebsite!({ id:'b', name:'West', version:'' }, c))
+  await k.holding(reader, project, thing, async (ref,c) => {
+    const [renamed] = await ref.find!({ query:'West' }, c)
+    assert.equal(renamed.name, 'West')
+    assert.deepEqual((await ref.recent!(c)).at(-1), renamed)
+  })
   await k.role(project, project, { kind:'person', person:reader.person }, 'none')
   await assert.rejects(latest())
 })
