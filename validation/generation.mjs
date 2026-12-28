@@ -84,6 +84,8 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   await page.goto(urlFor(session))
   await page.getByText('Conference draft checked.').waitFor()
   await page.getByText('Session draft by Pi: River Assembly', { exact: false }).waitFor()
+  assert(await page.getByText(/Current and future session readers and agents/).isVisible(),
+    'Missing Session draft disclosure for second sender on resume')
   await editorPage.getByText('Session draft by Pi: River Assembly', { exact: false }).waitFor()
   await capture(editorPage, 'generated')
   await editorPage.goto('about:blank')
