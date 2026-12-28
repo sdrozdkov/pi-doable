@@ -7,6 +7,9 @@ import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { git, listWebsites } from './catalog.ts'
 
+// Leave five seconds of the gateway’s 30-second grant for redemption.
+export const previewLinkMs = 25_000
+
 const execute = promisify(execFile)
 // Only regular Git blobs under the selected src/. No checkout, symlinks,
 // editable Compose/config files, hooks, secrets or canonical metadata.
@@ -180,7 +183,7 @@ function pool(limit: number, idle: number) {
       // before idle begins, but leave transit and rendering inside the budget.
       const startupMs = performance.now() - started
       touch()
-      const linkWindowMs = startupMs + Math.min(25_000, idle * 0.9)
+      const linkWindowMs = startupMs + Math.min(previewLinkMs, idle * 0.9)
       return { route, alive, touch, linkWindowMs }
     },
     async release(key: string) {
@@ -201,7 +204,8 @@ export function sharedPreviews() {
       const rev = await git(repo, ['rev-parse', 'HEAD'])
       if (!(await listWebsites(repo, rev)).some((s) => s.id === id)) throw Error('Unknown website')
       const tree = await git(repo, ['rev-parse', `${rev}:sites/${id}`])
-      return { ...(await shared.resolve(tree, { repo, tree })).route, revision: rev }
+      const { route, linkWindowMs } = await shared.resolve(tree, { repo, tree })
+      return { route, revision: rev, linkWindowMs }
     },
     close: shared.close,
   }

@@ -1,4 +1,4 @@
-import { expectForbidden } from './navigation.mjs'
+import { checkPreviewExpiry, expectForbidden } from './navigation.mjs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
@@ -88,8 +88,12 @@ export async function generateFlow({ editor, editorPage, page, urlFor, script, c
   assert.deepEqual(await call(workspace, 'find', { query: '' }), [])
   console.log('PASS private checkpoint; empty catalog')
   const preview = async () => {
-    await page.getByRole('button', { name: 'Preview my session draft' }).click()
+    const prepare = page.getByRole('button', { name: 'Preview my session draft' })
     const link = page.getByRole('link', { name: 'Open draft in new tab' })
+    await checkPreviewExpiry(prepare, link, 'transit')
+    const resume = page.getByRole('button', { name: 'Resume preview' })
+    await checkPreviewExpiry(resume, link, 'sleep')
+    await resume.click()
     await link.waitFor({ timeout: 90000 })
     const origin = new URL(await link.getAttribute('href')).origin
     const probe = await page.context().newPage()

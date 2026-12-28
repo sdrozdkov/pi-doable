@@ -19,3 +19,31 @@ export async function createWebsite(page, name, brief) {
   await page.getByRole('button', { name: 'Create website', exact: true }).click()
   await page.getByRole('heading', { name, exact: true }).waitFor()
 }
+
+// Advance the page clocks after the native action starts, before the async
+// result can arrive. Leave cleanup timers suspended until after the click.
+export async function checkPreviewExpiry(prepare, link, scenario) {
+  if (scenario === 'transit') await prepare.evaluate(() => {
+    window.addEventListener('click', () => {
+      const now = performance.now.bind(performance)
+      performance.now = () => now() + 10_000
+    }, { once: true })
+  })
+  await prepare.click()
+  await link.waitFor({ timeout: 90000 })
+  const cancelled = await link.evaluate((anchor, mode) => {
+    const wall = Date.now
+    const before = performance.now()
+    if (mode === 'sleep') Date.now = () => wall() + 32_000
+    else performance.now = () => before + (mode === 'transit' ? 22_000 : 32_000)
+    try {
+      return !anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    } finally {
+      delete performance.now
+      Date.now = wall
+    }
+  }, scenario)
+  console.log('Expired Preview click cancelled:', scenario, cancelled)
+  assert(cancelled, 'Expired Preview must not navigate')
+  await link.waitFor({ state: 'hidden' })
+}

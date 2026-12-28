@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PreviewLink, type PreparedPreview } from './preview-link.tsx'
+import { PreviewLink, startPreviewRequest, type PreparedPreview } from './preview-link.tsx'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
 import type { Catalog } from './contract.ts'
 
@@ -23,14 +23,14 @@ export function useDraftPreview({ held, id }: Props) {
     if (!edit) return
     setState('resume')
     setTicket(undefined)
-    const started = performance.now()
+    const prepareTicket = startPreviewRequest()
     const issued = await action.run((ctx) => edit.previewDraft({ id }, ctx))
     if (issued.kind !== 'done') {
       setState('failed')
       return
     }
-    const expiresAt = started + (issued.value.linkWindowMs ?? 0)
-    if (expiresAt > performance.now()) setTicket({ ...issued.value, expiresAt })
+    const prepared = prepareTicket(issued.value)
+    if (prepared) setTicket(prepared)
     else expire()
   }
   function reset() {

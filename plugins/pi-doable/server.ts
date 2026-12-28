@@ -8,7 +8,7 @@ import { FeedbackLog, reviewRevision, reviewFailed, sharedHistory } from './revi
 import { eventName } from './hook-event.ts'
 import { connections, configureHook, previewIntegrations } from './integrations.ts'
 import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
-import { draftPreviews, sharedPreviews, PreviewCapacity, PageFailure } from './shared.ts'
+import { draftPreviews, previewLinkMs, sharedPreviews, PreviewCapacity, PageFailure } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
 import type { Context, Static } from '@earendil-works/pi-roam/v1'
 import { adoptDesign, createWebsite, identifier, independentDesign, listWebsites } from './catalog.ts'
@@ -226,20 +226,21 @@ export default defineFacet((host) => {
               ),
             }
           }
-          if (site === undefined) return { origin, code: service.issue(canRead) }
+          if (site === undefined) return { origin, code: service.issue(canRead), linkWindowMs: previewLinkMs }
           // Root-relative links, assets and HMR must all retain this launch's cookie.
           const host = new URL(origin)
           const parent = host.hostname
           host.hostname = `s-${randomBytes(16).toString('hex')}.${parent}`
           if (host.hostname === parent) throw denied()
-          const route = await runtime.shared.resolve(process.env.PI_DOABLE_REPO!, site)
+          const { route, revision, linkWindowMs } = await runtime.shared.resolve(process.env.PI_DOABLE_REPO!, site)
           return {
             origin: host.origin,
             code: service.issue(canRead, {
               ...route,
-              shared: { site, revision: route.revision, canRepair: () => can('editDraft') },
+              shared: { site, revision, canRepair: () => can('editDraft') },
             }, host.origin),
-            revision: route.revision,
+            revision,
+            linkWindowMs,
           }
         } catch {
           throw denied()
