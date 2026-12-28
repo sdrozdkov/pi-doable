@@ -19,6 +19,8 @@ async function dismissUnsavedWarning(trigger) {
 
 export async function websiteSessions({ page, url, restart }) {
   await page.goto(url)
+  await page.getByRole('button', { name: 'New website', exact: true }).waitFor()
+  assert(await page.getByText(/Current and future session readers and agents/).isVisible(), 'No disclosure at New website')
   await page.getByRole('button', { name: 'New website', exact: true }).click()
   await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
   assert.notEqual(page.url(), url)
@@ -27,7 +29,16 @@ export async function websiteSessions({ page, url, restart }) {
   console.log('PASS native creation session')
   const session = page.url()
   const composer = await page.context().newPage()
+  // Delay native replies so discovery cannot finish between browser assertions.
+  await composer.routeWebSocket('**/*', socket => {
+    const server = socket.connectToServer()
+    server.onMessage(data => setTimeout(() => socket.send(data), 100))
+  })
   await composer.goto(session)
+  const input = composer.getByRole('textbox')
+  await input.waitFor()
+  assert(await input.isEditable())
+  assert(await composer.getByText(/Current and future session readers and agents/).isVisible(), 'No disclosure at first editable composer')
   await composer.getByText('This draft is visible in this session, not in the shared catalog', { exact: false }).waitFor()
   await page.getByRole('button', { name: 'Websites', exact: true }).click()
   await createWebsite(page, 'Studio', 'Makers at work')

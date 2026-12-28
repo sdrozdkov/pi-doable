@@ -3,7 +3,7 @@ import { matchesWebsite } from './search.ts'
 import { WebsiteSummary } from './discovery.tsx'
 import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
 import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
-import { refreshWebsites, WebsiteRail, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
+import { refreshWebsites, WebsiteRail, SessionDisclosure, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
 import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
 import { PreviewLink, startPreviewRequest, type PreparedPreview } from './preview-link.tsx'
@@ -218,6 +218,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
           </button>
         )}
       </div>
+      {navigation.canStart && <small><SessionDisclosure /></small>}
       <ErrorLine text={navigation.error} />
       {creating ? (
         <form
