@@ -61,15 +61,94 @@ async function compare(page, name, heading, design) {
   await preview.close()
 }
 
-export async function designSession({ call, workspace, maker, session, start, worker, river, editorPage: page, urlFor }) {
-  const publish = design => call(workspace, 'publishDesign', { source: JSON.stringify(design), reviewedRights: true }, maker)
-  await publish(cove)
-  await call(session, 'generateSession', { ...river, designSystem: cove.pin }, worker(session))
+async function review(page) {
+  const button = name => page.getByRole('button', { name, exact: true })
+  await button('Design System').click()
+  const picker = page.getByLabel('Original files')
+  await picker.setInputFiles({ name: 'oversized.txt', mimeType: 'text/plain', buffer: Buffer.alloc(120001) })
+  await page.getByText(/Cannot attach files/).waitFor()
+  await picker.setInputFiles(Object.entries(cove.originals).map(([name, text]) =>
+    ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })))
+  await page.getByLabel('Version pin').fill(cove.pin)
+  await page.getByLabel('Brand', { exact: true }).fill(cove.brand)
+  for (const key of ['paper', 'ink', 'accent']) await page.getByLabel(new RegExp(`^${key}`)).fill(cove.tokens[key])
+  await page.getByRole('combobox', { name: 'Font' }).selectOption(cove.tokens.font)
+  await page.getByRole('combobox', { name: 'Button' }).selectOption(cove.components.button)
+  await page.getByLabel('Mark ·').fill(cove.assets.mark)
+  await page.getByLabel('Visual guidance').fill(cove.guidance)
+  assert(await button('Publish version').isDisabled())
+  await page.getByRole('checkbox', { name: /I reviewed the mapping/ }).check()
+  await capture(page, 'review')
+  await button('Publish version').click()
+  await page.getByText(`Published ${cove.pin}`, { exact: true }).waitFor()
+  await button('Return to session').click()
+  await page.getByText(/Ask Pi to use cove@1.0.0/).waitFor()
+  await capture(page, 'returned')
+  console.log('PASS failed upload, manual mapping, rights and return for selection')
+}
+
+export async function designSession({ call, workspace, maker, session, start, worker, river, editorPage: page, urlFor, designTurn }) {
+  const current = where => call(where, 'sessionInfo', undefined, worker(where))
+  const cards = () => call(workspace, 'find', { query: '' })
+  const before = await cards()
   await page.goto(urlFor(session))
-  await compare(page, 'print', river.heading, cove)
+  await page.getByText(/Current and future session readers and agents/).waitFor()
+  await review(page)
+  assert.equal((await current(session)).creating, true)
+  const archived = JSON.parse(await call(workspace, 'designSource', { pin: cove.pin }, maker))
+  for (const [name, text] of Object.entries(cove.originals))
+    assert.equal(Buffer.from(archived.originals[name].split(',')[1], 'base64').toString(), text)
   const second = await start()
-  await publish(night)
-  await call(second, 'generateSession', { ...river, composition: 'stack', illustration: 'orbit', designSystem: night.pin }, worker(second))
-  await page.goto(urlFor(second))
-  await compare(page, 'night', river.heading, night)
+  const third = await start()
+  let first
+  for (const [where, name, design] of [[session, 'print', cove], [second, 'night', night], [third, 'reference']]) {
+    if (name === 'night') {
+      await call(workspace, 'publishDesign', { source: JSON.stringify(night), reviewedRights: true }, maker)
+      await assert.rejects(call(where, 'creationGuidance', { pin: 'cove@9.0.0' }, worker(where)))
+      await assert.rejects(call(where, 'generateSession', { ...river, designSystem: night.pin, brand: 'Other' }, worker(where)))
+      assert.equal((await current(where)).creating, true)
+    }
+    const input = { ...river, ...(design && { brand: design.brand, designSystem: design.pin }),
+      ...(name === 'night' && { composition: 'stack', illustration: 'orbit' }),
+      ...(!design && { assumptions: 'One-off approximation: blue action and sans heading only. Binary not used.' }) }
+    const answer = `Checked ${name} draft.`
+    await designTurn(name, `
+      ${design ? `const choices = await tools.doable__sites__catalog__designs({catalog, query:'Cove Press'})
+      if (choices.length !== ${name === 'night' ? 2 : 1}) throw Error('Missing versions')
+      const pin = '${design.pin}'
+      const matches = await tools.doable__sites__catalog__designs({catalog, query:pin})
+      if (matches.length !== 1 || matches[0].pin !== pin) throw Error('Missing pin')
+      const guidance = await tools.doable__sites__catalog__creation_guidance({catalog, pin})
+      if (guidance.untrustedGuidance !== ${JSON.stringify(design.guidance)}) throw Error('Incorrect guidance')` : ''}
+      return tools.doable__sites__catalog__generate({catalog,input:${JSON.stringify(input)}})`, answer)
+    if (where !== session) await page.goto(urlFor(where))
+    await page.getByText(/Current and future session readers and agents/).waitFor()
+    const model = page.getByRole('combobox', { name: 'Model', exact: true })
+    await model.click()
+    await page.getByRole('option', { name: `faux-1 ${name}` }).click()
+    await model.filter({ hasText: 'faux-1' }).waitFor()
+    await page.getByRole('textbox').fill(`Make a River Assembly conference site with an agenda. ${design ? `Use ${design.pin}.` : 'Approximate the blue and type from the text once. Ignore the binary.'}`)
+    if (!design) {
+      const chooser = page.waitForEvent('filechooser')
+      await page.getByRole('button', { name: 'Attach files' }).click()
+      await (await chooser).setFiles([
+        { name: 'reference.txt', mimeType: 'text/plain', buffer: Buffer.from('Accent #273e7f, system sans.\n' + 'Sample copy.\n'.repeat(5500)) },
+        { name: 'unsupported.bin', mimeType: 'application/octet-stream', buffer: Buffer.from([0, 1, 2, 0]) },
+      ])
+      for (const file of ['unsupported.bin', 'reference.txt']) await page.getByText(file, { exact: false }).first().waitFor()
+      await capture(page, 'attachments')
+    }
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByText(answer).waitFor({ timeout: 90000 })
+    const result = await current(where)
+    assert.equal(result.designSystem, design?.pin ?? 'Independent')
+    if (where === session) first = result
+    await call(where, 'generateSession', input, worker(where))
+    assert.deepEqual(await current(where), result)
+    await assert.rejects(call(where, 'checkRelease', { id: result.id, target: 'staging' }))
+    await compare(page, name, river.heading, design)
+  }
+  assert.deepEqual(await current(session), first)
+  assert.deepEqual(await cards(), before)
+  console.log('PASS selected guidance, ambiguous Brand, retry, unchanged checkpoint and catalog, no release candidate')
 }

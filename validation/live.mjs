@@ -25,9 +25,9 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
-const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
+const attachments = ['attachments', 'design-session'].includes(process.env.GENERATION) && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
-const generation = attachments || ((iteration || ['1', 'design-session', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || ((iteration || ['1', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -313,6 +313,9 @@ scenario: try {
         if (role === 'editor') { editorPage = page; continue }
         const editor = (await store.persons(ctx)).find(p => p.name === 'editor')
         await (await import('./generation.mjs')).generateFlow({ widgetURL: (workspaceId,widget) => pi + targetPath([store.pi,workspace,workspaceId],{kind:'thing',workspace:workspaceId,thing:widget}), editor, editorPage, page, catalogUrl: url, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
+          designTurn: (name, code, answer) => testModelProvider(server, { workspace, name, by,
+            script: [callAnswer('codemode', { code: `const catalog = ${JSON.stringify(thing)}; ${code}` }), answer],
+          }, ctx),
           script: (input, name = 'Faux') => testModelProvider(server, { workspace, name, by, script: [
             ...(input.designSystem ? [callAnswer('codemode', {
               code: `return tools.doable__sites__catalog__creation_guidance(${JSON.stringify({ catalog: thing, pin: input.designSystem })})`,

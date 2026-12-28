@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { type Static } from '@earendil-works/pi-roam/v1'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
-import type { Catalog, Design, Brief, Card } from './contract.ts'
+import type { Catalog, Design, Card } from './contract.ts'
 import styles from './catalog.module.css'
 
 type Library = {
@@ -155,38 +155,6 @@ export function DesignManager({ held, designs, added, returnToSession }: Library
     {!manage && <p>Ask a project Editor, Admin or Owner to review and publish new versions.</p>}
     <ErrorLine text={action.error} />
   </section>
-}
-
-export function DesignPicker({
-  designs,
-  proposal,
-  initialPin,
-}: Pick<Library, 'designs'> & { proposal?: Static<typeof Brief>; initialPin: string }) {
-  const [pin, change] = useState(initialPin)
-  const chosen = designs.find((d) => d.pin === pin)
-  return (
-    <>
-      <label>
-        Design system version
-        <select name="designSystem" value={pin} onChange={(e) => change(e.target.value)}>
-          <option value="starter@1.0.0">Starter · 1.0.0</option>
-          {designs.map((d) => (
-            <option key={d.pin} value={d.pin}>
-              {d.brand} · {d.pin}
-            </option>
-          ))}
-          {!chosen && pin !== 'starter@1.0.0' && <option value={pin}>Unavailable · {pin}</option>}
-        </select>
-      </label>
-      {chosen && <p>Brand: {chosen.brand}</p>}
-      <div hidden={!!chosen}>
-        <label>
-          Brand
-          <input name="brand" disabled={!!chosen} defaultValue={proposal?.brand} placeholder="Website name" />
-        </label>
-      </div>
-    </>
-  )
 }
 
 export function Adoption({

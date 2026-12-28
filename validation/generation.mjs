@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { routeFailures, interruptCheckpoint, withBrokenRefresh } from './generation-failures.mjs'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
-export async function generateFlow({ widgetURL, editor, editorPage, page, catalogUrl, urlFor, script, relocate, workerAccess, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
+export async function generateFlow({ designTurn, widgetURL, editor, editorPage, page, catalogUrl, urlFor, script, relocate, workerAccess, changeRole, server, workspace, thing, ctx, sessionOf, member, restart }) {
   const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
   const call = (where, method, input, principal = { kind: 'person', ...member }) =>
     server().host.root(async c => {
@@ -55,7 +55,7 @@ export async function generateFlow({ widgetURL, editor, editorPage, page, catalo
   }
   await checkRevoked(unbound)
   const fixture = {call,start,session,worker,river,server,ctx,widgetURL,page,current,maker,workerAccess,workspace,editorPage,urlFor}
-  if (process.env.GENERATION === 'design-session') return (await import('./design-session.mjs')).designSession(fixture)
+  if (process.env.GENERATION === 'design-session') return (await import('./design-session.mjs')).designSession({ ...fixture, designTurn })
   if (process.env.GENERATION === 'edit-gallery') return (await import('./edit-session.mjs')).gallery(fixture)
   if (process.env.GENERATION === 'edit-content') return (await import('./edit-session.mjs')).boundary(fixture)
   if (process.env.GENERATION === 'edit-limits') return (await import('./edit-session.mjs')).limits(fixture)
