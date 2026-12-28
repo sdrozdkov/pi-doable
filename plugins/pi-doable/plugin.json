@@ -2,6 +2,6 @@
   "name": "doable.sites",
   "title": "Websites",
   "version": "0.1.0",
-  "requires": ["pi.harness"],
+  "requires": ["pi.harness", "pi.coding", "pi.sessions", "pi.transcript"],
   "description": "Create, edit, preview, review and publish websites in a shared project."
 }

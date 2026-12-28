@@ -14,6 +14,7 @@ import { adoptDesign, createWebsite, listWebsites } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
+  arr,
   uuidv7,
   callerKeyOf,
   defineFacet,
@@ -27,7 +28,9 @@ import {
   PI_WORKSPACE,
   ThingId,
   WorkspaceId,
+  Workspace,
 } from '@earendil-works/pi-roam/v1'
+import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
   Catalog,
@@ -41,6 +44,12 @@ import {
 import { startPreview } from './gateway.ts'
 import { websites } from './plugin.ts'
 import { projectRole } from './project-role.ts'
+
+const Sessions = websites.thingValue(Catalog, 'sessions', {
+  version: 1,
+  schema: arr(obj({ session: WorkspaceId, id: opt(str()) })),
+  empty: [],
+})
 
 // Server-only singleton: the listener and its permission reader must outlive a page hold.
 const Gateway = websites.local('gateway', {
@@ -217,15 +226,23 @@ export default defineFacet((host) => {
   // Ephemeral selection only. Never a grant, a route or a source of discovery.
   const edits = new Map<string, Static<typeof CopyPatch>>()
   const focus = new Map<string, string>()
+  const creating = new Set<string>()
   const proposals = new Map<string, Static<typeof Brief>>()
   const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
   thingServer(host, Catalog, {
-    values: [FeedbackLog, ReleaseLog],
+    values: [FeedbackLog, ReleaseLog, Sessions],
     implement: ({ self, caller, workspace, thing }) => {
       const things = self.get(Things, {})
       const gateway = self.get(Gateway, {})
       const people = self.get(People, {})
       const log = FeedbackLog.at(self, thing)
+      const sessions = Sessions.at(self, thing)
+      const association = () => sessions.value.value.find((row) => row.session === workspace)
+      // Existing general sessions keep their pre-redesign draft access.
+      function requireDraftSite(id: string) {
+        const row = association()
+        if (row && row.id !== id) throw denied()
+      }
       const receipts = ReleaseLog.at(self, thing)
       async function access(tick: string, principal = caller) {
         const callerKey = callerKeyOf(principal)
@@ -308,6 +325,7 @@ export default defineFacet((host) => {
         focus.set(key, id)
       }
       async function draft(id: string, ctx: Context, change?: Static<typeof DraftChange>) {
+        requireDraftSite(id)
         const repo = await access('editDraft')
         if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
         try {
@@ -335,6 +353,7 @@ export default defineFacet((host) => {
           (target !== 'staging' && target !== 'production')
         )
           throw denied()
+        requireDraftSite(id)
         const authorize = async () => {
           if (target === 'production') {
             if (process.env.PI_DOABLE_PRODUCTION !== 'local') throw denied()
@@ -373,6 +392,7 @@ export default defineFacet((host) => {
         ctx: Context,
         change?: { connection: string; enabled: boolean },
       ) {
+        requireDraftSite(id)
         const repo = await access('editDraft')
         if (caller.kind !== 'person' || workspace === process.env.PI_DOABLE_PROJECT) throw denied()
         try {
@@ -507,6 +527,7 @@ export default defineFacet((host) => {
         connections: ({ id }, ctx) => bindings(id, ctx),
         bindPreview: (change, ctx) => bindings(change.id, ctx, change),
         suggestEdit: async ({ id, copy }) => {
+          requireDraftSite(id)
           if (
             workspace === process.env.PI_DOABLE_PROJECT ||
             !(await listWebsites(await access('propose'))).some((website) => website.id === id)
@@ -519,11 +540,13 @@ export default defineFacet((host) => {
           return {}
         },
         suggestions: async ({ id }) => {
+          requireDraftSite(id)
           await access('editDraft')
           const copy = edits.get(key + ':' + id)
           return copy ? [copy] : []
         },
         previewDraft: async ({ id }, ctx) => {
+          requireDraftSite(id)
           if (caller.kind !== 'person') throw denied()
           return gateway.issue(
             { person: caller.person, workspace, thing, site: id, draft: true },
@@ -534,6 +557,7 @@ export default defineFacet((host) => {
         saveDraft: (change, ctx) => draft(change.id, ctx, change),
         suggest: async (brief) => {
           await access('propose')
+          if (association()?.id) throw invalid('args', 'Start a new website session first.')
           if (proposals.size >= 128) proposals.delete(proposals.keys().next().value!)
           proposals.set(key, brief)
           focus.delete(key)
@@ -551,14 +575,59 @@ export default defineFacet((host) => {
           )
           const selected =
             matches.find((s) => s.id === name) ?? (matches.length === 1 ? matches[0] : undefined)
+          if (!selected && matches.length > 1)
+            throw invalid('args', 'Multiple websites match. Use find and ask which ID to open.', {
+              message: messages.message('ambiguous'),
+            })
           if (!selected) throw denied()
           proposals.delete(key)
           choose(selected.id)
           return selected
         },
+        websiteSessions: async (ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          await access('browse')
+          const callerKey = callerKeyOf(caller)
+          const visible = []
+          for (const { session, id } of sessions.value.value) {
+            if (!id) continue
+            const child = await things.answerOf({ workspace: session, thing: session, callerKey }, ctx)
+            if (!child?.ticks.includes('present') ||
+              !child.above?.some((id) => id === process.env.PI_DOABLE_PROJECT)) continue
+            const catalog = await things.answerOf({ workspace: session, thing, callerKey }, ctx)
+            if (catalog?.depth === 1 && catalog.ticks.includes('browse')) visible.push({ session, id })
+          }
+          return visible
+        },
+        sessionInfo: async () => {
+          const repo = await access('browse')
+          const row = association()
+          const card = row?.id && (await listWebsites(repo)).find((s) => s.id === row.id)
+          return {
+            project: process.env.PI_DOABLE_PROJECT as WorkspaceId,
+            creating: !!row && !row.id,
+            ...(row?.id && { id: row.id, name: card ? card.name : row.id }),
+          }
+        },
+        startSession: async ({ id }, ctx) => {
+          if (caller.kind !== 'person') throw denied()
+          const repo = await access('createSite')
+          const site = id ? (await listWebsites(repo)).find((s) => s.id === id) : undefined
+          if (id && !site) throw denied()
+          // Use the native operation as this person, not a trusted server make.
+          const place = await ctx.get(Workspace, { workspace: process.env.PI_DOABLE_PROJECT as WorkspaceId })
+          if (!place.makeWorkspace || ctx.principal?.kind !== 'person') throw denied()
+          const { workspace: session } = await place.makeWorkspace({
+            kind: SessionWorkspace.name,
+            name: site?.name ?? 'Website idea',
+            input: { nameFromFirstMessage: true },
+          }, ctx)
+          await sessions.update((rows) => [...rows, { session, ...(id && { id }) }], ctx)
+          return session
+        },
         focus: async () => {
           await access('browse')
-          return focus.get(key) ?? ''
+          return focus.get(key) ?? association()?.id ?? ''
         },
         prepare: async ({ id }, ctx) => {
           if (caller.kind !== 'person') throw denied()
@@ -568,15 +637,29 @@ export default defineFacet((host) => {
           (await listWebsites(await access('browse'))).filter((s) =>
             [s.name, s.id].some((v) => v.toLowerCase().includes(query.toLowerCase())),
           ),
-        create: async (brief) => {
+        create: async (brief, ctx) => {
           if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')
+          const row = association()
+          if (row?.id || creating.has(key)) throw denied()
+          if (row) creating.add(key)
           try {
             const website = await createWebsite(repo, brief, caller.person)
+            if (row) {
+              await sessions.update((rows) => {
+                const current = rows.find((r) => r.session === workspace)
+                if (!current || current.id) throw denied()
+                current.id = website.id
+                return rows
+              }, ctx)
+              focus.delete(key)
+            }
             proposals.delete(key)
             return website
           } catch {
             throw invalid('args', 'Cannot create website', { message: messages.message('failed') })
+          } finally {
+            if (row) creating.delete(key)
           }
         },
         publishDesign: async ({ source }) =>

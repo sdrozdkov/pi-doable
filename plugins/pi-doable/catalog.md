@@ -18,9 +18,29 @@ git init --bare -b main "$PI_DOABLE_REPO"
 )
 ```
 
-As Admin create **Websites** at the configured project via Settings → New here. Keep This device and Coding tools disabled. A Participant can open it in a session, select New website and supply just a name and short brief. Customize the brief to override defaults. IDs start with a lowercase letter; use lowercase letters, digits and single hyphens (up to 48 characters). Generated IDs prefix numeric names with `site-`, truncate at 48 characters and strip a trailing hyphen. For names with no ASCII letters or digits supply a custom ID. A conflicting Git update or taken ID cannot overwrite any website: refresh, check the ID and retry. Viewer and higher can search and use Prepare preview → Open preview in new tab. Don't share a launch link. For a quick disposable demonstration see [browser replay](../../evidence/2/README.md).
+As Admin create **Websites** at the configured project via Settings → New here. Keep This device and Coding tools disabled. During rollout a Participant can still choose **Create from brief** and supply just a name and short brief in the project, a general session or an unbound creation session. Customize the brief to override defaults. IDs start with a lowercase letter; use lowercase letters, digits and single hyphens (up to 48 characters). Generated IDs prefix numeric names with `site-`, truncate at 48 characters and strip a trailing hyphen. For names with no ASCII letters or digits supply a custom ID. A conflicting Git update or taken ID cannot overwrite any website: refresh, check the ID and retry. Viewer and higher can search and use Prepare preview → Open preview in new tab. Don't share a launch link. For a quick disposable demonstration see [browser replay](../../evidence/2/README.md).
 
 For chat, enable the plugin worker facet and native things tools in a session directly under the project. The optional project skill is `.pi/skills/create-website/SKILL.md`; tool instructions work independently of filesystem access. The agent can search, select by name or suggest a prefilled brief. It cannot create or launch. Session-native ticks and placement of the inherited project catalog are checked; no project role is added to the agent. A Participant must review and confirm using their own authenticated page. Refresh an already-open catalog to pick up a new selection or suggestion. Proposals and selection are bounded ephemeral session UI state, not saved content.
+
+## Native website sessions
+
+In the Coding app, open the configured project or one of its sessions. Expand **Websites** in the rail, or open the existing catalog thing and use **Website sessions** on a card. The rail follows the active project path. Collapse and reopen it after catalog changes. Pi’s normal session rows, including Rename and Archive, stay in place. An archived session disappears from the group; restore it through Pi. General conversations are not grouped by title. Use one catalog per project and keep that thing and its Pi state across upgrades.
+
+- **New website** opens a native empty conversation. No agent runs until you send. The hint below the composer links to Websites. Confirm a suggested brief there, or explicitly use **Create from brief**. Creation binds the conversation to that website ID on success. Retry a rejected brief in the same conversation. This is still the confirmed shared creation path, not private generation.
+- **New session** on a website opens another native conversation for that ID. Open the website from below the composer. **Edit session draft** is available inside a session only. Each person's first draft starts from the shared HEAD at first edit, not a release or another draft. Save before leaving; Websites navigation warns about dirty draft fields, not unrelated Pi navigation.
+- Both start actions require catalog creation access **and** Pi offering Make for sessions at the project (normally Editor or Admin in Pi Roam 1.12). Native session defaults and restrictions still apply. Participants without Make can resume accessible sessions and edit there; ask an Editor to start one. A Viewer cannot create or edit. The plugin does not grant agent send, install models or change machine access.
+- In chat, `current` identifies the dedicated website, if any. `find` and `select` browse shared websites without rebinding. For duplicate names choose by exact ID. Selection is temporary; session links persist in the catalog thing, separately from Git. A host interruption between a native make or Git commit and the Pi metadata write can leave an unassociated session or shared website: check both before retrying.
+
+### Disposable replay
+
+With plugin and validation dependencies installed, Node 26, Chrome/Chromium, Git and OpenSSL, run from the checkout root:
+
+```sh
+(cd plugins/pi-doable && npm run check && env -i PATH="$PATH" HOME="$HOME" npm test)
+(cd validation && CHROME_BIN='/path/to/chrome' WEBSITE_SESSIONS=1 sh catalog.sh)
+```
+
+This mode runs a disposable local Pi, test invites and a temporary bare repository. It does not need a model, Compose deployment or port 5174. It checks empty conversation → explicit confirmation → restart, native rail and project editing entry, a 375px Participant, two people’s drafts, access changes, rename/archive, privacy and retry. Pi can log `session closed` when the test archives a running session. The default catalog and draft replays continue to use the separate confirmed brief action.
 
 ## Generated workspace
 

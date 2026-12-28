@@ -81,3 +81,28 @@ it('a Participant creates a shared website that another project member finds by 
   await k.role(project, project, { kind: 'person', person: reader.person }, 'none')
   await assert.rejects(find())
 })
+
+it('select by name asks for a specific website ID when names repeat', async (t) => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  const agent = { kind: 'worker', session: ids.session('team') } as const
+  await k.holding(creator, project, thing, async (ref, c) => {
+    for (const id of ['spring', 'autumn'])
+      await ref.create!({ id, name: 'Studio', goal: 'Visit our workshop' }, c)
+  })
+  await k.holding(agent, project, thing, async (ref, c) => {
+    await assert.rejects(ref.select!({ name: 'Studio' }, c), /multiple websites.*ID/i)
+    assert.equal((await ref.select!({ name: 'spring' }, c)).id, 'spring')
+  })
+})
+
+it('the agent sees no dedicated website in a general session, even after selecting one', async (t) => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  const agent = { kind: 'worker', session: ids.session('team') } as const
+  await k.holding(creator, project, thing, (ref, c) =>
+    ref.create!({ name: 'Team', goal: 'Meet our team' }, c),
+  )
+  await k.holding(agent, project, thing, async (ref, c) => {
+    await ref.select!({ name: 'Team' }, c)
+    assert.deepEqual(await ref.sessionInfo!(c), { project, creating: false })
+  })
+})

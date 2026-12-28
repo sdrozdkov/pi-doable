@@ -1,8 +1,11 @@
+import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
+import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
+import { WebsiteRail, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
 import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
 import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, DesignPicker, Adoption } from './design-ui.tsx'
-import { Catalog, CatalogView, type Card, type Design, type Brief } from './contract.ts'
+import { Catalog, CatalogView, type SessionInfo, type Card, type Design, type Brief } from './contract.ts'
 import styles from './catalog.module.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
@@ -17,6 +20,13 @@ import {
 import { messages, Preview, PreviewView, type Ticket } from './contract.ts'
 
 export default defineFacet((_, self) => {
+  self.contribute(CodingRailSections, [{
+    slot: 'body', part: 'doable.sites.websites', order: 40, component: WebsiteRail,
+  }])
+  composerPart(self, {
+    slot: 'below', part: 'doable.sites.website',
+    component: ({ where }) => where.session ? <SessionHint workspace={where.session} /> : null,
+  })
   thingPage(self, Catalog, {
     title: messages.message('catalog'),
     icon: AddIcon,
@@ -91,6 +101,9 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const action = useAction(held)
   const browse = held.can.browse
   const create = held.can.createSite
+  const [session, setSession] = useState<Static<typeof SessionInfo>>()
+  const project = session?.project
+  const navigation = useWebsiteSessions(held, project)
   // Search preserves local draft fields but reopens reviews against a fresh snapshot.
   const [pins, setPins] = useState(new Map<string, string>())
   const [launch, setLaunch] = useState<{ id: string; ticket: Static<typeof Ticket> }>()
@@ -123,6 +136,8 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     const result = await action.run((ctx) => browse.find({ query: '' }, ctx))
     if (result.kind === 'done') {
       setCards(result.value)
+      const info = await action.run((ctx) => browse.sessionInfo(ctx))
+      if (info.kind === 'done') setSession(info.value)
       if (held.can.launchSite) {
         const enabled = await action.run((ctx) => held.can.launchSite!.productionEnabled(ctx))
         setProduction(enabled.kind === 'done' && enabled.value)
@@ -157,7 +172,12 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
     <section className={styles.library}>
       <div className={styles.row}>
         <h1>Websites</h1>
-        {create && (
+        {navigation.canStart && (
+          <button className={styles.primary} disabled={navigation.pending} onClick={() => navigation.start()}>
+            New website
+          </button>
+        )}
+        {create && session && !session.id && (
           <button
             className={styles.primary}
             onClick={() => {
@@ -165,10 +185,11 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               edit(!editing)
             }}
           >
-            {editing ? 'Cancel' : 'New website'}
+            {editing ? 'Cancel' : 'Create from brief'}
           </button>
         )}
       </div>
+      <ErrorLine text={navigation.error} />
       {creating ? (
         <form
           onSubmit={async (e) => {
@@ -182,7 +203,10 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               // so mounted draft editors recheck the head without losing copy.
               setCards((old) => [result.value, ...old.map((card) => ({ ...card }))])
               edit(false)
-              search('')
+              if (session?.creating) {
+                setSession({ project: session.project, creating: false, ...result.value })
+                search(result.value.id, true)
+              } else search('')
             }
           }}
         >
@@ -319,6 +343,11 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                       {action.pending ? 'Preparing…' : 'Prepare preview'}
                     </button>
                   ))}
+                  <details className={styles.sessions}>
+                    <summary>Website sessions</summary>
+                    <SessionButtons navigation={navigation} id={website.id} />
+                    {held.can.editDraft && project === workspace && <p>Open a session to edit your draft.</p>}
+                  </details>
                   {filtered.has(website) && <ReviewPanel
                     key={'review:' + workspace}
                     held={held}
@@ -330,7 +359,9 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                     prepared={launch?.id === website.id ? launch.ticket : undefined}
                   />}
                 </section>
-                <DraftEditor production={production} key={workspace} held={held} website={website} />
+                {session && project !== workspace && !session.creating && (!session.id || session.id === website.id) && (
+                  <DraftEditor production={production} key={workspace} held={held} website={website} />
+                )}
               </div>
               {held.can.launchSite && (
                 <footer className={styles.targets}>
