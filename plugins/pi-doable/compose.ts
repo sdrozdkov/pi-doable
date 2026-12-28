@@ -78,13 +78,7 @@ export async function compose(src: string, input: Static<typeof Generation>) {
   const sitemap = route('sitemap[.]xml.ts')
   await writeFile(sitemap, (await readFile(sitemap, 'utf8')).replace("['/', '/details']",
     JSON.stringify(['/', ...pages.map(p => '/' + p.slug)])))
-  const accent = input.accent && !input.designSystem ? independentAccent(input.accent) : ''
-  const font = input.designSystem ? 'var(--brand-font, Georgia)' :
-    input.typography === 'mono' ? 'monospace' : input.typography === 'sans' ? 'system-ui' : 'Georgia,serif'
-  const split = input.composition === 'split' ? `
-@media(min-width:54rem){ .hero { display:grid; grid-template-columns:1.2fr 1fr; gap:2rem; align-items:center } }
-` : ''
-  await writeFile(join(src, 'styles.css'), layout + accent + `h1 { font-family:${font} }\n` + split)
+  await writeFile(join(src, 'styles.css'), generatedStyles(input))
   const put = (name: string, data: unknown) => writeFile(join(src, name + '.en.json'), JSON.stringify(data, null, 2) + '\n')
   const hero = { heading: input.heading, description: input.description, cta: input.cta,
     audience: 'Everyone is welcome.', brand: input.brand }
@@ -162,4 +156,14 @@ export const Route = createFileRoute('/${page.slug}')({
 `
     await writeFile(route(page.slug + '.tsx'), code)
   }
+}
+
+export function generatedStyles(input: Static<typeof Generation>) {
+  const accent = input.accent && !input.designSystem ? independentAccent(input.accent) : ''
+  const font = input.designSystem ? 'var(--brand-font, Georgia)' :
+    input.typography === 'mono' ? 'monospace' : input.typography === 'sans' ? 'system-ui' : 'Georgia,serif'
+  const split = input.composition === 'split' ? `
+@media(min-width:54rem){ .hero { display:grid; grid-template-columns:1.2fr 1fr; gap:2rem; align-items:center } }
+` : ''
+  return layout + accent + `h1 { font-family:${font} }\n` + split
 }

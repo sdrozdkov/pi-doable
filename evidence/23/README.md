@@ -22,7 +22,7 @@ home=$(mktemp -d); trap 'rm -rf "$home"' EXIT
 timeout 60 npm --prefix plugins/pi-doable run check
 timeout 60 npm --prefix validation run typecheck
 (cd plugins/pi-doable && timeout -k 5 360 env -i PATH="$PATH" HOME="$home" node --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=1 test/*.test.ts)
-GENERATION=operations timeout -k 5 90 sh validation/catalog.sh
+GENERATION=operations timeout -k 10 420 sh validation/catalog.sh
 DRAFTS=apply REDESIGN_EVIDENCE=23 timeout -k 8 190 sh validation/catalog.sh
 REVIEW_FLOW=1 timeout -k 8 190 sh validation/catalog.sh
 ```

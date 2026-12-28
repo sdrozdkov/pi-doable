@@ -171,10 +171,12 @@ export const Restoration = obj(restoreFields)
 export const revisionFields = { id: title, base: title, request: title, summary: paragraph, input: RevisionInput }
 export const Revision = obj(revisionFields)
 export const SessionBase = obj({ id: title, base: title })
-export const Checkpoint = obj({ checkpoint: str(), base: str(), request: str(), time: str(), actor: WorkspaceId, summary: str() })
+export const EditResult = obj({ widget: opt(str()), problem: opt(str()), created: opt(bool()) })
+export const Checkpoint = obj({ edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: WorkspaceId, summary: str() })
 export const FailedEdit = obj({ input: RevisionInput, request: title, attempts: num(), remaining: num() })
 export const Composition = obj({ failed: opt(FailedEdit), input: RevisionInput, history: arr(Checkpoint) })
 export const SessionInfo = obj({
+  edit: opt(EditResult),
   sharedBase: opt(str()), sessionDraft: opt(bool()), checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),
   project: WorkspaceId, creating: bool(), confirmedOnly: opt(bool()), id: opt(str()), name: opt(str()), selected: opt(str()),
 })
@@ -218,6 +220,7 @@ export const Catalog = websites.thing('catalog', {
     generate: method(Generation, obj({})),
     restoreSession: method(Restoration, Checkpoint),
     reviseSession: method(Revision, Checkpoint),
+    editSession: method(obj({ checkpoint: opt(str()) }), EditResult),
     resumeSession: method(SessionBase, Composition),
     generateSession: method(Generation, obj({})),
     suggest: method(Brief, obj({})),
@@ -291,7 +294,7 @@ export const Catalog = websites.thing('catalog', {
     },
     propose: {
       label: messages.message('catalog'),
-      gives: ['browse', 'creationGuidance', 'generateSession', 'resumeSession', 'reviseSession', 'restoreSession', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
+      gives: ['browse', 'creationGuidance', 'generateSession', 'editSession', 'resumeSession', 'reviseSession', 'restoreSession', 'suggest', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
       atLeast: participant,
     },
     createSite: {

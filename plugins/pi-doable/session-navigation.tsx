@@ -34,7 +34,7 @@ function useGuardedLink() {
 
 export function SessionDisclosure() {
   return <span>Current and future session readers and agents may see prompts, attachments, tool inputs,
-    generated content and retained versions. Don’t include secrets or private material.</span>
+    generated content and retained Widget versions. Session writers may replace Edit; access to history can outlast membership changes. Don’t include secrets or private material.</span>
 }
 
 export function SessionHint({ workspace }: { workspace: WorkspaceId }) {

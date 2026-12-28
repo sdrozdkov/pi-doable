@@ -39,6 +39,8 @@ import {
   Workspace,
 } from '@earendil-works/pi-roam/v1'
 import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
+import { snapshot, EditFailure } from './edit.ts'
+import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
   Catalog,
@@ -75,6 +77,7 @@ const AppliedModels = websites.thingValue(Catalog, 'applied-models', {
 const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
   schema: arr(obj({
+    widget: opt(ThingId), editWrites: opt(num()), editVersion: opt(num()), rendered: opt(str()),
     session: WorkspaceId, project: opt(WorkspaceId), id: opt(str()), creating: opt(bool()),
     // A checkpoint belongs to the session OR a person, never both.
     sharedModel: opt(obj({ tree: str(), input: RevisionInput })), sharedBase: opt(str()),
@@ -107,7 +110,10 @@ const Gateway = websites.local('gateway', {
   version: 1,
   params: {},
   members: {
-    validate: method(obj({ tree: str(), paths: arr(str()) }), obj({ failure: opt(str()), pageFailed: opt(bool()) })),
+    validate: method(
+      obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: Generation, checkpoint: str(), design: str() })) }),
+      obj({ html: opt(str()), failure: opt(str()), pageFailed: opt(bool()) }),
+    ),
     issue: method(
       obj({
         person: PersonId,
@@ -183,15 +189,17 @@ export default defineFacet((host) => {
       },
     )
     return {
-      validate: async ({ tree, paths }) => {
+      validate: async ({ tree, paths, edit }) => {
         const drafts = listener.value?.drafts
         const unavailable = 'Preview is unavailable. Ask the host administrator to check the runtime.'
         if (!drafts) return { failure: unavailable }
         try {
-          await drafts.validate(tree, paths)
-          return {}
+          const html = await drafts.validate(tree, paths, edit && ((pages, css) =>
+            snapshot(edit.input, edit.checkpoint, pages, css, edit.design)))
+          return html ? { html } : {}
         } catch (error) {
           if (error instanceof PreviewCapacity) return { failure: 'Preview is at capacity. Try again later without changing the website.' }
+          if (error instanceof EditFailure) return { failure: error.message }
           if (error instanceof PageFailure) return { pageFailed: true, failure: 'A page failed to render. Review the page data before retrying.' }
           return { failure: unavailable }
         }
@@ -948,6 +956,63 @@ export default defineFacet((host) => {
         generate: (input, ctx) => {
           if (caller.kind !== 'person') throw denied()
           return firstDraft(input, ctx, caller.person)
+        },
+        editSession: async ({ checkpoint: requested }, ctx) => {
+          if (caller.kind !== 'agent' || caller.session !== workspace) throw denied()
+          const repo = await access('propose')
+          // Serialize per surface; don't hold the repository during SSR.
+          // Duplicate completions reuse the saved version, superseded ones
+          // fail the requested/commit checks. Never take these locks in reverse.
+          return withDraftLock(`edit:${workspace}`, async () => {
+            const row = association()
+            const input = row?.revisions?.at(-1)?.input
+            if (!row?.project || !row.sessionDraft || !row.id || !row.checkpoint || !input) throw denied()
+            const { checkpoint, id, widget } = row
+            if (requested && requested !== checkpoint) throw denied()
+            const surface = async () => {
+              if (!widget) return
+              const answer = await things.answerOf({ workspace, thing: widget, callerKey: callerKeyOf(caller) }, ctx)
+              if (answer?.depth !== 0 || !answer.ticks.includes('write')) throw denied()
+              const ref = await ctx.get(WidgetKind.contract, { workspace, thing: widget as WidgetId })
+              if (!ref.writeVersion || ref.newest?.value.version !== row.editVersion) throw denied()
+              return ref
+            }
+            if (await access('propose') !== repo) throw denied()
+            await surface()
+            if (widget && row.rendered === checkpoint) return { widget }
+            const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
+            const limit = Number.isInteger(configured) && configured > 0 && configured <= 12 ? configured : 12
+            if ((row.editWrites ?? 0) >= limit) return { problem: 'Edit history limit reached. Open Preview session draft.' }
+            const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
+            const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
+            const paths = ['/', ...input.pages.map(p => '/' + p.slug)]
+            const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
+            if (!html) return { problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
+            return withDraftLock(repo, async () => {
+              if (await access('propose') !== repo) throw denied()
+              // Charge before the external write. Cancellation or lost
+              // acknowledgement must not give the budget back.
+              await sessions.update(rows => {
+                const r = rows.find(r => r.session === workspace)
+                if (!r || r.checkpoint !== checkpoint || (r.editWrites ?? 0) >= limit) throw denied()
+                r.editWrites = (r.editWrites ?? 0) + 1
+                return rows
+              }, ctx)
+              const target = await surface()
+              const destination = await ctx.get(Workspace, { workspace })
+              if (ctx.principal?.kind !== 'worker' || await access('propose') !== repo || association()?.checkpoint !== checkpoint) throw denied()
+              const version = target ? await target.writeVersion!({ html }, ctx) : 1
+              const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit', input: { html } }, ctx)).thing
+              await sessions.update(rows => {
+                const r = rows.find(r => r.session === workspace)!
+                r.widget = saved
+                r.editVersion = version
+                r.rendered = checkpoint
+                return rows
+              }, ctx)
+              return { widget: saved, created: !widget }
+            })
+          })
         },
         reviseSession: revise,
         restoreSession: revise,
