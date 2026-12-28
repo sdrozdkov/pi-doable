@@ -27,7 +27,7 @@ const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
-const generation = attachments || ((iteration || ['1', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || ((iteration || ['1', 'design-session', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -138,7 +138,7 @@ scenario: try {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
       PI_DOABLE_IDLE_SECONDS: iteration ? '40' : integrations || generation ? '120' : '16',
       ...(process.env.GENERATION === 'edit-limits' && {PI_DOABLE_EDIT_LIMIT:'2'}),
-      PI_DOABLE_DRAFT_LIMIT: iteration || process.env.GENERATION?.startsWith('edit') ? '2' : generation ? '1' : '2',
+      PI_DOABLE_DRAFT_LIMIT: process.env.GENERATION === 'design-session' ? '3' : iteration || process.env.GENERATION?.startsWith('edit') ? '2' : generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {

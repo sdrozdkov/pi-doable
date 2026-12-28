@@ -121,8 +121,27 @@ function normalize(source: string) {
     ...actionStyle(button),
   }
 }
+// Apply upload limits at publication, not when resolving older immutable archives.
+function checkArchive(originals: Record<string, string>) {
+  if (Object.keys(originals).length > 32) throw Error('Too many originals')
+  let bytes = 0
+  for (const [name, value] of Object.entries(originals)) {
+    if (!name.trim() || name === '.' || name === '..' || /[\\/:\x00-\x1f]/.test(name) || !value)
+      throw Error('Invalid original')
+    if (value.startsWith('data:')) {
+      const encoded = /^data:[^,]*;base64,(.+)$/.exec(value)?.[1]
+      if (!encoded) throw Error('Missing attachment')
+      const file = Buffer.from(encoded, 'base64')
+      if (file.toString('base64') !== encoded) throw Error('Invalid attachment')
+      bytes += file.length
+    } else bytes += Buffer.byteLength(value)
+    if (bytes > 120000) throw Error('Archive too large')
+  }
+}
+
 export async function publishDesign(repo: string, source: string) {
   const { card } = normalize(source)
+  checkArchive(JSON.parse(source).originals)
   const dir = await mkdtemp(join(tmpdir(), 'design-'))
   try {
     const file = join(dir, 'source')

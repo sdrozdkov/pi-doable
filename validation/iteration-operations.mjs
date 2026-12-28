@@ -29,7 +29,7 @@ case "$6" in up) rm -f "${offline}" ;; port) echo 127.0.0.1:${port} ;; esac
     const cove = JSON.parse(readFileSync(new URL('./fixtures/cove.json', import.meta.url), 'utf8'))
     const newer = 'cove@1.1.0'
     for (const pin of [cove.pin, newer]) {
-      await call(workspace, 'publishDesign', { source: JSON.stringify({ ...cove, pin }) })
+      await call(workspace, 'publishDesign', { reviewedRights: true, source: JSON.stringify({ ...cove, pin }) })
     }
     const input = { designSystem: cove.pin, heading: 'River', description: 'A gathering of watershed researchers',
       cta: 'Agenda', assumptions: 'Placeholder', pages: [{ slug: 'agenda', title: 'Agenda', sections: [

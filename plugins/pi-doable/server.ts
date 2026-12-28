@@ -1331,8 +1331,10 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             }
           })
         },
-        publishDesign: async ({ source }) =>
-          designAction('manageDesigns', (repo) => publishDesign(repo, source)),
+        publishDesign: async ({ source, reviewedRights }) => {
+          if (!reviewedRights) throw invalid('args', 'Review file rights before publishing.')
+          return designAction('manageDesigns', (repo) => publishDesign(repo, source))
+        },
         designSource: async ({ pin }) =>
           designAction('manageDesigns', (repo) => designSource(repo, pin)),
         designs: async () => designs(await access('browse')),
