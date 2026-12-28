@@ -1,4 +1,5 @@
 // Disposable browser host only; invoke through edit-widget.test.ts.
+import { sampleAssets } from './edit-assets.mjs'
 import { chromium } from 'playwright'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -119,9 +120,22 @@ try {
   await viewer.page.locator('[data-html-widgets-older]').click()
   await frame(viewer.page).getByText('Sample one').waitFor()
   // Handwritten trusted controls only. No site content or application scripts.
-  const shell = `<style>button {padding:12px}</style><button id="pick">Select heading</button>
+  const shell = `${await sampleAssets(browser)}<style>button {padding:12px}</style><button id="pick">Select heading</button>
     <button hidden id="post">Send selection to Pi: Hero / Heading</button>
+    <button id="edit">Edit sample</button><input hidden aria-label="Sample text" value="Sample">
     <script>
+      const editButton = document.getElementById('edit')
+      const input = document.querySelector('input')
+      editButton.onclick = () => {
+        input.hidden = false
+        input.focus()
+      }
+      input.onkeydown = (event) => {
+        if (event.key !== 'Escape') return
+        input.value = input.defaultValue
+        input.hidden = true
+        editButton.focus()
+      }
       const postButton = document.getElementById('post')
       document.getElementById('pick').onclick = () => postButton.hidden = false
       postButton.onclick = async () => {
@@ -153,6 +167,22 @@ try {
   await frame(page).getByText('Sample two').waitFor()
   await as(author.principal, (widget, c) => widget.writeVersion({ html: shell }, c))
   const pick = frame(page).getByText('Select heading')
+  await frame(page).getByText('Image unavailable').waitFor()
+  assert.deepEqual(await frame(page).locator('#sample').evaluate(async (sample) => {
+    await sample.querySelector('img').decode()
+    const fonts = await document.fonts.load('16px Dot', 'i')
+    return [getComputedStyle(sample).color, sample.querySelector('img').naturalWidth, fonts.length]
+  }), ['rgb(53, 36, 49)', 24, 1])
+  const edit = frame(page).getByRole('button', { name: 'Edit sample' })
+  const literal = frame(page).getByLabel('Sample text')
+  await edit.press('Enter', { timeout: 2000 })
+  await literal.fill('Temporary')
+  await literal.press('Escape')
+  assert(await edit.evaluate((node) => document.activeElement === node))
+  await edit.click()
+  assert.equal(await literal.inputValue(), 'Sample')
+  await literal.press('Escape')
+  console.log('local Escape discarded input and restored focus')
   await pick.click()
   const disclosure = frame(page).getByText('Send selection to Pi: Hero / Heading')
   await disclosure.waitFor()
@@ -184,7 +214,15 @@ try {
       entries.includes('pi.html-widgets.send'),
   )
   assert.deepEqual(resources, [])
+  console.log('fixture assets decoded; refusal and failure stayed local')
   console.log('only explicit send posted selection')
+  const actions = page.getByRole('button', { name: 'Actions for Exercise' })
+  await actions.press('Enter')
+  await page.getByRole('menuitem').first().waitFor()
+  console.log('menu', await page.getByRole('menuitem').allTextContents())
+  await page.keyboard.press('Escape')
+  await page.getByRole('menuitem').first().waitFor({ state: 'hidden' })
+  console.log('menu Escape focus', await actions.evaluate((el) => document.activeElement === el))
   const { Things } = await api('server')
   const { callerKeyOf } = await api('index')
   const capabilities = (principal) =>
@@ -207,6 +245,44 @@ try {
     await frame(invited.page).getByText('Send selection to Pi: Hero / Heading').waitFor()
     console.log(role, await capabilities(invited.principal))
   }
+  // Hold an older synthetic render while a later one finishes first.
+  const retained = () => as({ kind: 'worker', session: sessionOf(session) }, async (widget, c) => {
+    const { version, html } = await widget.readVersion({}, c)
+    let bytes = 0
+    for (let i = 1; i <= version; i++)
+      bytes += Buffer.byteLength((await widget.readVersion({ version: i }, c)).html)
+    console.log('readable history', version, bytes)
+    return { version, html, bytes }
+  })
+  const before = await retained()
+  assert.equal(before.version, 4)
+  const update = async (marker, ready) => {
+    await ready
+    return as(author.principal, (widget, c) => widget.writeVersion({ html: `<p>${marker}</p>` }, c))
+  }
+  const gate = Promise.withResolvers()
+  const older = update('Earlier', gate.promise)
+  const concurrent = server.host.root(async (c) => {
+    const destination = await c.get(Workspace, { workspace: parallel })
+    const { thing } = await destination.makeThing(
+      { kind: 'pi.html-widgets.widget', name: 'Other', input: { html: '<p>Other</p>' } }, c,
+    )
+    const other = await c.get(WidgetKind.contract, { workspace: parallel, thing })
+    return other.writeVersion({ html: '<p>Independent</p>' }, c)
+  }, ctx, { principal: by })
+  assert.deepEqual(await Promise.all([update('Later', Promise.resolve()), concurrent]), [5, 2])
+  console.log('independent parallel update')
+  await frame(page).getByText('Later').waitFor()
+  const later = await retained()
+  assert.equal(later.bytes - before.bytes, Buffer.byteLength('<p>Later</p>'))
+  gate.resolve()
+  assert.equal(await older, 6)
+  await frame(page).getByText('Earlier').waitFor()
+  const final = await retained()
+  assert.equal(final.bytes - later.bytes, Buffer.byteLength('<p>Earlier</p>'))
+  assert.equal(final.html, '<p>Earlier</p>')
+  await frame(viewer.page).getByText('Sample one').waitFor()
+  console.log('older completion replaced newer')
   for (const [name, place] of [
     ['same', session],
     ['parallel', parallel],
@@ -218,6 +294,7 @@ try {
   )
   console.log('creator after project downgrade', await capabilities(author.principal))
   await store.unsetRole({ workspace, party: author.principal, caller: by }, ctx)
+  assert.deepEqual(await retained(), final)
   console.log('creator after project removal', await capabilities(author.principal))
 } finally {
   await browser?.close()

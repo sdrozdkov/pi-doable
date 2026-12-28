@@ -1,13 +1,20 @@
-// Only the checked-in starter and fixed synthetic inputs. Never start the relay.
+// Only the checked-in starter and fixed synthetic inputs.
+import { geometry } from './edit-geometry.mjs'
+import { randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
-const cwd = mkdtempSync(join(process.cwd(), '.edit-'))
+const root = mkdtempSync(join(process.cwd(), '.doable-edit-'))
+const cwd = join(root, 'starter')
+mkdirSync(cwd)
+const key = randomBytes(32).toString('hex')
+writeFileSync(join(root, 'key'), key, { mode: 0o600 })
 const compose = (...args) =>
-  execFileSync('docker', ['compose', '-p', `edit14-${process.pid}`, ...args], {
+  execFileSync('docker', ['compose', '-p', `edit14-${process.pid}`, '--profile', 'gateway', ...args], {
     cwd,
+    env: { ...process.env, PI_DOABLE_RELAY_KEY: key },
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
   })
@@ -19,6 +26,7 @@ try {
   for (const file of [
     'src',
     'compose.yaml',
+    'relay.mjs',
     'Dockerfile',
     '.dockerignore',
     'vite.config.ts',
@@ -53,25 +61,7 @@ try {
   const requests = []
   page.on('request', (request) => requests.push(request.resourceType()))
   let comparisons = 0,
-    retained = 0
-  async function geometry() {
-    const rows = []
-    for (const width of [390, 768, 1280]) {
-      await page.setViewportSize({ width, height: 900 })
-      rows.push(
-        await page.evaluate(async () => {
-          await document.fonts.ready
-          return [...document.querySelectorAll('main,main h1,main a,main p,main img,main svg')].map(
-            (el) => {
-              const { x, y, width, height } = el.getBoundingClientRect()
-              return [el.localName, x, y, width, height, getComputedStyle(el).color, el.textContent]
-            },
-          )
-        }),
-      )
-    }
-    return rows
-  }
+    fitting = 0
   for (const fixture of ['starter', 'branded', 'asset-heavy']) {
     const heading = fixture === 'starter' ? copy.heading : fixture
     const t = performance.now()
@@ -108,18 +98,24 @@ try {
     assert(result[1].html.includes('Who it’s for'))
     if (fixture !== 'starter') assert(css.includes(font) && css.includes(brand.tokens.ink))
     if (fixture === 'asset-heavy') assert(result[0].html.includes(image))
+    if (fixture === 'starter') compose('up', '-d', 'relay')
+    execFileSync('sh', ['live.sh', root], {
+      env: {
+        PATH: process.env.PATH,
+        PI_ROAM_ROOT: process.env.PI_ROAM_ROOT,
+        CHROME_BIN: process.env.CHROME_BIN,
+        EDIT_BASELINE: '1',
+      },
+      stdio: 'inherit',
+    })
+    const preview = JSON.parse(readFileSync(join(root, 'baseline.json'), 'utf8'))
     for (const { html, ...row } of result) {
-      // Fixture-only comparison: full SSR body vs an inert main, not a sanitizer.
-      const body = await page.evaluate((html) => {
-        const doc = new DOMParser().parseFromString(html, 'text/html')
-        doc.querySelectorAll('script,link').forEach((el) => el.remove())
-        return doc.body.innerHTML
-      }, html)
+      // Fixed fixture only: compiled CSS stays offline, never in a Widget.
       const head = `<!doctype html><html lang="en"><style>${css}</style><body>`
-      await page.setContent(head + body)
-      const baseline = await geometry()
-      const main = await page.evaluate((image) => {
-        const main = document.querySelector('main')
+      const baseline = preview[row.path]
+      const main = await page.evaluate(({ html, image }) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html')
+        const main = doc.querySelector('main')
         for (const node of main.querySelectorAll('*')) {
           if (
             ![
@@ -160,15 +156,16 @@ try {
               node.removeAttribute(attr)
         }
         return main.outerHTML
-      }, image)
+      }, { html, image })
       const candidate = head + main + '</body></html>'
       await page.setContent(candidate)
-      assert.deepEqual(await geometry(), baseline)
+      assert.deepEqual(await geometry(page), baseline)
       assert.deepEqual(requests, [])
-      comparisons += 3
+      comparisons += baseline.length
       const bytes = Buffer.byteLength(candidate)
-      if (bytes <= 2097152) retained += bytes
-      console.log(fixture, row.path, bytes > 2097152 ? 'over budget' : 'within budget', bytes)
+      const fitsBudget = bytes <= 2097152
+      if (fitsBudget) fitting += bytes
+      console.log(fixture, row.path, fitsBudget ? 'within budget' : 'over budget', bytes)
       console.log(
         JSON.stringify({ ...row, bytes: Buffer.byteLength(html) }, (_, v) =>
           typeof v === 'number' ? +v.toFixed(3) : v,
@@ -176,12 +173,12 @@ try {
       )
     }
   }
-  console.log(comparisons, 'static layout comparisons; fitting bytes', retained)
+  console.log(comparisons, 'authenticated Preview comparisons; fitting bytes', fitting)
 } finally {
   try {
     compose('down', '-t', '1', '--rmi', 'local')
   } finally {
-    rmSync(cwd, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
     await browser?.close()
   }
 }
