@@ -27,7 +27,7 @@ const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
 const attachments = process.env.GENERATION === 'attachments' && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
-const generation = attachments || ((iteration || ['1', 'edit','edit-selection', 'edit-limits', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || ((iteration || ['1', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -359,7 +359,11 @@ scenario: try {
               callAnswer('codemode', {code:`
               const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
               return tools.pi__things__workspace__open({thing:result.widget})
-            `}), 'Open checked.'] : []),
+            `}), 'Open checked.',
+              callAnswer('codemode', {code:`
+                const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
+                return tools.pi__things__workspace__open({thing:result.widget})
+              `}), 'Shared open checked.'] : []),
             callAnswer('codemode', { code: `
               const catalog = ${JSON.stringify(thing)}
               const {id, sharedBase} = await tools.doable__sites__catalog__current({catalog})

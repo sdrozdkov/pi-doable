@@ -541,11 +541,22 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         // fail the requested/commit checks. Never take these locks in reverse.
         return withDraftLock(`edit:${workspace}`, async () => {
           const row = association()
-          const input = row?.revisions?.at(-1)?.input
-          if (!row?.project || !row.sessionDraft || !row.id || !row.checkpoint || !input) throw denied()
-          const { checkpoint, id, widget } = row
-          if (requested && requested !== checkpoint) throw denied()
-          const replaced = { retryEdit: false, problem: 'Edit was replaced independently. Refresh stopped. Open Preview session draft.' }
+          if (!row?.project || !row.id || (row.checkpoint && !row.sessionDraft)) throw denied()
+          const { id, widget } = row
+          // Only an explicit worker open can start from recognized shared source.
+          // A completion must never fall through to shared after its draft changed.
+          if (requested !== undefined && requested !== row.checkpoint) throw denied()
+          const shared = !row.checkpoint && !correction ? await sharedComposition(repo, id) : undefined
+          const checkpoint = row.checkpoint ?? shared?.base
+          const input = row.sessionDraft ? row.revisions?.at(-1)?.input : shared?.input
+          if (!checkpoint || !input) throw denied()
+          const current = async () => {
+            const now = association()
+            if (now?.id !== id || now.checkpoint !== row.checkpoint || await access(tick) !== repo ||
+                (shared && await sharedCardRevision(repo, id) !== shared.base)) throw denied()
+          }
+          const preview = shared ? 'shared Preview' : 'Preview session draft'
+          const replaced = { retryEdit: false, problem: `Edit was replaced independently. Refresh stopped. Open ${preview}.` }
           const surface = async () => {
             if (!widget) return
             const answer = await things.answerOf({ workspace, thing: widget, callerKey: callerKeyOf(caller) }, ctx)
@@ -555,37 +566,46 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             if (ref.newest.value.version !== row.editVersion) return null
             return ref
           }
-          if (await access(tick) !== repo) throw denied()
-          if (await surface() === null) return replaced
-          if (widget && row.rendered === checkpoint) return { widget }
+          const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
+          // Initial sharing makes a merge commit but can preserve the exact
+          // Website tree. Keep the snapshot's original checkpoint label.
+          const matches = row.rendered === checkpoint || (shared && row.rendered &&
+            await git(repo, ['rev-parse', `${row.rendered}:sites/${id}`]) === tree)
+          const existing = await withDraftLock(repo, async () => {
+            await current()
+            if (await surface() === null) return replaced
+            if (widget && matches) return { widget }
+          })
+          if (existing) return existing
           const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
           const limit = Number.isInteger(configured) && configured > 0 && configured <= 12 ? configured : 12
-          if ((row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: 'Edit history limit reached. Open Preview session draft.' }
-          const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
+          if ((row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: `Edit history limit reached. Open ${preview}.` }
           const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
           const paths = routePaths(input)
           const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design } }, ctx)
-          if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open Preview session draft.` }
+          if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open ${preview}.` }
           return withDraftLock(repo, async () => {
-            if (await access(tick) !== repo) throw denied()
+            await current()
             // Charge before the external write. Cancellation or lost
             // acknowledgement must not give the budget back.
             await sessions.update(rows => {
               const r = rows.find(r => r.session === workspace)
-              if (!r || r.checkpoint !== checkpoint || (r.editWrites ?? 0) >= limit) throw denied()
+              if (!r || r.checkpoint !== row.checkpoint || (r.editWrites ?? 0) >= limit) throw denied()
               r.editWrites = (r.editWrites ?? 0) + 1
               return rows
             }, ctx)
             const target = await surface()
             if (target === null) return replaced
             const destination = await ctx.get(Workspace, { workspace })
-            if (ctx.principal?.kind !== (correction ? 'person' : 'worker') || await access(tick) !== repo || association()?.checkpoint !== checkpoint) throw denied()
+            if (ctx.principal?.kind !== (correction ? 'person' : 'worker')) throw denied()
             if (target && row.rendered) {
+              await current()
               if (!target.changeState || !target.widgetState) throw denied()
               const display = restoredDisplay(input, target.widgetState.value.value, row.rendered)
               await target.changeState({ ops: [['s', [`display:${checkpoint}`], display]] }, ctx)
-              if (await surface() === null) return replaced
             }
+            await current()
+            if (target && await surface() === null) return replaced
             const version = target ? await target.writeVersion!({ html }, ctx) : 1
             const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit', input: { html } }, ctx)).thing
             await sessions.update(rows => {
