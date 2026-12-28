@@ -32,14 +32,16 @@ async function source(repo: string, tree: string, dir: string) {
   }
 }
 
-function runner(dir: string, project: string) {
-  const key = randomBytes(32).toString('hex')
+function runner(dir: string, project: string, relay = true) {
+  const key = relay ? randomBytes(32).toString('hex') : ''
+  const profile = relay ? ['--profile', 'gateway'] : []
   const compose = async (...args: string[]) =>
     (
-      await execute('docker', ['compose', '-p', project, '--profile', 'gateway', ...args], {
+      await execute('docker', ['compose', '-p', project, ...profile, ...args], {
         cwd: dir,
-        timeout: 90000,
-        env: { PATH: process.env.PATH, HOME: process.env.HOME, PI_DOABLE_RELAY_KEY: key },
+        timeout: relay ? 90000 : 30000,
+        killSignal: 'SIGKILL',
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, ...(relay && { PI_DOABLE_RELAY_KEY: key }) },
       })
     ).stdout.trim()
   async function close() {
@@ -47,6 +49,21 @@ function runner(dir: string, project: string) {
     await rm(dir, { recursive: true, force: true })
   }
   return { compose, close, key }
+}
+
+async function copyStarter(dir: string) {
+  const starter = process.env.PI_DOABLE_STARTER!
+  for (const file of [
+    'package.json',
+    'pnpm-lock.yaml',
+    'Dockerfile',
+    '.dockerignore',
+    'vite.config.ts',
+    'tsconfig.json',
+    'relay.mjs',
+  ])
+    await copyFile(join(starter, file), join(dir, file))
+  return starter
 }
 
 type Source =
@@ -60,17 +77,7 @@ async function start(input: Source, cleanup: Cleanup) {
   if ('src' in input) await mkdir(dir, { mode: 0o700 })
   const { compose, close, key } = runner(dir, project)
   try {
-    const starter = process.env.PI_DOABLE_STARTER!
-    for (const file of [
-      'package.json',
-      'pnpm-lock.yaml',
-      'Dockerfile',
-      '.dockerignore',
-      'vite.config.ts',
-      'tsconfig.json',
-      'relay.mjs',
-    ])
-      await copyFile(join(starter, file), join(dir, file))
+    const starter = await copyStarter(dir)
     let template = await readFile(join(starter, 'compose.yaml'), 'utf8')
     if (!template.includes('127.0.0.1:5174:5174')) throw Error('Invalid relay template')
     if ('src' in input) {
@@ -263,5 +270,74 @@ export async function draftPreviews(repo: string) {
     },
     resolve: (key: string, src: string) => drafts.resolve(key, { src, root, cpus, memory }),
     close: drafts.close,
+  }
+}
+
+// Render the root of a validated, immutable shared tree. Separate Compose project,
+// no relay or host ports, no shared Preview capacity or runtime state.
+async function screenshot(repo: string, revision: string, id: string, renderer: string) {
+  const tree = await git(repo, ['rev-parse', `${revision}:sites/${id}`])
+  const dir = await mkdtemp(join(tmpdir(), 'doable-capture-'))
+  const { compose, close } = runner(dir, 'capture-' + randomBytes(10).toString('hex'), false)
+  let started = false
+  try {
+    const starter = await copyStarter(dir)
+    await copyFile(join(starter, 'compose.yaml'), join(dir, 'compose.yaml'))
+    await source(repo, tree, dir)
+    started = true
+    await compose('up', '--build', '-d', 'site')
+    const snapshot = await compose('exec', '-T', 'site', 'node', '--input-type=module', '-e', `
+      const get = async path => {
+        const response = await fetch('http://127.0.0.1:5173' + path, { redirect: 'error' })
+        if (!response.ok) throw Error()
+        return response.text()
+      }
+      for (let i = 0; i < 40; i++) {
+        try {
+          const html = await get('/')
+          const css = await get('/src/styles.css?direct')
+          console.log(JSON.stringify({ html, css }))
+          break
+        } catch { await new Promise(done => setTimeout(done, 300)) }
+      }
+    `)
+    await writeFile(join(dir, 'snapshot.json'), snapshot)
+    const { stdout } = await execute('node', [renderer], {
+      cwd: dir, timeout: 18000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
+      env: { PATH: process.env.PATH, HOME: dir, PI_DOABLE_CHROME: process.env.PI_DOABLE_CHROME },
+    })
+    const [image, icon] = stdout.split('\n')
+    const png = /^iVBORw0KGgo[A-Za-z0-9+/]+=*$/
+    if (!png.test(image)) throw Error('Missing capture')
+    return icon && png.test(icon) ? { image, icon } : { image }
+  } finally {
+    if (started) await close()
+    else await rm(dir, { recursive: true, force: true })
+  }
+}
+
+export function thumbnails() {
+  const cache = new Map<string, Promise<{ image?: string; icon?: string }>>()
+  let pending = 0
+  let tail = Promise.resolve()
+  return async (repo: string, project: string, id: string, revision: string) => {
+    const renderer = process.env.PI_DOABLE_CAPTURE
+    if (!renderer || !process.env.PI_DOABLE_CHROME) return {}
+    const key = JSON.stringify([repo, project, id, revision, '/'])
+    const existing = cache.get(key)
+    if (existing) return existing
+    if (pending >= 12) return {}
+    pending++
+    const job = tail.then(async () => {
+      if (revision !== await git(repo, ['rev-parse', 'HEAD'])) throw Error('Stale capture')
+      return screenshot(repo, revision, id, renderer)
+    }).catch(() => {
+      cache.delete(key)
+      return {}
+    })
+    tail = job.then(() => { pending-- })
+    cache.set(key, job)
+    if (cache.size > 32) cache.delete(cache.keys().next().value!)
+    return job
   }
 }

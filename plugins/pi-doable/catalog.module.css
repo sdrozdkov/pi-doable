@@ -109,6 +109,7 @@
 }
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -149,17 +150,17 @@
   max-width: 100%;
 }
 .library button:hover {
-  background: color-mix(in srgb, #12aa80 15%, transparent);
+  background: color-mix(in srgb, currentColor 15%, transparent);
 }
 .library .primary,
 .library a {
-  background: #12664e;
-  color: white;
+  background: var(--semantic-color-background-fill-primary);
+  color: var(--semantic-color-text-on-primary-fill);
   text-align: center;
 }
 .library .primary:hover,
 .library a:hover {
-  background: #084b39;
+  background: color-mix(in srgb, var(--semantic-color-background-fill-primary) 90%, currentColor);
 }
 .draft {
   margin-top: 16px;
@@ -210,7 +211,7 @@
   height: 20px;
   border-radius: 50%;
   margin: 2px;
-  border: 1px solid #8886;
+  border: 1px solid var(--line);
 }
 .review {
   margin-top: 12px;
@@ -256,3 +257,36 @@
 .rail details > button { display: block; width: 100%; }
 .rail details > :not(summary) { padding-inline-start: 12px; }
 .rail details > button:hover, .rail summary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 16px;
+}
+.library .tile { width: 100%; text-align: start; min-width: 0; }
+.tile span { color: var(--semantic-color-text-secondary); font-weight: 400; }
+.grid .tile span { display: block; }
+.list .tile { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; border: none; }
+.list .tile span:last-child { margin-inline-start: auto; }
+.tile span { font-size: 13px; }
+.grid .entry { position: relative; }
+.grid .entry > button:last-child {
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block-end: 8px;
+}
+.grid .tile > :not(.shot) { display: block; padding-inline-end: 42px; }
+.library [aria-pressed=true] { background: var(--surface); border-color: currentColor; }
+.row > input { flex: 1 1 12em; }
+.tile img { width: 100%; height: 100%; display: block; }
+.tile .icon, .grid .tile .shot {
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.icon { width: 24px; height: 24px; }
+.shot { aspect-ratio: 8/5; margin-bottom: 8px; }
+.entry { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.entry > button:last-child { padding: 8px; flex: none; }
+.list .entry { border-bottom: 1px solid var(--line); }

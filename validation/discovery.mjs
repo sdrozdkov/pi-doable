@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { Catalog } from '../plugins/pi-doable/contract.ts'
+
+let phone
+export async function discover({ page, role, url, member, server, ctx, workspace, thing }) {
+  await page.goto(url)
+  const viewer = role === 'viewer'
+  await page.getByText(viewer ? 'No shared websites yet.' : 'Create your first website', { exact: true }).waitFor()
+  if (!viewer) await page.getByRole('button', { name: 'New website', exact: true }).waitFor()
+  console.log('PASS empty catalog', role)
+  if (viewer) { phone = page; return }
+  // Temporarily disconnect only this synthetic server's repository.
+  const repo = process.env.PI_DOABLE_REPO
+  try {
+    delete process.env.PI_DOABLE_REPO
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await page.getByRole('button', { name: 'Retry', exact: true }).waitFor()
+    assert.equal(await page.getByText('Create your first website').count(), 0)
+  } finally {
+    process.env.PI_DOABLE_REPO = repo
+  }
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await page.getByText('Create your first website', { exact: true }).waitFor()
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--semantic-color-background-fill-primary', '#6143ac')
+    document.documentElement.style.setProperty('--semantic-color-text-primary', '#112859')
+  })
+  const create = page.getByRole('button', { name: 'New website', exact: true })
+  assert.equal(await create.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(97, 67, 172)')
+  await server.host.root(async c => {
+    const sites = await c.get(Catalog.contract, { workspace, thing })
+    await sites.create({ id: 'city', name: 'Studio', goal: 'Urban makers', brand: 'North' }, c)
+    await sites.create({ id: 'rural', name: 'Studio', goal: 'Country makers', brand: 'South' }, c)
+    const id = 'city'
+    const session = await sites.startSession({ id }, c)
+    const drafts = await c.get(Catalog.contract, { workspace: session, thing })
+    const draft = await drafts.draft({ id }, c)
+    const saved = await drafts.saveDraft({ id, version: draft.version, copy: { ...draft.copy, heading: 'Private title' } }, c)
+    assert.deepEqual(await drafts.thumbnail({ id, revision: saved.version }, c), {})
+  }, ctx, { principal: { kind: 'person', person: member.person, name: member.name } })
+  for (const tab of [page, phone]) {
+    const button = name => tab.getByRole('button', { name, exact: true })
+    await button('Refresh').click()
+    await button('Open Studio · city').waitFor()
+    assert.equal(await button('Edit session draft').count(), 0)
+    const city = button('Open Studio · city')
+    if (tab === page) assert.equal(await city.evaluate(el => getComputedStyle(el).color), 'rgb(17, 40, 89)')
+    const bounds = await city.boundingBox()
+    assert(bounds.x >= 0 && bounds.x + bounds.width <= tab.viewportSize().width)
+    const rural = await button('Open Studio · rural').boundingBox()
+    if (tab === page) assert(rural.x > bounds.x && rural.y === bounds.y)
+    else assert(rural.y > bounds.y && rural.x === bounds.x)
+    assert(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await city.getByText(/Not published/).waitFor()
+    assert.match(await city.innerText(), /Shared/)
+    const image = city.locator('img')
+    if (process.env.CAPTURE === '1') {
+      await image.waitFor({ timeout: 35000 })
+      const pixels = await image.evaluate(async el => {
+        await el.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = 32
+        canvas.height = 20
+        const context = canvas.getContext('2d')
+        context.drawImage(el, 0, 0, 32, 20)
+        const colors = new Set(new Uint32Array(context.getImageData(0, 0, 32, 20).data.buffer))
+        return { width: el.naturalWidth, height: el.naturalHeight, colors: colors.size }
+      })
+      assert(pixels.width === 512 && pixels.height === 320 && pixels.colors > 10)
+    } else await city.getByText('No screenshot').waitFor()
+    const input = tab.getByLabel('Search websites')
+    await input.fill('STUDIO')
+    await button('List').press('Space')
+    assert.equal(await button('List').getAttribute('aria-pressed'), 'true')
+    if (process.env.CAPTURE === '1') {
+      await image.waitFor()
+      assert.equal(await image.evaluate(async el => { await el.decode(); return el.naturalWidth }), 24)
+    }
+    await input.fill('North')
+    assert.equal(await button('Open Studio · rural').count(), 0)
+    await input.fill('absent')
+    await button('Clear search').press('Enter')
+    assert(await input.evaluate(el => el === document.activeElement))
+    await input.fill('cit')
+    await button('Open Studio · city').press('Enter')
+    await tab.getByText('Website sessions', { exact: true }).waitFor()
+    await button('All websites').press('Enter')
+    assert.equal(await input.inputValue(), 'cit')
+    assert(await button('Open Studio · city').evaluate(el => el === document.activeElement))
+    assert.equal(await button('List').getAttribute('aria-pressed'), 'true')
+    const more = button('Actions for Studio · city')
+    await more.press('Enter')
+    await tab.getByRole('menuitem', { name: 'Comments and history' }).waitFor()
+    await tab.keyboard.press('Escape')
+    await tab.getByRole('menuitem', { name: 'Comments and history' }).waitFor({ state: 'hidden' })
+    await more.press('Enter')
+    await tab.getByRole('menuitem', { name: 'Comments and history' }).press('Enter')
+    await tab.getByRole('textbox', { name: 'Comment' }).fill('Keep my note')
+    await button('Switch website').click()
+    await tab.getByRole('menuitem', { name: 'All websites' }).waitFor()
+    assert.equal(await tab.getByRole('menuitem', { name: 'New website' }).count(), tab === page ? 1 : 0)
+    await tab.getByRole('menuitem', { name: 'Studio · rural' }).click()
+    await button('Switch website').click()
+    await tab.getByRole('menuitem', { name: 'Studio · city' }).click()
+    assert.equal(await tab.getByRole('textbox', { name: 'Comment' }).inputValue(), 'Keep my note')
+    await button('Staging releases').click()
+    await tab.getByText('No releases recorded.').waitFor()
+    console.log('PASS search, list and return', tab.viewportSize())
+  }
+}

@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
-import { createWebsite } from './navigation.mjs'
+import { createWebsite, openWebsite } from './navigation.mjs'
 
 export async function draftFlow({
   previews: [participant, editor, viewer],
@@ -31,7 +31,7 @@ export async function draftFlow({
   const open = async (name, heading) => {
     const { page, context } = viewer
     await page.goto(viewer.path)
-    await page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
+    await openWebsite(page, name)
     await button(page, 'Prepare production').click()
     const link = page.getByRole('link', { name: 'Open production in new tab' })
     const [tab] = await Promise.all([context.waitForEvent('page'), link.click()])
@@ -42,7 +42,7 @@ export async function draftFlow({
   const publish = async (name, heading) => {
     await page.goto(editor.path)
     await createWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
-    await page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
+    await openWebsite(page, name)
     const base = head()
     await button(page, 'Edit session draft').click()
     await page.getByLabel('Headline', { exact: true }).fill(heading, { timeout: 90000 })

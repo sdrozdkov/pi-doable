@@ -1,3 +1,4 @@
+import { WebsiteSummary } from './discovery.tsx'
 import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
 import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
 import { refreshWebsites, WebsiteRail, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
@@ -12,6 +13,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
 import {
   AddIcon,
+  Menu,
+  MoreHorizIcon,
   ErrorLine,
   thingPage,
   type ThingViewProps,
@@ -96,26 +99,42 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
   const [designs, setDesigns] = useState<Static<typeof Design>[]>([])
   const [production, setProduction] = useState(false)
   const [cards, setCards] = useState<Static<typeof Card>[]>([])
-  const [{ query, exact }, setFilter] = useState({ query: '', exact: false })
-  const search = (query: string, exact = false) => setFilter({ query, exact })
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [query, search] = useState('')
+  const [current, select] = useState('')
+  const [recent, visit] = useState<string[]>([])
+  const [list, setList] = useState(false)
   const searchBox = useRef<HTMLInputElement>(null)
-  const [origin, setOrigin] = useState<string>()
   const returnButton = useRef<HTMLButtonElement>(null)
-  const clearing = useRef(false)
+  const returning = useRef(false)
+  const [section, setSection] = useState('')
+  function openWebsite(id: string, section = '') {
+    setSection(section)
+    visit(old => [id, ...old.filter(other => other !== id)])
+    select(id)
+  }
+  function showResults() {
+    returning.current = true
+    select('')
+  }
   useLayoutEffect(() => {
-    if (!clearing.current) return
-    clearing.current = false
-    setOrigin(undefined)
-    const target = returnButton.current ?? searchBox.current
-    target?.focus()
-  }, [query])
+    if (returning.current) {
+      returning.current = false
+      ;(returnButton.current ?? searchBox.current)?.focus()
+    } else if (current) {
+      searchBox.current?.focus()
+      searchBox.current?.select()
+    }
+  }, [current])
   const [proposal, propose] = useState<Static<typeof Brief>>()
   const [editing, edit] = useState(false)
-  async function load(initial = false) {
+  async function load() {
     if (!browse) return
+    setState('loading')
     const result = await action.run((ctx) => browse.find({ query: '' }, ctx))
     if (result.kind === 'done') {
       setCards(result.value)
+      if (current && !result.value.some(site => site.id === current)) select('')
       const info = await action.run((ctx) => browse.sessionInfo(ctx))
       if (info.kind === 'done') setSession(info.value)
       if (held.can.launchSite) {
@@ -124,31 +143,30 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
       }
       const available = await action.run((ctx) => browse.designs(ctx))
       if (available.kind === 'done') setDesigns(available.value)
-      if (initial && create) {
+      if (create) {
         const pending = await action.run((ctx) => create.pending(ctx))
         if (pending.kind === 'done' && pending.value[0]) {
           propose(pending.value[0])
           edit(true)
         }
       }
-      if (initial) {
-        const chosen = await action.run((ctx) => browse.focus(ctx))
-        if (chosen.kind === 'done' && result.value.some((s) => s.id === chosen.value))
-          search(chosen.value, true)
-      }
-    }
+      const chosen = await action.run((ctx) => browse.focus(ctx))
+      if (chosen.kind === 'done' && result.value.some((s) => s.id === chosen.value))
+        openWebsite(chosen.value)
+      setState('ready')
+    } else setState('failed')
   }
   useEffect(() => {
-    void load(true)
+    void load()
   }, [!!browse])
   if (!browse) return null
   const selected = cards.find((s) => s.id === session?.selected)
   const creating = editing && !!create
-  const filtered = new Set(cards.filter((s) =>
-    exact
-      ? s.id === query
-      : [s.name, s.id, s.brand].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
-  ))
+  const filtered = cards.filter((s) =>
+    [s.name, s.id, s.brand].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
+  )
+  const alternatives = [...new Set([...recent, ...cards.map(site => site.id)])]
+    .filter(id => id !== current).slice(0, 6)
   return (
     <section className={styles.library}>
       <div className={styles.row}>
@@ -187,8 +205,9 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               edit(false)
               if (session?.creating) {
                 setSession({ project: session.project, creating: false, ...result.value })
-                search(result.value.id, true)
-              } else search('')
+              }
+              search('')
+              openWebsite(result.value.id)
             }
           }}
         >
@@ -251,49 +270,77 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
               ref={searchBox}
               type="search"
               aria-label="Search websites"
-              placeholder="Search websites"
-              value={query}
+              placeholder="Search by name, brand or ID"
+              onFocus={e => { if (current) e.target.select() }}
+              value={current || query}
               onChange={(e) => {
-                setOrigin(undefined)
+                select('')
                 search(e.target.value)
               }}
             />
-            <button onClick={() => { refreshWebsites(); void load(true) }}>Refresh</button>
+            <button disabled={action.pending} onClick={() => { refreshWebsites(); void load() }}>
+              {state === 'failed' ? 'Retry' : 'Refresh'}
+            </button>
           </div>
-          <div className={styles.row}>
-            <span role="status">
-              {filtered.size
-                ? `${filtered.size} of ${cards.length} ${cards.length === 1 ? 'website' : 'websites'}`
-                : action.pending ? 'Loading…' : query ? 'No matching websites.' : 'No websites yet.'}
-            </span>
-            {query && (
-              <button onClick={() => {
-                clearing.current = true
-                search('')
-              }}>All websites</button>
-            )}
-          </div>
+          {state !== 'ready' && <p role="status">
+            {state === 'loading' ? 'Loading websites…' : 'Could not load websites.'}
+          </p>}
+          {current ? <div className={styles.row}>
+            <Menu.Root>
+              <Menu.Trigger>Switch website</Menu.Trigger>
+              <Menu.Portal><Menu.Positioner align="start"><Menu.Popup>
+                {alternatives.map(id => {
+                  const site = cards.find(card => card.id === id)
+                  return site && <Menu.Item key={id} onClick={() => openWebsite(id)}>{site.name} · {id}</Menu.Item>
+                })}
+                <Menu.Item onClick={() => { select(''); search(''); searchBox.current?.focus() }}>Search websites</Menu.Item>
+                {navigation.canStart && <Menu.Item disabled={navigation.pending} onClick={() => navigation.start()}>New website</Menu.Item>}
+                <Menu.Item onClick={showResults}>All websites</Menu.Item>
+              </Menu.Popup></Menu.Positioner></Menu.Portal>
+            </Menu.Root>
+            <button onClick={showResults}>All websites</button>
+          </div> : <>
+            <div className={styles.row}>
+              <span role="status">
+                {state !== 'ready' ? null : filtered.length
+                  ? `${filtered.length} of ${cards.length} ${cards.length === 1 ? 'website' : 'websites'}`
+                  : query ? 'No matching websites.' : create ? 'Create your first website' : 'No shared websites yet.'}
+              </span>
+              {query && <button onClick={() => { search(''); searchBox.current?.focus() }}>Clear search</button>}
+              <button aria-pressed={!list} onClick={() => setList(false)}>Grid</button>
+              <button aria-pressed={list} onClick={() => setList(true)}>List</button>
+            </div>
+            <div className={list ? styles.list : styles.grid}>
+              {filtered.map(site => (
+                <div key={site.id} className={styles.entry}>
+                  <button className={styles.tile}
+                    ref={site.id === recent[0] ? returnButton : undefined}
+                    aria-label={`Open ${site.name} · ${site.id}`} onClick={() => openWebsite(site.id)}>
+                    <WebsiteSummary held={held} site={site} list={list} />
+                  </button>
+                  <Menu.Root>
+                    <Menu.Trigger aria-label={`Actions for ${site.name} · ${site.id}`}><MoreHorizIcon /></Menu.Trigger>
+                    <Menu.Portal><Menu.Positioner align="end"><Menu.Popup>
+                      <Menu.Item onClick={() => openWebsite(site.id, 'sessions')}>Website sessions</Menu.Item>
+                      {held.can.reviewSite && <Menu.Item onClick={() => openWebsite(site.id, 'comments')}>Comments and history</Menu.Item>}
+                      {held.can.launchSite && <Menu.Item onClick={() => openWebsite(site.id)}>Preview and releases</Menu.Item>}
+                    </Menu.Popup></Menu.Positioner></Menu.Portal>
+                  </Menu.Root>
+                </div>
+              ))}
+            </div>
+          </>}
         </>
       )}
       {cards.length > 0 && (
         <div hidden={creating}>
-          {cards.map((website) => (
-            <article key={website.id} hidden={!filtered.has(website)}>
+          {cards.filter(site => recent.includes(site.id)).map((website) => (
+            <article key={website.id} hidden={current !== website.id}>
               <header className={styles.row}>
                 <div>
                   <h2>{website.name}</h2>
                   <span>{website.brand} · {website.id} · {website.designSystem}</span>
                 </div>
-                {!exact && (
-                  <button
-                    ref={origin === website.id ? returnButton : undefined}
-                    onClick={() => {
-                      setOrigin(website.id)
-                      searchBox.current?.focus()
-                      search(website.id, true)
-                    }}
-                  >Focus website</button>
-                )}
               </header>
               <div className={styles.workbench}>
                 <section className={styles.shared}>
@@ -334,12 +381,12 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                       {action.pending ? 'Preparing…' : 'Prepare preview'}
                     </button>
                   ))}
-                  <details className={styles.sessions} onToggle={navigation.onToggle}>
+                  <details open={section === 'sessions' && current === website.id} className={styles.sessions} onToggle={navigation.onToggle}>
                     <summary>Website sessions</summary>
                     <SessionButtons navigation={navigation} id={website.id} />
                     {held.can.editDraft && project === workspace && <p>Open a session to edit your draft.</p>}
                   </details>
-                  {filtered.has(website) && <ReviewPanel
+                  <ReviewPanel active={current === website.id} requested={section === 'comments'}
                     key={'review:' + workspace}
                     held={held}
                     id={website.id}
@@ -348,7 +395,7 @@ function Library({ held, workspace }: ThingViewProps<typeof Catalog, []>) {
                       setPins((old) => new Map(old).set(`${workspace}:${website.id}`, revision))
                     }
                     prepared={launch?.id === website.id ? launch.ticket : undefined}
-                  />}
+                  />
                 </section>
                 {session && project !== workspace && !session.creating && (!session.id || session.id === website.id) && (
                   <DraftEditor production={production} key={workspace} held={held} website={website} />

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { cpSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { Catalog } from '../plugins/pi-doable/contract.ts'
-import { createWebsite } from './navigation.mjs'
+import { pathToFileURL } from 'node:url'
+import { createWebsite, openWebsite } from './navigation.mjs'
 
 // Reviewed pre-rename plugin and template, never participant-supplied source.
 const baseline = 'f75263bc4405cf7ea7208ddeabb256134974e274'
@@ -30,7 +30,9 @@ export function previousVersion(dir) {
 const name = 'Landing sites workshop'
 const goal = 'How to write about landing sites.'
 const heading = 'Workshop draft'
-export async function seed({ server, ctx, session, thing, person }) {
+export async function seed({ server, ctx, session, thing, person, previous }) {
+  // The pinned server can only accept its own pre-discovery contract.
+  const { Catalog } = await import(pathToFileURL(join(previous.plugin, 'contract.ts')))
   await server.host.root(
     async (c) => {
       const ref = await c.get(Catalog.contract, { workspace: session, thing })
@@ -47,7 +49,7 @@ export async function seed({ server, ctx, session, thing, person }) {
 export async function reopen({ page, context, role, url }) {
   await page.goto(url)
   await page.getByRole('heading', { name: 'Websites', exact: true }).waitFor()
-  await page.getByRole('searchbox', { name: 'Search websites' }).fill(name)
+  await openWebsite(page, name)
   await page.getByRole('heading', { name, exact: true }).waitFor()
   const button = (name) => page.getByRole('button', { name, exact: true })
   const launch = async (label, title) => {

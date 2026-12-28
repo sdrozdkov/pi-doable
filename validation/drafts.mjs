@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
-import { createWebsite, expectForbidden } from './navigation.mjs'
+import { createWebsite, expectForbidden, openWebsite } from './navigation.mjs'
 
 export async function draftFlow({
   fixtureRoot,
@@ -66,21 +66,22 @@ export async function draftFlow({
   )
   const focused = (locator) => locator.evaluate((node) => node === document.activeElement)
   const search = a.page.getByLabel('Search websites')
-  await button(a, 'Focus website').press('Enter')
+  await button(a, 'All websites').click()
+  await button(a, 'Open Open Studio · open-studio').press('Enter')
   const selected = await focused(search)
   await a.page.keyboard.press('Tab')
   const next = await focused(button(a, 'Refresh'))
   await button(a, 'All websites').press('Enter')
-  const restored = await focused(button(a, 'Focus website'))
+  const restored = await focused(button(a, 'Open Open Studio · open-studio'))
   await a.page.keyboard.press('Tab')
-  const onward = await focused(button(a, 'Prepare preview'))
+  const onward = await focused(button(a, 'Actions for Open Studio · open-studio'))
   console.log({ selected, next, restored, onward })
   assert(selected && next && restored && onward)
-  await button(a, 'Focus website').press('Space')
+  await button(a, 'Open Open Studio · open-studio').press('Space')
   await search.press('Escape')
   assert.equal(await search.inputValue(), '')
   await search.fill('summer')
-  await button(a, 'All websites').press('Enter')
+  await button(a, 'Clear search').press('Enter')
   assert(await focused(search), 'Clearing a manual search should return focus to Search')
   const base = refs()
   console.log('Website created')
@@ -96,12 +97,13 @@ export async function draftFlow({
   )
   for (const p of [v, b]) {
     await p.page.goto(p.path)
+    await openWebsite(p.page, 'Open Studio')
     await p.page.getByRole('heading', { name: 'Open Studio' }).waitFor()
   }
   assert.equal(await button(v, 'Edit session draft').count(), 0)
   const heading = (p) => p.page.getByLabel('Headline', { exact: true })
   const launch = async (p, name) => {
-    await p.page.getByLabel('Search websites').fill('open-studio')
+    await openWebsite(p.page, 'Open Studio')
     await button(p, 'Edit session draft').click()
     const link = p.page.getByRole('link', { name: 'Open draft in new tab' })
     await Promise.race([
@@ -158,10 +160,10 @@ export async function draftFlow({
   await button(a, 'Review suggestion').click()
   assert.equal(await heading(a).inputValue(), 'Ink on paper')
   await heading(b).fill('Bookbinding by hand')
-  await button(b, 'Focus website').click()
   await b.page.getByLabel('Search websites').fill('unmatched')
   await b.page.getByText('No matching websites.').waitFor()
-  await button(b, 'All websites').click()
+  await button(b, 'Clear search').click()
+  await button(b, 'Open Open Studio · open-studio').click()
   assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
   await button(b, 'Create from brief').press('Enter')
   await button(b, 'Cancel').press('Enter')
@@ -213,8 +215,9 @@ export async function draftFlow({
   const current = refs().slice(0, 8)
   assert.notEqual(previous, current)
   await button(b, 'Refresh').click()
-  await button(b, 'All websites').click()
-  await b.page.getByRole('heading', { name: 'Summer Studio' }).waitFor()
+  await button(b, 'Clear search').click()
+  await button(b, 'Open Summer Studio · summer-studio').waitFor()
+  await button(b, 'Open Open Studio · open-studio').click()
   release()
   const expected = `Based on ${previous} · Shared now ${current}`
   const revision = b.page.getByText(/^Based on .*Shared now/)
@@ -226,6 +229,7 @@ export async function draftFlow({
   assert.equal(await heading(b).inputValue(), 'Still editing')
   console.log('Overlapping refreshes updated Shared revision without replacing dirty copy')
   await createWebsite(b.page, 'Winter Studio', 'A winter school')
+  await openWebsite(b.page, 'Open Studio')
   const latest = refs().slice(0, 8)
   assert.notEqual(latest, current)
   const afterSameTab = `Based on ${previous} · Shared now ${latest}`
@@ -301,7 +305,6 @@ export async function draftFlow({
   await restart()
   await a.page.goto(a.path)
   await createWebsite(a.page, 'Broken page', 'Synthetic rendering example')
-  await a.page.getByLabel('Search websites').fill('broken-page')
   await button(a, 'Preview my session draft').click()
   await Promise.race([
     renewed.waitFor({ timeout: 90000 }),
@@ -323,7 +326,7 @@ export async function draftFlow({
   const revisionId = refs().slice(0, 8)
   for (const p of [v, a]) {
     await p.page.goto(p.path)
-    await p.page.getByLabel('Search websites').fill('broken-page')
+    await openWebsite(p.page, 'Broken page')
     await button(p, 'Prepare preview').click()
     const open = p.page.getByRole('link', { name: 'Open preview in new tab' })
     await open.waitFor({ timeout: 90000 })

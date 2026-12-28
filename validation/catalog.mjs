@@ -1,4 +1,4 @@
-import { checkExpiredMiddleClick, checkPreviewExpiry, createWebsite, expectForbidden } from './navigation.mjs'
+import { checkExpiredMiddleClick, checkPreviewExpiry, createWebsite, expectForbidden, openWebsite } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { mkdirSync } from 'node:fs'
@@ -39,7 +39,7 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
       }
     }
     await page
-      .getByText(/unverified/)
+      .getByText(/unverified/).filter({visible:true})
       .first()
       .waitFor()
     await shot(page, 'catalog')
@@ -57,7 +57,7 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
   const name = width < 500 ? 'Field Notes' : 'Open Studio'
   const search = page.getByRole('searchbox', { name: 'Search websites' })
   await checkWidth(search)
-  await search.fill(name)
+  await openWebsite(page, name)
   const prepare = page.getByRole('button', { name: 'Prepare preview' })
   const open = page.getByRole('link', { name: 'Open preview in new tab' })
   if (role === 'participant') {
@@ -103,7 +103,7 @@ export async function catalogFlow({ page, context, width, pi, path, origin, role
   assert.match(await read('/robots.txt'), /Disallow: \//)
   assert.match(await read('/sitemap.xml'), /<urlset/)
   if (role === 'viewer') {
-    await page.getByRole('searchbox', { name: 'Search websites' }).fill('Field Notes')
+    await openWebsite(page, 'Field Notes')
     await prepare.click()
     await open.waitFor({ timeout: 90000 })
     const [other] = await Promise.all([context.waitForEvent('page'), open.press('Enter')])

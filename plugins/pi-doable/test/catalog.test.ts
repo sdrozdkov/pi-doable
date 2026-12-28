@@ -116,3 +116,45 @@ it('only a signed-in Participant can submit a private generation payload, never 
   await k.holding(reader, project, thing, async ref => assert.equal(typeof ref.generate, 'undefined'))
   await k.holding(creator, project, thing, async ref => assert.equal(typeof ref.generate, 'function'))
 })
+
+it('a Viewer discovers shared changes by brand without a running renderer', async (t) => {
+  const { k, project, creator, reader, thing } = await websiteFixture(t)
+  await k.holding(creator, project, thing, (ref, c) =>
+    ref.create!({ name: 'Studio', brand: 'North', goal: 'Our workshop' }, c))
+  await k.holding(reader, project, thing, async (ref, c) => {
+    const [site] = await ref.find!({ query: 'NORTH' }, c)
+    assert.equal(site?.id, 'studio')
+    const { revision, history } = await ref.review!({ id: site.id }, c)
+    const details = await ref.discovery!({ id: site.id }, c)
+    assert.equal(details.revision, revision)
+    assert.equal(details.changed, history[0].at)
+    assert.deepEqual(details.live, [])
+  })
+})
+
+it('a Viewer can read only a current Shared revision screenshot, never a session draft', {
+  skip: !process.env.PI_DOABLE_CAPTURE,
+}, async t => {
+  const { k, project, creator, reader, thing } = await websiteFixture(t)
+  const create = (name: string) => k.holding(creator, project, thing, (ref, c) =>
+    ref.create!({ name, goal: 'Visit us' }, c))
+  const { id } = await create('City')
+  const revision = await k.holding(reader, project, thing, async (ref, c) =>
+    (await ref.review!({ id }, c)).revision)
+  const capture = () => k.holding(reader, project, thing, (ref, c) =>
+    ref.thumbnail!({ id, revision }, c))
+  const start = performance.now()
+  const result = await capture()
+  const cached = performance.now()
+  assert.deepEqual(await capture(), result)
+  console.log('Shared screenshot ms (cold, warm)', Math.round(cached - start), Math.round(performance.now() - cached))
+  assert.match(result.image ?? '', /^iVBOR/)
+  assert.match(result.icon ?? '', /^iVBOR/)
+  assert.deepEqual(Object.keys(result).sort(), ['icon', 'image'])
+  const worker = { kind: 'worker', session: ids.session('team') } as const
+  await k.holding(worker, project, thing, async ref => assert.equal(ref.thumbnail, undefined))
+  await create('Rural')
+  assert.deepEqual(await capture(), {})
+  await k.role(project, project, { kind: 'person', person: reader.person }, 'none')
+  await assert.rejects(capture())
+})

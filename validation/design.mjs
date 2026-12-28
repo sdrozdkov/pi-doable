@@ -1,3 +1,4 @@
+import { openWebsite } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync, mkdirSync } from 'node:fs'
 export async function catalogFlow({ page, context, width, pi, path, role, origin }) {
@@ -101,14 +102,18 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
         .replace('serif', 'system-ui'),
       'cove@2.0.0',
     )
+    await openWebsite(page, 'First Editions')
     await preview('First Editions')
     await card('First Editions').getByText('Change version').click()
     await button('Apply to shared website', card('First Editions')).click()
     await card('First Editions').getByText('Cove Press · first-editions · cove@2.0.0').waitFor()
+    await openWebsite(page, 'Print Club')
     await card('Print Club').getByText('Cove Press · print-club · cove@1.0.0').waitFor()
     await shot(page, 'adoption')
+    await openWebsite(page, 'First Editions')
     last = await preview('First Editions', true)
   } else {
+    await openWebsite(page, 'Print Club')
     await card('Print Club').getByText('Cove Press · print-club · cove@1.0.0').waitFor()
     assert.equal(await systems.count(), 0)
     last = await preview('Print Club')

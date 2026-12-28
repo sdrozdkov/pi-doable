@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
-import { createWebsite } from './navigation.mjs'
+import { createWebsite, openWebsite } from './navigation.mjs'
 
 export async function reviewFlow({
   previews: [participant, viewer],
@@ -43,6 +43,7 @@ export async function reviewFlow({
     }).trim()
   const revision = head()
   await page.goto(pi + path)
+  await openWebsite(page, 'Open Studio')
   await button(page, 'Review comments').click()
   await button(page, 'Refresh comments').waitFor()
   const history = page.getByLabel('Shared revision history')
@@ -66,6 +67,7 @@ export async function reviewFlow({
   await button(page, 'Post comment').click()
   await page.getByText('This revision', { exact: true }).waitFor()
   await page.reload()
+  await openWebsite(page, 'Open Studio')
   await button(page, 'Review comments').click()
   await page.getByText(message).waitFor()
   await page.locator('article').getByText('viewer', { exact: true }).waitFor()
@@ -120,6 +122,7 @@ export async function reviewFlow({
   await createWebsite(author, 'Art fair', 'Summer events')
   assert.notEqual(head(), reviewed)
   await search.fill('Open Studio')
+  await openWebsite(page, 'Open Studio')
   await button(page, 'Review comments').click()
   await page.getByLabel('Comment').fill('Feedback on the open preview')
   assert(await button(page, 'Post comment').isDisabled(), 'would post against newer HEAD')

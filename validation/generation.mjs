@@ -1,4 +1,4 @@
-import { checkExpiredMiddleClick, checkPreviewExpiry, expectForbidden } from './navigation.mjs'
+import { checkExpiredMiddleClick, checkPreviewExpiry, expectForbidden, openWebsite } from './navigation.mjs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { routeFailures, interruptCheckpoint } from './generation-failures.mjs'
@@ -190,6 +190,7 @@ export async function generateFlow({ editor, editorPage, page, catalogUrl, urlFo
   assert.equal(cards.length, 1)
   assert.equal(cards[0].designSystem, 'Independent')
   await page.goto(catalogUrl)
+  await openWebsite(page, cards[0].name)
   await page.getByRole('button', { name: 'Prepare preview' }).click()
   const open = page.getByRole('link', { name: 'Open preview in new tab' })
   await open.waitFor({ timeout: 90000 })

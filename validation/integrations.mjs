@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
-import { createWebsite } from './navigation.mjs'
+import { createWebsite, openWebsite } from './navigation.mjs'
 
 function previewLogs(root) {
   const containers = execFileSync(
@@ -218,6 +218,7 @@ export async function draftFlow({
     ctx,
   )
   await admin.goto(path)
+  await openWebsite(admin, 'Open Studio')
   await button('Edit session draft', admin).click()
   await admin.getByText('Preview integrations', { exact: true }).click()
   await admin.getByText('Admin · Custom test webhook', { exact: true }).click()

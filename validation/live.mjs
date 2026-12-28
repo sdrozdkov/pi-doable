@@ -32,6 +32,7 @@ if (attachments) {
   assert.equal(homedir(), process.env.HOME)
   assert(!process.env.PI_HOME && !process.env.PI_ROAM_HOME)
 }
+const discovery = process.env.WEBSITE_SESSIONS === 'discovery' && process.env.CATALOG === '1'
 const websiteSessions = generation || process.env.WEBSITE_SESSIONS === '1' && process.env.CATALOG === '1'
 const baseline = process.env.EDIT_BASELINE === '1'
 const review = process.env.REVIEW_FLOW === '1'
@@ -159,6 +160,10 @@ try {
     )
     git('update-ref', 'HEAD', base)
     Object.assign(process.env, {
+      ...(discovery && process.env.CAPTURE === '1' && {
+        PI_DOABLE_CAPTURE: resolve('../renderer/render.mjs'),
+        PI_DOABLE_CHROME: process.env.CHROME_BIN,
+      }),
       PI_DOABLE_REPO: repo,
       PI_DOABLE_STARTER: previous?.starter ?? resolve(root, 'starter'),
     })
@@ -218,7 +223,7 @@ try {
   })
   const previews = []
   let editorPage
-  for (const [role, width] of websiteSessions ? [['editor', 1280], ['participant', 375]] : drafts
+  for (const [role, width] of discovery ? [['viewer', 375], ['editor', 1280]] : websiteSessions ? [['editor', 1280], ['participant', 375]] : drafts
     ? [
         ['participant', 375],
         ['editor', 1280],
@@ -259,6 +264,11 @@ try {
         (r) => r.at === workspace && r.role === role,
       ),
     )
+    if (discovery) {
+      const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
+      await (await import('./discovery.mjs')).discover({ page, role, url, member, server, ctx, workspace, thing })
+      continue
+    }
     if (websiteSessions) {
       const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
       if (generation) {
@@ -314,7 +324,7 @@ try {
       if (role === 'participant') {
         await page.goto(url)
         await page.getByRole('heading', { name: 'Landing sites', exact: true }).waitFor()
-        await upgrade.seed({ server, ctx, session, thing, person: member.person })
+        await upgrade.seed({ server, ctx, session, thing, person: member.person, previous })
         await page.goto('about:blank')
         previous.update()
         process.env.PI_DOABLE_STARTER = resolve(root, 'starter')
@@ -484,7 +494,7 @@ try {
     console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
   }
 } catch (err) {
-  if (websiteSessions) console.error(err.stack?.split('\n').filter(line => !line.includes('https:')).join('\n'))
+  if (discovery || websiteSessions) console.error(err.stack?.split('\n').filter(line => !line.includes('https:')).join('\n'))
   console.error(stage, err.name, err.code ?? 'failed')
   process.exitCode = 1
 } finally {
