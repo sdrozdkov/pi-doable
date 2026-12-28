@@ -20,19 +20,22 @@ A Pi Roam conversation dedicated to one **Website** once created or selected.
 The canonical version collaborators can open and use as an editing base. It need not be released.
 
 **Session draft**:
-One person's isolated working version of a **Website** in a **Website session**. It can differ from the **Shared revision**.
+A working version of a **Website** visible to its **Website session**, distinct from the **Shared revision** and any **Personal draft**.
+
+**Personal draft**:
+One person's separate working version of a **Website**, private even within a **Website session**.
 
 **Checkpoint**:
-A recoverable version of a **Session draft** after an editing request.
+A recoverable version of a **Session draft** or **Personal draft** after an editing request.
 
 **Edit**:
 A visual representation of a **Session draft** for selecting content, giving instructions and correcting text, not testing application behavior.
 
 **Apply changes**:
-The confirmed action of advancing the **Shared revision** from a **Session draft** without deploying it.
+The confirmed action of advancing the **Shared revision** from a **Session draft** or **Personal draft** without deploying it.
 
 **Preview**:
-An authenticated view of the real running website. Access is scoped to the project and revision or session draft. A preview is not a deployment target.
+An authenticated view of the real running website. Access is scoped to the project and revision or specific draft. A preview is not a deployment target.
 
 **Catalog**:
 **Websites** in Pi Roam: the project-level list of discoverable websites and entry point for opening or creating one.

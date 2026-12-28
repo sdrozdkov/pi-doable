@@ -1,5 +1,7 @@
 # #14 — native HTML Widget Edit feasibility
 
+> **Decision addendum — investigation complete.** The original NO-GO below applies to private content. [ADR-0003](../../docs/adr/0003-session-visible-drafts.md) removes private Widget lifetime as a prerequisite for session-visible content only. #18 may proceed after #17. Keep Personal drafts out of Widgets; verify rendering, retention, ordering and interaction in #18 and selection and authenticated mapped edits in #19 under the [revised contract](../../docs/specs/edit-rendering.md). This is a scope change, not a retest or a pass. The report below uses the earlier personal meaning of “Session draft”.
+
 Confirmed seams (before tests):
 
 * Native Pi UI on a disposable new project, then its existing shared session: observes actual invited-person visibility, history and interactions, not underlying storage.
