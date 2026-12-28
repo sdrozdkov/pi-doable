@@ -190,6 +190,14 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId, wat
   return { onToggle, sessions, canStart, start, resume, pending: make.pending, error }
 }
 
+type PresentSession = Pick<ReturnType<typeof useWebsiteSessions>['sessions'][number], 'workspace' | 'name' | 'presence'>
+function sessionRow(project: WorkspaceId, { workspace, name, presence }: PresentSession) {
+  return {
+    kind: 'workspace' as const, workspace, name, workspaceKind: SessionWorkspace.name,
+    path: [project, workspace], presence, access: presence.access,
+  }
+}
+
 export function SessionButtons({ navigation, id, rail }: {
   rail?: { model: RailModel; project: WorkspaceId }
   navigation: ReturnType<typeof useWebsiteSessions>
@@ -205,10 +213,7 @@ export function SessionButtons({ navigation, id, rail }: {
           void resume(id, workspace)
         }
       }}>
-        <RailRowView model={rail.model} row={{
-          kind: 'workspace', workspace, name, workspaceKind: SessionWorkspace.name,
-          path: [rail.project, workspace], presence, access: presence.access,
-        }} />
+        <RailRowView model={rail.model} row={sessionRow(rail.project, { workspace, name, presence })} />
       </div>
     ) : (
       <button key={workspace} onClick={() => resume(id, workspace)}>
@@ -288,10 +293,7 @@ function ProjectLinks({ model, workspace, name, active, thing, held }: ProjectPr
             event.stopPropagation()
           }
         }}>
-          {sessions.map(row => <RailRowView model={model} key={row.workspace} row={{
-            kind: 'workspace', workspace: row.workspace, name: row.name, workspaceKind: SessionWorkspace.name,
-            path: [workspace, row.workspace], presence: row.presence, access: row.presence.access,
-          }} />)}
+          {sessions.map(row => <RailRowView model={model} key={row.workspace} row={sessionRow(workspace, row)} />)}
         </div>
       </details>
       <details onToggle={event => setOpen(event.currentTarget.open)}>
