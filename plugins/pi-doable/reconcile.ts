@@ -24,6 +24,36 @@ export function pick<T>(plan: Static<typeof ApplyPlan>, label: string, before: T
   return mine
 }
 
+// A reversal replaces the base relation for that pair only. Additions have
+// no base relation, so every observed placement must survive. Opposite
+// placements and longer cycles both leave no eligible next sibling.
+function siblingOrder(base: string[], mine: string[], shared: string[]) {
+  function precedes(list: string[], a: string, b: string) {
+    const index = list.indexOf(a)
+    return index >= 0 && index < list.indexOf(b)
+  }
+  // Break ties between unrelated additions by stable ID, not editor role.
+  const ids = [...new Set([...mine, ...shared])].sort()
+  const pending = new Map(ids.map(id => [id, new Set<string>()]))
+  for (const [list, other] of [[mine, shared], [shared, mine]]) {
+    for (const [index, id] of list.entries()) {
+      for (const prior of list.slice(0, index)) {
+        if (precedes(base, prior, id) && precedes(other, id, prior)) continue
+        pending.get(id)!.add(prior)
+      }
+    }
+  }
+  const result: string[] = []
+  while (pending.size) {
+    const next = [...pending].find(([, predecessors]) => !predecessors.size)
+    if (!next) return undefined
+    result.push(next[0])
+    pending.delete(next[0])
+    for (const predecessors of pending.values()) predecessors.delete(next[0])
+  }
+  return result
+}
+
 // Compare stable page, section and item IDs, not compiler output (one new
 // page changes every navigation bar). Delete vs edit is never auto-resolved.
 export function reconcile(plan: Static<typeof ApplyPlan>, base: Model, local: Model, current: Model) {
@@ -37,30 +67,11 @@ export function reconcile(plan: Static<typeof ApplyPlan>, base: Model, local: Mo
         if (value !== undefined) rows.set(id, value)
       }
       const order = (list: Entry[]) => list.map(key).filter(id => rows.has(id))
-      const common = (list: Entry[]) => order(list).filter(id => [mine, shared].every(l => l.some(row => key(row) === id)))
-      const original = common(before), localOrder = common(mine), sharedOrder = common(shared)
-      const existing = (id: string) => original.includes(id)
-      const localMove = !equal(localOrder.filter(existing), original)
-      const sharedMove = !equal(sharedOrder.filter(existing), original)
-      // Both chose a placement for each joint addition. Compare which siblings
-      // precede it, not their order: one side may have reordered old rows.
-      const preceding = (list: string[], id: string) => new Set(list.slice(0, list.indexOf(id)))
-      const placementConflict = localOrder.some(id => !existing(id) &&
-        !equal(preceding(localOrder, id), preceding(sharedOrder, id)))
+      const localOrder = order(mine), sharedOrder = order(shared)
       const label = `${path} order`
-      if (placementConflict || (localMove && sharedMove && !equal(localOrder, sharedOrder))) {
-        plan.conflicts.push(`${label}: ${describe(sharedOrder)} vs ${describe(localOrder)}`)
-      }
-      const sequence = localMove || placementConflict ? localOrder : sharedOrder
-      // Insert independently added entries beside their preceding sibling.
-      const result = [...sequence]
-      for (const list of [mine, shared]) {
-        let cursor = 0
-        for (const id of order(list)) {
-          if (!result.includes(id)) result.splice(cursor, 0, id)
-          cursor = result.indexOf(id) + 1
-        }
-      }
+      const merged = siblingOrder(order(before), localOrder, sharedOrder)
+      if (!merged) plan.conflicts.push(`${label}: ${describe(sharedOrder)} vs ${describe(localOrder)}`)
+      const result = merged ?? localOrder
       if (!equal(before.map(key), shared.map(key))) plan.newer.push(`${label}: ${describe(shared.map(key))}`)
       if (!equal(shared.map(key), result)) plan.changes.push(`${label}: ${describe(shared.map(key))} → ${describe(result)}`)
       return result.map(id => rows.get(id))

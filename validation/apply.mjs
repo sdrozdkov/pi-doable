@@ -213,6 +213,52 @@ export async function sessionApply(call, workspace, id, sessionOf) {
   assert.deepEqual(result.input.pages.map(p => p.slug), ['trip', 'travel', 'walks'])
   assert.equal(result.input.heading, 'Explore')
   console.log('PASS matching co-addition keeps Shared reorder and local headline')
+
+  // Mirror each edit in the items of a surviving page. Other pages keep
+  // identical content so order is the only possible source of a conflict.
+  const order = ids => value => {
+    value.pages = [...ids].map(slug => ({ ...page, slug }))
+    const anchor = value.pages.find(p => p.slug === 'a')
+    anchor.sections = [{ ...page.sections[0], items: [...ids].map(id => ({ id, title: id, text: 'Route' })) }]
+  }
+  async function checkOrder(local, shared, expected) {
+    const seed = await start()
+    await edit(seed, 'seed', order('abcd'))
+    await confirm(seed, await plan(seed))
+    const first = await start(), second = await start()
+    await edit(first, local, order(local))
+    await edit(second, shared, order(shared))
+    await confirm(second, await plan(second))
+    const combined = await plan(first)
+    if (expected) {
+      assert.deepEqual(combined.conflicts, [])
+      await confirm(first, combined)
+    } else {
+      assert.equal(combined.candidate, '')
+      assert.match(combined.conflicts.join(' '), /Page order:/)
+      assert.match(combined.conflicts.join(' '), /Page a · sections routes · items order:/)
+    }
+    const { input } = await resume(await start())
+    assert.deepEqual(input.pages.map(p => p.slug), [...(expected ?? shared)])
+    const items = input.pages.find(p => p.slug === 'a').sections[0].items
+    assert.deepEqual(items.map(item => item.id), [...(expected ?? shared)])
+  }
+  const full = process.env.APPLY_ORDER_MATRIX === '1'
+  const cases = [
+    ['xbacd', 'xabdc', 'xbadc'], // identical prepend and independent swaps
+    ['bacd', 'acbd'], // b before a, a before c, c before b
+    ['bacd', 'abdc', 'badc'],
+    ['abxcd', 'bacd', 'baxcd'], // insertion outside the swapped pair
+    ['axbcd', 'aybcd', 'axybcd'], // unrelated additions in the same gap
+    ['abd', 'bacd', 'bad'], // deletion outside the swapped pair
+    ['axbcd', 'bacd'], // insertion straddles a reversed pair
+  ]
+  for (const [left, right, expected] of full ? cases : cases.slice(0, 2)) {
+    await checkOrder(left, right, expected)
+    if (full) await checkOrder(right, left, expected)
+  }
+  console.log(full ? 'PASS page and item swaps, placements, deletions and cycles in both directions' :
+    'PASS matching prepend retains independent swaps; cycles block page and item order')
 }
 
 export async function draftFlow({ previews: [a, b, v], server, store, workspace, thing, ctx, sessionOf, pi, targetPath }) {
