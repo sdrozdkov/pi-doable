@@ -1,0 +1,3 @@
+# Use session-visible drafts for native chat and Edit
+
+Pi authenticates the session worker rather than the prompting person, and [#14](../../evidence/14/README.md) found that Widgets retain versions beyond an individual's access. For trusted teams, use a distinct **Session draft** for chat generation and Edit under native session controls instead of waiting for confidential tool inputs or per-person Widget lifetimes. This supersedes only the up-front gate in [ADR-0001](0001-separate-edit-from-preview.md): disclose visibility and retention, exclude personal drafts, enforce [render and action requirements](../specs/edit-rendering.md) per feature and keep the running application in authenticated Preview.
