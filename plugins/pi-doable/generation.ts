@@ -1,4 +1,4 @@
-import { cp, stat, mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { cp, stat, mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { stageWorkspace } from './workspace.ts'
@@ -34,7 +34,7 @@ export async function generate(repo: string, session: WorkspaceId, person: Perso
   })
 }
 
-async function withIndex<T>(repo: string, prefix: string,
+export async function withIndex<T>(repo: string, prefix: string,
   stage: (run: (...args: string[]) => Promise<string>, root: string) => Promise<T>) {
   const root = await mkdtemp(join(tmpdir(), prefix))
   try {
@@ -97,6 +97,12 @@ export async function recompose(repo: string, id: string, base: string, input: S
     if (!site) throw Error('Unknown site')
     await cp(join(process.env.PI_DOABLE_STARTER!, 'src'), src, { recursive: true })
     await compose(src, { ...input, brand: site.brand })
+    // Personal brand and audience copy are outside the chat vocabulary.
+    // Recomposition must not reset these independently applied fields.
+    const prior = JSON.parse(await run('show', `${base}:${path}/hero.en.json`))
+    const file = join(src, 'hero.en.json')
+    const next = JSON.parse(await readFile(file, 'utf8'))
+    await writeFile(file, JSON.stringify({ ...next, brand: prior.brand, audience: prior.audience }, null, 2) + '\n')
     await run('read-tree', base)
     const files = ['routes', 'hero.en.json', 'copy', 'styles.css', 'signup.en.json', 'navigation.en.json']
     for (const file of files) {

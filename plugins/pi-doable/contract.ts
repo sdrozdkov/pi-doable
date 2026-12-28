@@ -99,6 +99,9 @@ export const CopyPatch = obj({
   audience: opt(str({ min: 1, max: 240 })),
   cta: opt(str({ min: 1, max: 80 })),
 })
+export const ApplyPlan = obj({
+  base: str(), head: str(), draft: str(), changes: arr(str()), newer: arr(str()), conflicts: arr(str()), candidate: str(),
+})
 export const DraftChange = obj({ id: str(), version: str(), copy: DraftCopy })
 export const Draft = obj({ sessionBindings: opt(bool()), base: str(), shared: str(), version: str(), copy: DraftCopy })
 export const Guidance = obj({ pin: str(), untrustedGuidance: str() })
@@ -201,6 +204,9 @@ export const Catalog = websites.thing('catalog', {
     suggestions: method(obj({ id: str() }), arr(CopyPatch)),
     previewDraft: method(obj({ id: str(), sessionDraft: opt(bool()) }), Ticket),
     draft: method(obj({ id: str(), sessionDraft: opt(bool()) }), Draft),
+    sessionChanges: method(obj({ id: str() }), arr(Checkpoint)),
+    planApply: method(obj({ id: str(), sessionDraft: bool() }), ApplyPlan),
+    confirmApply: method(obj({ id: str(), sessionDraft: bool(), candidate: str({ min: 1 }) }), ApplyPlan),
     saveDraft: method(DraftChange, Draft),
     shareFirst: method(obj({ id: str(), checkpoint: str() }), obj({})),
     generate: method(Generation, obj({})),
@@ -262,7 +268,7 @@ export const Catalog = websites.thing('catalog', {
     },
     editDraft: {
       label: messages.message('draft'),
-      gives: ['connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
+      gives: ['sessionChanges', 'planApply', 'confirmApply', 'connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
       atLeast: participant,
       for: 'people',
     },

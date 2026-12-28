@@ -53,7 +53,7 @@ export function ReviewPanel({ active, requested, held, id, prepared, pinned, pin
             <code title={revision}>{revision.slice(0, 12)}</code>
           </div>
           <details aria-label="Shared revision history">
-            <summary>Shared revision history</summary>
+            <summary>Website versions · Shared revision history</summary>
             <small>Latest 50 changes to this website</small>
             {snapshot.history.map(({ revision, actor, at }) => (
               <div className={styles.note} key={revision}>
