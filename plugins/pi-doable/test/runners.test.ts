@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it, type TestContext } from 'node:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -66,4 +66,18 @@ it('returns a relative launch window including startup but not request transit',
   assert.equal(cold.linkWindowMs, 20_900)
   const warm = await launch()
   assert.equal(warm.linkWindowMs, 900)
+})
+
+it('Preview startup removes interrupted validation extracts but not unrelated directories', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'restart-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const repo = join(root, 'repo')
+  const stale = mkdtempSync(join(mkdirSync(repo + '.runners', { recursive: true })!, 'check-'))
+  mkdirSync(join(stale, 'src'))
+  const unrelated = join(repo + '.runners', 'check-manual-backup')
+  mkdirSync(unrelated)
+  const previews = await draftPreviews(repo)
+  await previews.close()
+  assert.equal(existsSync(stale), false)
+  assert.equal(existsSync(unrelated), true)
 })

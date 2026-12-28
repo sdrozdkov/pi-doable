@@ -1,7 +1,8 @@
 import { mkdir, writeFile, rm, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Static } from '@earendil-works/pi-roam/v1'
-import type { Generation } from './contract.ts'
+import { checkValue } from '@earendil-works/pi-roam/v1'
+import { DraftCopy, type Generation } from './contract.ts'
 
 // Only validated route identifiers and numeric indices enter code. All prose
 // goes through JSON imports and React text nodes, never HTML or templates.
@@ -64,17 +65,24 @@ export async function compose(src: string, input: Static<typeof Generation>) {
   await writeFile(sitemap, (await readFile(sitemap, 'utf8')).replace("['/', '/details']",
     JSON.stringify(['/', ...pages.map(p => '/' + p.slug)])))
   const accent = input.accent && !input.designSystem ? independentAccent(input.accent) : ''
-  await writeFile(join(src, 'styles.css'), layout + accent)
+  const font = input.designSystem ? 'var(--brand-font, Georgia)' :
+    input.typography === 'mono' ? 'monospace' : input.typography === 'sans' ? 'system-ui' : 'Georgia,serif'
+  const split = input.composition === 'split' ? `
+@media(min-width:54rem){ .hero { display:grid; grid-template-columns:1.2fr 1fr; gap:2rem; align-items:center } }
+` : ''
+  await writeFile(join(src, 'styles.css'), layout + accent + `h1 { font-family:${font} }\n` + split)
   const put = (name: string, data: unknown) => writeFile(join(src, name + '.en.json'), JSON.stringify(data, null, 2) + '\n')
-  await put('hero', { heading: input.heading, description: input.description, cta: input.cta,
-    audience: input.description, brand: input.brand })
-  await put('navigation', { home: 'Home', pages: pages.map(p => p.title) })
+  const hero = { heading: input.heading, description: input.description, cta: input.cta,
+    audience: 'Everyone is welcome.', brand: input.brand }
+  if (checkValue(DraftCopy, hero)) throw Error('Invalid draft copy')
+  await put('hero', hero)
+  await put('navigation', { home: 'Home', pages: Object.fromEntries(pages.map(p => [p.slug, p.title])) })
   const imports = `import { createFileRoute, Link } from '@tanstack/react-router'
 import hero from '../hero.en.json'
 import nav from '../navigation.en.json'
 `
-  const nav = `<nav><Link to="/">{nav.home}</Link>${pages.map((p, i) =>
-    `<Link to="/${p.slug}">{nav.pages[${i}]}</Link>`).join('')}</nav>`
+  const nav = `<nav><Link to="/">{nav.home}</Link>${pages.map(p =>
+    `<Link to="/${p.slug}">{nav.pages["${p.slug}"]}</Link>`).join('')}</nav>`
   if (input.signup) await put('signup', { ...input.signup, notice: 'Demo only · No data is sent or saved.' })
   const home = input.signup ? `<div className="signup"><header>
       <h1>{hero.heading}</h1><p>{hero.description}</p></header>
@@ -83,8 +91,15 @@ import nav from '../navigation.en.json'
         <label>{signup.label}<input required type="email" autoComplete="off" onChange={() => setDone(false)} /></label>
         <button type="submit" className="brand-action">{hero.cta}</button>
         <p role="status">{done && signup.confirmation}</p>
-      </form></div>` : `<h1>{hero.heading}</h1><p>{hero.description}</p>
-    <Link className="brand-action" to="/${pages[0].slug}">{hero.cta}</Link>`
+      </form></div>` : `<header className="hero"><h1>{hero.heading}</h1><div><p>{hero.description}</p>
+    <Link className="brand-action" to="/${pages[0].slug}">{hero.cta}</Link></div></header>`
+  const art = input.illustration === 'mountains'
+    ? `<circle cx="100" cy="16" r="13" opacity=".4"/><polygon points="0,52 54,2 90,36 123,10 160,52"/>`
+    : input.illustration === 'orbit'
+      ? `<circle cx="80" cy="26" r="21"/><ellipse cx="80" cy="26" rx="74" ry="12" fill="none" stroke="currentColor"/>`
+      : `<circle cx="36" cy="18" r="14" opacity=".4"/>
+             <path d="M0 18Q40 60 80 24T160 18V52H0Z" opacity=".25"/>
+             <path d="M0 32Q40 64 80 34T160 32V52H0Z"/>`
   // Compile only requested sections, keeping behavior and navigation out of copy.
   for (const page of [{ slug: 'index', sections: input.home ?? [] }, ...pages]) {
     const sectionImports = []
@@ -99,9 +114,7 @@ import nav from '../navigation.en.json'
       const body = section.kind === 'cards'
         ? `<div className="cards">{${items}.map(item => <article key={item.id}>
            <svg aria-hidden="true" viewBox="0 0 160 52">
-             <circle cx="36" cy="18" r="14" opacity=".4"/>
-             <path d="M0 18Q40 60 80 24T160 18V52H0Z" opacity=".25"/>
-             <path d="M0 32Q40 64 80 34T160 32V52H0Z"/>
+             ${art}
            </svg>
            <h3>{item.title}</h3><p>{item.text}</p>
          </article>)}</div>`
@@ -112,8 +125,7 @@ import nav from '../navigation.en.json'
     }
     const intro = imports + sectionImports.join('\n') + '\n'
     const content = sections.join('\n')
-    const i = pages.findIndex(p => p.slug === page.slug)
-    const code = i < 0 ? `${intro}
+    const code = page.slug === 'index' ? `${intro}
 ${input.signup ? `import { useState } from 'react'
 import signup from '../signup.en.json'` : ''}
 export const Route = createFileRoute('/')({ component: Home })
@@ -126,8 +138,8 @@ function Home() {
 }
 ` : `${intro}
 export const Route = createFileRoute('/${page.slug}')({
-  head: () => ({ meta: [{ title: nav.pages[${i}] + ' · ' + hero.heading }] }),
-  component: () => <main className="brand-surface">${nav}<h1>{nav.pages[${i}]}</h1>
+  head: () => ({ meta: [{ title: nav.pages["${page.slug}"] + ' · ' + hero.heading }] }),
+  component: () => <main className="brand-surface">${nav}<h1>{nav.pages["${page.slug}"]}</h1>
     ${content}
   </main>
 })
