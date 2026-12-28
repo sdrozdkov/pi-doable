@@ -270,7 +270,9 @@ try {
     )
     if (discovery) {
       const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
-      await (await import('./discovery.mjs')).discover({ sessionOf, page, role, url, member, server, ctx, workspace, thing })
+      const besideChat = id => pi + targetPath([store.pi, workspace, id],
+        { kind: 'workspace', workspace: id }, { kind: 'app', app: 'pi.coding.app' }, ['~thing', thing])
+      await (await import('./discovery.mjs')).discover({ sessionOf, page, role, url, member, server, ctx, workspace, thing, besideChat })
       continue
     }
     if (websiteSessions) {

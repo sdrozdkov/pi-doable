@@ -11,7 +11,7 @@ import { DraftPreview } from './draft-preview.tsx'
 import { mayLeave } from './leave-guard.ts'
 import styles from './catalog.module.css'
 
-// The rail and catalog mount independently. Invalidate their lookups
+// The rail, composer and catalog mount independently. Invalidate their lookups
 // together, never share an answer (each hold rechecks its own permissions).
 let revision = 0
 const changes = new EventTarget()
@@ -47,6 +47,7 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
   const action = useAction(held)
   const ready = useWatch(held.can.browse?.privateReady)
   const bound = useWatch(held.can.browse?.bound)
+  const version = useRevision()
   const [info, setInfo] = useState<Static<typeof SessionInfo>>()
   useEffect(() => {
     if (!held.can.browse) return
@@ -55,7 +56,7 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
       if (current) setInfo(result.kind === 'done' ? result.value : undefined)
     })
     return () => { current = false }
-  }, [!!held.can.browse, bound, ready])
+  }, [!!held.can.browse, bound, ready, version])
   const project = useWorkspace(info?.checkpoint ? info.project : undefined, [])
   if (info?.checkpoint) return info.id && held.can.createSite && held.can.editDraft &&
     project.kind === 'ready' && project.held.can.request ? (
