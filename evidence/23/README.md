@@ -36,3 +36,14 @@ REVIEW_FLOW=1 timeout -k 8 190 sh validation/catalog.sh
 - **Capacity caveat:** appending the Widget sequence *after* opening both Personal editors originally failed with the 80-character gateway error. With the schema fixed, that order failed twice with “Preview is at capacity. Try again later without changing the website.” The harness allows two active draft previews. The replay now runs the Widget sequence before occupying those slots. This does not increase capacity, fix a saturated renderer pool or prove retry after eviction.
 - **Regressions**: follow-up ran both typechecks and the serial `test/drafts.test.ts test/publish.test.ts test/rollback.test.ts test/worker.test.ts` subset (25 passed, 2 opt-in skips; use these instead of the glob above). Original `eac8fd3` verification: `REVIEW_FLOW=1` passed shared Preview, Viewer comments, reload and resolution. Both typechecks passed. Plugin tests including Publish and rollback: 62 passed, 4 optional skips. No release was requested by the Apply scenarios. No external provider, real model, real data or production rollout tested.
 - One trusted writer, not a multiprocess or interruption test. The confirmation race exercises the public operations, not an injected failure inside Git. This is structured reconciliation of supported compositions and saved copy, not arbitrary source import or a visual conflict editor. Apply does not rerun Publish checks. Screenshots show viewport content, not whole pages or a physical phone.
+
+### Third review: sibling order (`e30d04a`, based on `06a201e`)
+
+From the repository root with the Replay prerequisites, the default operations command now includes matching prepends with independent swaps (`abcd` → `xbadc`) and a three-way cycle (no candidate). Both exercise pages and nested items. To run the complete matrix instead:
+
+```sh
+unset CAPTURE EVIDENCE REDESIGN_EVIDENCE
+APPLY_ORDER_MATRIX=1 GENERATION=operations timeout -k 10 900 sh validation/catalog.sh
+```
+
+Each case runs with both assignments of Session and Shared edits. Also covers disjoint swaps without prepending, one-sided insertion outside or across a reversed pair, independent insertions in one gap and deletion outside a swap. A fresh Session checks the confirmed result or unchanged winning order on conflict. Node 26.15.0: 21 PASS markers in each run; ~315s for all 14 combinations before making the extended cases opt-in, ~80s for the final default. Both typechecks and the serial `test/drafts.test.ts test/worker.test.ts` subset passed. No browser, renderer, Publish or rollback replay in this follow-up.
