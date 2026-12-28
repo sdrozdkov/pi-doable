@@ -1,4 +1,6 @@
-# Private session drafts
+# Personal drafts
+
+The current labels **Edit session draft** and **Preview my session draft** refer to your Personal draft. Only you can access it, unlike a Session draft visible to the Website session.
 
 Use [catalog setup](catalog.md) on one trusted Pi server with its own bare repository. Keep inherited **This device** and **Coding tools** disabled. No production credentials. Filesystem and shell access can bypass these controls. Neither a worktree nor Compose confines Pi workers.
 
@@ -27,7 +29,7 @@ In your website session, choose **Preview my session draft** without opening the
 
 The development starter uses TanStack scroll restoration during hot reload. A fresh tab starts at `/`. Leave the existing draft tab open during idle, renew and open the new grant in the same browser profile, then reload the old tab to return to its route. The starter can restore scroll on that reload; other sites and browsers may differ. A new Shared revision launch has its own origin and does not refresh an older tab.
 
-For an application rendering error (HTTP 5xx on a page request), **Retry** reloads the current page. **Ask Pi to fix** offers authorized editors a request to review and send themselves in the website session. For a failing Shared revision the request identifies the website and commit to compare against your own session draft. No automatic message, logs or URLs. Viewers can retry but cannot request edits here. For an unavailable host, retry preparation or ask the host administrator to check access, origins, Compose and capacity. Application-handled errors returned as successful pages remain under the website's control.
+For an application rendering error (HTTP 5xx on a page request), **Retry** reloads the current page. **Ask Pi to fix** offers authorized editors a request to review and send themselves in the website session. For a failing Shared revision the request identifies the website and commit to compare against your Personal draft. No automatic message, logs or URLs. Viewers can retry but cannot request edits here. For an unavailable host, retry preparation or ask the host administrator to check access, origins, Compose and capacity. Application-handled errors returned as successful pages remain under the website's control.
 
 Verification from `validation/` with the dependencies and Chrome described in the repository README, Docker Compose and port 5174 free. Run serially with disposable test hosts:
 
