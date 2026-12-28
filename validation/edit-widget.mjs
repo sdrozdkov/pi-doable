@@ -6,14 +6,15 @@ import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 const api = (file) =>
   import(pathToFileURL(join(process.env.ROAM_ROOT, 'dist/src/api/v1', file + '.js')))
-const { testServer, thingsStore, owner, targetPath } = await api('testing')
+const { TEST_MODEL_PROVIDER, testModelProvider, callAnswer, testServer, thingsStore, owner, targetPath } =
+  await api('testing')
 const { BACKGROUND_CONTEXT: ctx, Workspace, sessionOf } = await api('index')
 const { WidgetKind } = await import(
   pathToFileURL(join(process.env.ROAM_ROOT, 'dist/plugins/html-widgets/contract.js'))
 )
 let server, browser
 try {
-  server = await testServer({}, ctx)
+  server = await testServer({ plugins: [TEST_MODEL_PROVIDER] }, ctx)
   const pi = `http://127.0.0.1:${server.port}`
   const store = await thingsStore(server.host, ctx),
     by = { kind: 'person', person: (await owner(server, ctx)).person }
@@ -83,6 +84,14 @@ try {
     thing,
     workspace: session,
   })
+  // The deliberate synthetic send below gets a scripted reply from Pi's test
+  // provider. Exercise the real workspace Open tool, not just a target URL.
+  const code = `return tools.pi__things__workspace__open(${JSON.stringify({ thing })})`
+  await testModelProvider(
+    server,
+    { workspace, by, script: [callAnswer('codemode', { code }), 'Shown.'] },
+    ctx,
+  )
   const viewer = await invite('viewer')
   await viewer.page.goto(pi + path)
   await viewer.page
@@ -200,6 +209,14 @@ try {
     'visible fullscreen buttons',
     await page.getByRole('button', { name: /full.?screen/i }).count(),
   )
+  const sessionPage = await page.context().newPage()
+  await sessionPage.goto(
+    pi + targetPath([store.pi, workspace, session], { kind: 'workspace', workspace: session }),
+  )
+  const model = sessionPage.getByRole('combobox', { name: 'Model', exact: true })
+  await model.click()
+  await sessionPage.getByRole('option', { name: 'faux-1 Faux' }).click()
+  await model.filter({ hasText: 'faux-1' }).waitFor()
   await pick.focus()
   await page.keyboard.press('Enter')
   await disclosure.waitFor()
@@ -245,6 +262,15 @@ try {
     await frame(invited.page).getByText('Send selection to Pi: Hero / Heading').waitFor()
     console.log(role, await capabilities(invited.principal))
   }
+  const sideTab = sessionPage.getByRole('tab', { name: 'Sample' })
+  const reference = sessionPage.getByRole('button', { name: 'Open Sample' })
+  await reference.waitFor()
+  await sideTab.waitFor()
+  await frame(sessionPage).getByText('Refresh').waitFor()
+  await sessionPage.getByRole('button', { name: 'Close Sample' }).click()
+  await sideTab.waitFor({ state: 'detached' })
+  const sideFrame = sessionPage.locator('[data-html-widgets-view] iframe')
+  await sideFrame.waitFor({ state: 'detached' })
   // Hold an older synthetic render while a later one finishes first.
   const retained = () => as({ kind: 'worker', session: sessionOf(session) }, async (widget, c) => {
     const { version, html } = await widget.readVersion({}, c)
@@ -275,9 +301,16 @@ try {
   await frame(page).getByText('Later').waitFor()
   const later = await retained()
   assert.equal(later.bytes - before.bytes, Buffer.byteLength('<p>Later</p>'))
+  assert.equal(await sideTab.count(), 0)
+  assert.equal(await sideFrame.count(), 0)
+  await reference.click()
+  await sideTab.waitFor()
+  await frame(sessionPage).getByText('Later').waitFor()
+  console.log('closed through v5; native reference reopened newest v5')
   gate.resolve()
   assert.equal(await older, 6)
   await frame(page).getByText('Earlier').waitFor()
+  await frame(sessionPage).getByText('Earlier').waitFor()
   const final = await retained()
   assert.equal(final.bytes - later.bytes, Buffer.byteLength('<p>Earlier</p>'))
   assert.equal(final.html, '<p>Earlier</p>')
