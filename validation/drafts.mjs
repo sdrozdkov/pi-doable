@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
-import { createWebsite } from './navigation.mjs'
+import { createWebsite, expectForbidden } from './navigation.mjs'
 
 export async function draftFlow({
   previews: [a, b, v],
@@ -50,6 +50,18 @@ export async function draftFlow({
     'Open Studio',
     'A Saturday workshop in paper, ink and hand-bound books.',
   )
+  const focused = (locator) => locator.evaluate((node) => node === document.activeElement)
+  const search = a.page.getByLabel('Search websites')
+  await button(a, 'Focus website').press('Enter')
+  const selected = await focused(search)
+  await a.page.keyboard.press('Tab')
+  const next = await focused(button(a, 'Refresh'))
+  await button(a, 'All websites').press('Enter')
+  const restored = await focused(button(a, 'Focus website'))
+  await a.page.keyboard.press('Tab')
+  const onward = await focused(button(a, 'Prepare preview'))
+  console.log({ selected, next, restored, onward })
+  assert(selected && next && restored && onward)
   const base = refs()
   console.log('Website created')
   await server.host.root(
@@ -69,6 +81,7 @@ export async function draftFlow({
   assert.equal(await button(v, 'Edit session draft').count(), 0)
   const heading = (p) => p.page.getByLabel('Headline', { exact: true })
   const launch = async (p, name) => {
+    await p.page.getByLabel('Search websites').fill('open-studio')
     await button(p, 'Edit session draft').click()
     const link = p.page.getByRole('link', { name: 'Open draft in new tab' })
     await Promise.race([
@@ -95,7 +108,7 @@ export async function draftFlow({
   await Promise.all([launch(a, 'Open Studio'), launch(b, 'Open Studio')])
   await skewEditor(-10_000)
   assert.notEqual(a.tab.url(), b.tab.url())
-  assert.equal((await v.page.goto(a.tab.url())).status(), 403)
+  await expectForbidden(v.page, a.tab.url(), () => v.page.goto(a.tab.url()))
   const initial = projects()
   assert.equal(initial.length, 2)
   for (const project of initial) {
@@ -148,22 +161,42 @@ export async function draftFlow({
   assert.equal(refs(), base)
   console.log('Isolated live edits; shared refs unchanged')
   await a.page.getByRole('link', { name: 'Open draft in new tab' }).waitFor()
+  await heading(b).fill('Still editing')
+  await b.page.getByLabel('Search websites').fill('unmatched')
+  await b.page.getByText('No matching websites.').waitFor()
+  const previous = refs().slice(0, 8)
+  const other = await a.context.newPage()
+  await other.goto(a.path)
+  await createWebsite(other, 'Summer Studio', 'A summer school')
+  await other.close()
+  const current = refs().slice(0, 8)
+  assert.notEqual(previous, current)
+  await button(b, 'Refresh').click()
+  await button(b, 'All websites').click()
+  await b.page.getByRole('heading', { name: 'Summer Studio' }).waitFor()
+  const expected = `Based on ${previous} · Shared now ${current}`
+  const revision = b.page.getByText(/^Based on .*Shared now/)
+  await revision.waitFor()
+  assert.equal(await revision.innerText(), expected)
+  assert.equal(await heading(b).inputValue(), 'Still editing')
+  console.log('Updated shared revision without replacing dirty copy')
+  const afterCreate = refs()
   const closed = b.ws.waitForEvent('close', { timeout: 5000 })
   await store.unsetRole({ workspace, party: { kind: 'person', person: b.person }, caller: by }, ctx)
   await closed
-  assert.equal((await b.tab.reload()).status(), 403)
+  await expectForbidden(b.tab, b.tab.url(), () => b.tab.reload())
   await a.ws.waitForEvent('close', { timeout: 25000 })
   await button(a, 'Resume preview').waitFor({ timeout: 2000 })
   for (let i = 0; i < 30 && projects().length; i++) await delay(500)
   for (const project of initial) assert.equal(containers(project), '')
-  assert.equal((await a.tab.reload()).status(), 403)
+  await expectForbidden(a.tab, a.tab.url(), () => a.tab.reload())
   console.log('Revocation and idle expiry')
   await a.page.reload()
   await launch(a, 'Ink on paper')
   await restart()
   await a.page.goto(a.path)
   await launch(a, 'Ink on paper')
-  assert.equal(refs(), base)
+  assert.equal(refs(), afterCreate)
   const parallel = { page: await a.context.newPage(), context: a.context }
   await parallel.page.goto(b.path)
   await launch(parallel, 'Open Studio')
