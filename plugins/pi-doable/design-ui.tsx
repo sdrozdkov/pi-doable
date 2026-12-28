@@ -177,8 +177,9 @@ export function DesignManager({
 export function DesignPicker({
   designs,
   proposal,
-}: Pick<Library, 'designs'> & { proposal?: Static<typeof Brief> }) {
-  const [pin, change] = useState(proposal?.designSystem || 'starter@1.0.0')
+  initialPin,
+}: Pick<Library, 'designs'> & { proposal?: Static<typeof Brief>; initialPin: string }) {
+  const [pin, change] = useState(initialPin)
   const chosen = designs.find((d) => d.pin === pin)
   return (
     <>
