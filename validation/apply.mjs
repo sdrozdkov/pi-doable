@@ -198,6 +198,19 @@ export async function sessionApply(call, workspace, id, sessionOf) {
   assert.match(nested.conflicts.join(' '), /Page walks · sections routes · items order/)
   assert.equal(nested.candidate, '')
   console.log('PASS co-added sections and items retain named order conflicts')
+
+  const reorder = await start(), headline = await start()
+  const trip = { ...page, slug: 'trip', title: 'Trip' }
+  await edit(reorder, 'swap', value => { value.pages.reverse().unshift(trip) })
+  await edit(headline, 'headline', value => { value.pages.unshift(trip); value.heading = 'Explore' })
+  await confirm(reorder, await plan(reorder))
+  const compatible = await plan(headline)
+  assert.deepEqual(compatible.conflicts, [])
+  await confirm(headline, compatible)
+  const result = await resume(await start())
+  assert.deepEqual(result.input.pages.map(p => p.slug), ['trip', 'travel', 'walks'])
+  assert.equal(result.input.heading, 'Explore')
+  console.log('PASS matching co-addition keeps Shared reorder and local headline')
 }
 
 export async function draftFlow({ previews: [a, b, v], server, store, workspace, thing, ctx, sessionOf, pi, targetPath }) {

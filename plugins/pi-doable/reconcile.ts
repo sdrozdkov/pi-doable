@@ -37,14 +37,21 @@ export function reconcile(plan: Static<typeof ApplyPlan>, base: Model, local: Mo
         if (value !== undefined) rows.set(id, value)
       }
       const order = (list: Entry[]) => list.map(key).filter(id => rows.has(id))
-      // Joint additions have no base position: both editors selected one.
       const common = (list: Entry[]) => order(list).filter(id => [mine, shared].every(l => l.some(row => key(row) === id)))
       const original = common(before), localOrder = common(mine), sharedOrder = common(shared)
+      const existing = (id: string) => original.includes(id)
+      const localMove = !equal(localOrder.filter(existing), original)
+      const sharedMove = !equal(sharedOrder.filter(existing), original)
+      // Both chose a placement for each joint addition. Compare which siblings
+      // precede it, not their order: one side may have reordered old rows.
+      const preceding = (list: string[], id: string) => new Set(list.slice(0, list.indexOf(id)))
+      const placementConflict = localOrder.some(id => !existing(id) &&
+        !equal(preceding(localOrder, id), preceding(sharedOrder, id)))
       const label = `${path} order`
-      if (!equal(sharedOrder, original) && !equal(localOrder, original) && !equal(localOrder, sharedOrder)) {
+      if (placementConflict || (localMove && sharedMove && !equal(localOrder, sharedOrder))) {
         plan.conflicts.push(`${label}: ${describe(sharedOrder)} vs ${describe(localOrder)}`)
       }
-      const sequence = equal(localOrder, original) ? sharedOrder : localOrder
+      const sequence = localMove || placementConflict ? localOrder : sharedOrder
       // Insert independently added entries beside their preceding sibling.
       const result = [...sequence]
       for (const list of [mine, shared]) {
