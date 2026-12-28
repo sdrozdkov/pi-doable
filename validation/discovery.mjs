@@ -98,6 +98,13 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     else assert(rural.y > bounds.y && rural.x === bounds.x)
     assert(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     assert.match(await city.innerText(), /Shared/)
+    async function capture(view) {
+      if (process.env.REDESIGN_EVIDENCE !== '21') return
+      const second = button('Open Studio · rural').locator('img')
+      await second.waitFor({ timeout: 35000 })
+      await second.evaluate(el => el.decode())
+      await tab.screenshot({ path: `../evidence/21/${view}-${tab.viewportSize().width}.png` })
+    }
     const image = city.locator('img')
     if (process.env.CAPTURE === '1') {
       await image.waitFor({ timeout: 35000 })
@@ -112,6 +119,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
         return { width: el.naturalWidth, height: el.naturalHeight, colors: colors.size }
       })
       assert(pixels.width === 512 && pixels.height === 320 && pixels.colors > 10)
+      await capture('grid')
     } else await city.getByText('No screenshot').waitFor()
     const input = tab.getByLabel('Search websites')
     await city.press('Enter')
@@ -131,6 +139,7 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
     if (process.env.CAPTURE === '1') {
       await image.waitFor()
       assert.equal(await image.evaluate(async el => { await el.decode(); return el.naturalWidth }), 24)
+      await capture('list')
     }
     await checkSummary()
     await input.fill(' NORTH ')
