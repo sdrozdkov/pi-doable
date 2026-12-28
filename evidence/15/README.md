@@ -28,8 +28,8 @@ Validation typecheck passed. Catalog tests **6/6**: duplicate names required an 
 
 - Start without a form or automatic turn → empty conversation; creation updated the mounted composer and Studio reopened after restart. Failed confirmation stayed retryable; exactly one concurrent confirmation bound the session.
 - Preserve navigation and edits → cancel kept unsaved text, confirmed Archive removed only the active row, sibling rename survived. In a real desktop split the Website button fit at x376–532 inside x304–604.
-- Keep sessions separate → new draft base matched the latest Shared revision. Two people saw independent copies. Opening Gallery by name and returning restored Studio's saved draft. Private session omitted, archived row disappeared and revocation hid Website cards.
+- Keep sessions separate → In a new Website session, the Participant’s Personal draft started from the latest Shared revision. In the original Website session, the Editor still saw “Studio” after the Participant saved “Private idea”. After opening Gallery by name and returning to Studio, the Participant reopened that Personal draft. The list omitted a private Website session, the archived row disappeared and revocation hid Website cards.
 
-No model configured; selection used the authenticated worker operation. Draft Preview deliberately unavailable (retry, no fallback). Pi emitted session-closed diagnostics during archive; final checks passed. Phone emulation only; no deployment, physical device or long-idle test.
+No model configured; selection used the authenticated worker operation. Preview of the Personal draft deliberately unavailable (retry, no fallback). Pi emitted session-closed diagnostics during archive; final checks passed. Phone emulation only; no deployment, physical device or long-idle test.
 
 Historical context, not this run: [independent QA summary](https://github.com/sdrozdkov/pi-doable/issues/15#issuecomment-8139736549) · [PR #25 review fixes](https://github.com/sdrozdkov/pi-doable/pull/25).
