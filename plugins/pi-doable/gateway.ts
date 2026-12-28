@@ -3,6 +3,7 @@ import { createServer, request, type IncomingMessage } from 'node:http'
 
 type Route = {
   source?: 'draft' | 'release'
+  shared?: { site: string; revision: string; canRepair: () => Promise<boolean> }
   integration?: (body: unknown) => Promise<unknown>
   touch?: () => void
   target: URL
@@ -145,7 +146,7 @@ export function startPreview({
     const deny = () => {
       if (!req.headers.accept?.includes('text/html')) return res.writeHead(403).end()
       return res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end(
-        'Access unavailable or expired. Prepare a new preview in Pi Roam if you still have access.',
+        'Access unavailable or expired. Reopen this page from Pi Roam if you still have access.',
       )
     }
     if (!allowed(requestOrigin(req))) return deny()
@@ -159,7 +160,7 @@ export function startPreview({
         'Content-Security-Policy',
         `default-src 'none'; script-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       )
-      return res.end(`<!doctype html><title>Open preview</title>
+      return res.end(`<!doctype html><title>Open website</title>
         <form method="post" action="/_preview/open"><input type="hidden" name="code"></form>
         <script nonce="${nonce}">
           const code = location.hash.slice(1)
@@ -167,7 +168,7 @@ export function startPreview({
           if (/^[a-f0-9]{64}$/.test(code)) {
             document.forms[0].elements.code.value = code
             document.forms[0].submit()
-          } else document.body.textContent = 'Prepare a new preview in Pi Roam.'
+          } else document.body.textContent = 'Reopen this page from Pi Roam.'
         </script>`)
     }
     if (req.url === '/_preview/open') {
@@ -218,18 +219,27 @@ export function startPreview({
     monitor(grant, res)
     // Forward only starter assets and rendering requests. Never pass Pi or
     // gateway credentials, upstream cookies, redirects or CORS policy through.
-    const draft = grant.source === 'draft'
-    function failure(status: number) {
-      const app = status === 500
+    const { source, shared } = grant
+    async function failure(status: number, app = false) {
+      let repair = ''
+      // A private draft has already passed the live editDraft check. A
+      // Shared revision is readable by Viewers too; check edit rights now.
+      if (app && source === 'draft') {
+        repair = 'Please fix the rendering error in my session draft without publishing it.'
+      } else if (app && shared && await shared.canRepair().catch(() => false)) {
+        // Only the validated catalog slug and Git revision, never site output.
+        repair = `Shared revision ${shared.revision.slice(0, 12)} of ${shared.site} failed to render. Compare it with my session draft and help me fix the draft without publishing or changing the Shared revision.`
+      }
+      if (res.destroyed || res.headersSent) return
       const title = app ? 'Website failed to render' : 'Preview host unavailable'
       res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html>
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <title>${title}</title><main><h1>${title}</h1>
         <p>${app ? 'The website returned an application error.' : 'Check the Preview service with your host administrator.'} (HTTP ${status})</p>
         <a href="">Retry</a>
-        ${app && draft ? `<details><summary>Ask Pi to fix</summary>
+        ${repair ? `<details><summary>Ask Pi to fix</summary>
           <p>Review and send this request in your website session. No diagnostics are sent automatically.</p>
-          <blockquote>Please fix the rendering error in my session draft without publishing it.</blockquote>
+          <blockquote>${repair}</blockquote>
         </details>` : ''}</main>`)
     }
     const document = grant.source !== 'release' && req.headers.accept?.includes('text/html')
@@ -243,7 +253,7 @@ export function startPreview({
       (reply) => {
         if (document && reply.statusCode && reply.statusCode >= 500) {
           reply.destroy()
-          return failure(reply.statusCode)
+          return failure(reply.statusCode, reply.headers['x-preview-source'] === 'app')
         }
         if (reply.headers['content-type'])
           res.setHeader('Content-Type', reply.headers['content-type'])

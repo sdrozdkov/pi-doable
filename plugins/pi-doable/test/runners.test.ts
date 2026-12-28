@@ -67,3 +67,18 @@ it('returns a relative launch window including startup but not request transit',
   const warm = await launch()
   assert.equal(warm.linkWindowMs, 900)
 })
+
+it('cold Preview waits through missing upstream but opens an application 503', async (t) => {
+  const { docker, launch } = await fixture(t)
+  docker(false)
+  let available = false
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (!available) {
+      setTimeout(() => { available = true }, 10)
+      return new Response(null, { status: 502 })
+    }
+    return new Response(null, { status: 503, headers: { 'X-Preview-Source': 'app' } })
+  })
+  assert.ok((await launch()).alive())
+  assert.ok(available)
+})

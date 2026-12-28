@@ -30,6 +30,8 @@ const server = createServer((req, res) => {
     (reply) => {
       if (reply.headers['content-type'])
         res.setHeader('Content-Type', reply.headers['content-type'])
+      // Set only for an upstream response, never our own transport errors.
+      res.setHeader('X-Preview-Source', 'app')
       res.writeHead(reply.statusCode)
       reply.on('error', () => res.destroy()).pipe(res)
     },

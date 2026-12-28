@@ -185,6 +185,16 @@ export async function draftFlow({
   assert.equal(refs(), base)
   console.log('Isolated live edits; shared refs unchanged')
   await a.page.getByRole('link', { name: 'Open draft in new tab' }).waitFor()
+  const deep = await a.context.newPage()
+  await deep.setViewportSize({ width: 375, height: 240 })
+  const detailsUrl = new URL('/details', a.tab.url()).href
+  await deep.goto(detailsUrl)
+  await deep.waitForLoadState('networkidle')
+  const scroll = await deep.evaluate(() => {
+    scrollTo(0, 40)
+    return scrollY
+  })
+  assert(scroll > 0)
   await heading(b).fill('Still editing')
   await b.page.getByLabel('Search websites').fill('unmatched')
   await b.page.getByText('No matching websites.').waitFor()
@@ -246,6 +256,14 @@ export async function draftFlow({
   const [resumed] = await Promise.all([a.context.waitForEvent('page'), renewed.click()])
   await resumed.getByRole('heading', { name: 'Ink on paper' }).waitFor()
   assert.equal(resumed.url(), savedUrl)
+  await deep.reload()
+  await deep.getByRole('heading', { name: 'Who it’s for' }).waitFor()
+  await deep.waitForLoadState('networkidle')
+  assert.equal(deep.url(), detailsUrl)
+  const restoredScroll = await deep.evaluate(() => scrollY)
+  console.log('Existing /details scroll across idle and manual reload', scroll, restoredScroll)
+  assert.equal(restoredScroll, scroll)
+  await deep.close()
   await resumed.getByRole('link', { name: 'Find out more' }).click()
   await resumed.waitForURL('**/details')
   await resumed.getByRole('heading', { name: 'Who it’s for' }).waitFor()
@@ -301,4 +319,26 @@ export async function draftFlow({
   await button(a, 'Staging releases').click()
   await a.page.getByText('No releases recorded.').waitFor()
   console.log('PASS cold application error, manual repair request and no release')
+
+  const revisionId = refs().slice(0, 8)
+  for (const p of [v, a]) {
+    await p.page.goto(p.path)
+    await p.page.getByLabel('Search websites').fill('broken-page')
+    await button(p, 'Prepare preview').click()
+    const open = p.page.getByRole('link', { name: 'Open preview in new tab' })
+    await open.waitFor({ timeout: 90000 })
+    await p.page.getByText(`Preview shared revision · ${revisionId}`).waitFor()
+    const [tab] = await Promise.all([p.context.waitForEvent('page'), open.click()])
+    await tab.getByRole('heading', { name: 'Website failed to render' }).waitFor()
+    await tab.getByRole('link', { name: 'Retry' }).waitFor()
+    const repair = tab.getByText('Ask Pi to fix')
+    assert.equal(await repair.count(), p === a ? 1 : 0, 'Shared repair only for a draft editor')
+    if (p === a) {
+      await repair.click()
+      const prompt = await tab.locator('blockquote').innerText()
+      assert(prompt.includes(revisionId) && prompt.includes('broken-page') && prompt.includes('my session draft'))
+    }
+    await tab.close()
+  }
+  console.log('PASS same failing Shared revision: Viewer retry, Participant manual repair')
 }

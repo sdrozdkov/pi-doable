@@ -58,8 +58,16 @@ test.skipIf(process.env.COMPOSE_SMOKE !== '1')(
     await expect
       .poll(() => status({ authorization: `Bearer ${key}` }), { timeout: 15000 })
       .toBe(200)
+    const read = () => fetch(upstream, { headers: { authorization: `Bearer ${key}` } })
+    const running = await read()
+    expect(running.headers.get('x-preview-source')).toBe('app')
+    await running.body?.cancel()
     // Spawn outside Vitest so Pi's native plugin loader runs untransformed.
     execFileSync('sh', ['live.sh', dir], { stdio: 'inherit', timeout: 90000 })
+    compose('stop', '-t', '1', 'site')
+    const unavailable = await read()
+    expect(unavailable.status).toBe(502)
+    expect(unavailable.headers.has('x-preview-source')).toBe(false)
   },
   150000,
 )

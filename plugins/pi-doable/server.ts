@@ -141,8 +141,7 @@ export default defineFacet((host) => {
         if (!runtime) throw denied()
         const { project, origin, service } = runtime
         const callerKey = callerKeyOf({ kind: 'person', person })
-        const tick = draft ? 'editDraft' : site === undefined ? 'preview' : 'launchSite'
-        const canRead = async () => {
+        const can = async (tick: 'editDraft' | 'preview' | 'launchSite') => {
           const held = await things.answerOf({ workspace, thing, callerKey }, BACKGROUND_CONTEXT)
           if (
             !held?.ticks.includes(tick) ||
@@ -166,11 +165,12 @@ export default defineFacet((host) => {
             BACKGROUND_CONTEXT,
           )
           return (
-            projectRole(member, draft ? 'participant' : 'viewer') &&
+            projectRole(member, tick === 'editDraft' ? 'participant' : 'viewer') &&
             local?.depth === 0 &&
             local.ticks.includes(tick)
           )
         }
+        const canRead = () => can(draft ? 'editDraft' : site === undefined ? 'preview' : 'launchSite')
         if (!(await canRead())) throw denied()
         try {
           if (target) {
@@ -225,7 +225,10 @@ export default defineFacet((host) => {
           const route = await runtime.shared.resolve(process.env.PI_DOABLE_REPO!, site)
           return {
             origin: host.origin,
-            code: service.issue(canRead, route, host.origin),
+            code: service.issue(canRead, {
+              ...route,
+              shared: { site, revision: route.revision, canRepair: () => can('editDraft') },
+            }, host.origin),
             revision: route.revision,
           }
         } catch {
