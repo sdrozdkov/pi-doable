@@ -1,3 +1,5 @@
+import { seedWebsite } from './seed.ts'
+import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -7,29 +9,12 @@ import { Catalog } from '../contract.ts'
 import { websiteFixture } from './website-fixture.ts'
 import { KindTools } from '@earendil-works/pi-roam/v1/worker/harness'
 
-it('a Participant creates a shared website that another project member finds by name', async (t) => {
+it('a project member finds an existing shared website by name', async (t) => {
   const { repo, git, k, project, creator, reader, thing } = await websiteFixture(t)
   const brief = { name: 'Open studio', goal: 'A weekend for local makers' }
-  const create = (who = creator) =>
-    k.holding(who, project, thing, (ref, c) => ref.create!(brief, c))
   const find = (query = '') =>
     k.holding(reader, project, thing, (ref, c) => ref.find!({ query }, c))
-  await assert.rejects(create(reader))
-  await k.role(project, thing, { kind: 'person', person: reader.person }, 'participant')
-  await assert.rejects(create(reader), { code: 'forbidden' })
-  await k.holding(creator, project, thing, async (ref, c) => {
-    await assert.rejects(ref.create!({ ...brief, id: '../outside' }, c))
-    await assert.rejects(ref.create!({ ...brief, designSystem: 'floating' }, c))
-  })
-  const starter = process.env.PI_DOABLE_STARTER
-  process.env.PI_DOABLE_STARTER = join(repo, 'missing')
-  await assert.rejects(create())
-  assert.deepEqual(await find(), [])
-  process.env.PI_DOABLE_STARTER = starter
-  const results = await Promise.allSettled([create(), create()])
-  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
-  await assert.rejects(create())
-  const site = results.find((r) => r.status === 'fulfilled')!.value
+  const site = await seedWebsite(repo, creator.person, brief)
   assert.equal(site.id, 'open-studio')
   assert.match(site.warning, /placeholder/i)
   assert.match(site.warning, /unverified/i)
@@ -70,26 +55,18 @@ it('a Participant creates a shared website that another project member finds by 
     'invalid manifests',
   )
   assert.deepEqual(await find(), [site])
-  await k.holding(creator, project, thing, async (ref, c) => {
-    for (const name of ['2026 Summer Campaign', 'A'.repeat(47) + ' brand campaign']) {
-      const campaign = await ref.create!({ ...brief, name }, c)
-      assert.equal(campaign.name, name)
-      assert.match(campaign.id, /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
-      assert(campaign.id.length <= 48)
-    }
-  })
   await k.role(project, project, { kind: 'person', person: reader.person }, 'none')
   await assert.rejects(find())
 })
 
 it('select by name asks for a specific website ID when names repeat', async (t) => {
-  const { k, project, creator, thing } = await websiteFixture(t)
+  const { repo, k, project, creator, thing } = await websiteFixture(t)
   const agent = { kind: 'worker', session: ids.session('team') } as const
-  await k.holding(creator, project, thing, async (ref, c) => {
+  {
     const brief = { name: 'Studio', goal: 'Visit our workshop' }
-    assert.equal((await ref.create!(brief, c)).id, 'studio')
-    await ref.create!({ ...brief, id: 'studio-two' }, c)
-  })
+    assert.equal((await seedWebsite(repo, creator.person, brief)).id, 'studio')
+    await seedWebsite(repo, creator.person, { ...brief, id: 'studio-two' })
+  }
   await k.holding(agent, project, thing, async (ref, c) => {
     await assert.rejects(ref.select!({ name: 'Studio' }, c), /multiple websites.*ID/i)
     await assert.rejects(ref.select!({ name: 'studio' }, c), /multiple websites.*ID/i)
@@ -98,11 +75,9 @@ it('select by name asks for a specific website ID when names repeat', async (t) 
 })
 
 it('selecting a website in a general session does not unlock worker creation guidance', async (t) => {
-  const { k, project, creator, thing } = await websiteFixture(t)
+  const { repo, k, project, creator, thing } = await websiteFixture(t)
   const agent = { kind: 'worker', session: ids.session('team') } as const
-  await k.holding(creator, project, thing, (ref, c) =>
-    ref.create!({ name: 'Team', goal: 'Meet our team' }, c),
-  )
+  await seedWebsite(repo, creator.person, { name: 'Team', goal: 'Meet our team' })
   await k.holding(agent, project, thing, async (ref, c) => {
     await ref.select!({ name: 'Team' }, c)
     assert.deepEqual(await ref.sessionInfo!(c), { project, creating: false })
@@ -127,9 +102,8 @@ it('only a signed-in Participant can submit a private generation payload, never 
 })
 
 it('a Viewer discovers shared changes by brand without a running renderer', async (t) => {
-  const { k, project, creator, reader, thing } = await websiteFixture(t)
-  await k.holding(creator, project, thing, (ref, c) =>
-    ref.create!({ name: 'Studio', brand: 'North', goal: 'Our workshop' }, c))
+  const { repo, k, project, creator, reader, thing } = await websiteFixture(t)
+  await seedWebsite(repo, creator.person, { name: 'Studio', brand: 'North', goal: 'Our workshop' })
   await k.holding(reader, project, thing, async (ref, c) => {
     const [site] = await ref.find!({ query: ' NORTH ' }, c)
     assert.equal(site?.id, 'studio')
@@ -144,9 +118,8 @@ it('a Viewer discovers shared changes by brand without a running renderer', asyn
 it('a Viewer can read only a current Shared revision screenshot, never a session draft', {
   skip: !process.env.PI_DOABLE_CAPTURE,
 }, async t => {
-  const { k, project, creator, reader, thing } = await websiteFixture(t)
-  const create = (name: string) => k.holding(creator, project, thing, (ref, c) =>
-    ref.create!({ name, goal: 'Visit us' }, c))
+  const { repo, k, project, creator, reader, thing } = await websiteFixture(t)
+  const create = (name: string) => seedWebsite(repo, creator.person, { name, goal: 'Visit us' })
   const { id } = await create('City')
   const revision = await k.holding(reader, project, thing, async (ref, c) =>
     (await ref.review!({ id }, c)).revision)
@@ -166,4 +139,42 @@ it('a Viewer can read only a current Shared revision screenshot, never a session
   assert.deepEqual(await capture(), {})
   await k.role(project, project, { kind: 'person', person: reader.person }, 'none')
   await assert.rejects(capture())
+})
+
+it('latest five shared changes filter invalid and archived before limiting and break ties by ID', async t => {
+  const { k, repo, git, project, creator, reader, thing } = await websiteFixture(t)
+  const latest = () => k.holding(reader, project, thing, async (ref, c) =>
+    (await ref.recent!(c)).map(site => site.id))
+  assert.deepEqual(await latest(), [])
+  function commit(at = '2021-01-01T00:00:00Z') {
+    git('add', 'sites')
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-m', 'Shared'], {
+      cwd: repo, env: { ...process.env, GIT_COMMITTER_DATE: at },
+    })
+  }
+  for (const id of ['a','b','c','d','e','f','g','bad']) {
+    mkdirSync(join(repo, 'sites', id), { recursive: true })
+    writeFileSync(join(repo, 'sites', id, 'landing.json'), JSON.stringify({
+      id, name: 'Studio', brand: 'North', designSystem: null,
+      language: id === 'bad' ? 'unknown' : 'en', bindings: [], domains: [], targets: [],
+    }))
+  }
+  commit('2020-01-01T00:00:00Z')
+  assert.deepEqual(await latest(), ['a','b','c','d','e'])
+  writeFileSync(join(repo,'sites/g/index.html'), 'Changed')
+  commit()
+  assert.deepEqual(await latest(), ['g','a','b','c','d'])
+  await k.holding(creator, project, thing, (ref,c) => ref.archiveWebsite!({ id:'a', action:'confirmArchive', version:'' }, c))
+  assert.deepEqual(await latest(), ['g','b','c','d','e'])
+  await k.role(project, project, { kind:'person', person:reader.person }, 'none')
+  await assert.rejects(latest())
+})
+
+it('session-only creation: no stale brief, pending or direct create operations even for a Participant', async t => {
+  const { k, project, creator, thing } = await websiteFixture(t)
+  await k.holding(creator, project, thing, async (ref,c) => {
+    assert.equal(typeof ref.startSession, 'function')
+    for (const method of ['create','suggest','pending']) assert.equal(Reflect.get(ref, method), undefined, method)
+    assert.deepEqual(await ref.find!({ query:'' }, c), [])
+  })
 })

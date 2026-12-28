@@ -9,7 +9,7 @@ export function assertViewerCatalog(ref: Reference<typeof Catalog.contract>) {
     'saveDraft',
     'suggestions',
     'suggestEdit',
-    'create',
+    'startSession',
     'adoptDesign',
     'publishDesign',
     'resolveComment',

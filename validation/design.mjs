@@ -1,4 +1,4 @@
-import { openWebsite } from './navigation.mjs'
+import { openWebsite, existingWebsite } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync, mkdirSync } from 'node:fs'
 export async function catalogFlow({ page, context, width, pi, path, role, origin }) {
@@ -12,7 +12,7 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
   const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
   const card = (name) =>
     page.getByRole('article').filter({ has: page.getByRole('heading', { name }) })
-  const systems = page.getByText('Design systems', { exact: true })
+  const systems = button('Design System')
   async function preview(name, next = false) {
     await button('Prepare preview', card(name)).click()
     const open = card(name).getByRole('link', { name: 'Open preview in new tab' })
@@ -54,6 +54,10 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
     const source = readFileSync('fixtures/cove.json', 'utf8')
     const publish = async (input, pin) => {
       await systems.click()
+      await page.getByRole('heading', {name:'Design System', exact:true}).waitFor()
+      await page.getByText('Loading versions…').waitFor({ state:'hidden' })
+      const legacy = page.getByText('Design systems', { exact:true })
+      if (await legacy.isVisible()) await legacy.click()
       const json = page.getByLabel('Adaptation JSON')
       const { originals, ...reviewed } = JSON.parse(input)
       if (pin === 'cove@1.0.0') {
@@ -71,27 +75,26 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
         })),
       ])
       await page.getByText('5 files attached. Review the adaptation before publishing.').waitFor()
-      const attached = JSON.parse(await json.inputValue()).originals
-      assert.equal(
-        Buffer.from(attached['button.jsx'].split(',')[1], 'base64').toString(),
-        originals['button.jsx'],
-      )
-      await json.fill(JSON.stringify({ ...reviewed, originals: attached }))
+      if (await button('Edit JSON').isVisible()) {
+        await button('Edit JSON').click()
+        await json.fill(JSON.stringify(reviewed))
+        await page.getByRole('checkbox', { name: /I reviewed the mapping/ }).check()
+      } else {
+        const attached = JSON.parse(await json.inputValue()).originals
+        assert.equal(Buffer.from(attached['button.jsx'].split(',')[1], 'base64').toString(), originals['button.jsx'])
+        await json.fill(JSON.stringify({ ...reviewed, originals: attached }))
+      }
       await button('Publish version').click()
       await page.getByText(`Published ${pin}`, { exact: true }).waitFor()
       await shot(page, 'library')
-      await systems.click()
+      await page.goto(pi + path)
     }
     await publish(source, 'cove@1.0.0')
     for (const [name, goal] of [
       ['First Editions', 'Discover rare works from our independent bookshop.'],
       ['Print Club', 'A weekend of ink and paper with local artists.'],
     ]) {
-      await button('Create from brief').click()
-      await page.getByLabel('Website name').fill(name)
-      await page.getByLabel('Campaign brief').fill(goal)
-      await page.getByLabel('Design system version').selectOption('cove@1.0.0')
-      await button('Create website').click()
+      await existingWebsite(page, name, goal, 'cove@1.0.0')
       await card(name).getByText(/Cove Press .*cove@1\.0\.0/).waitFor()
     }
     await publish(
@@ -115,7 +118,7 @@ export async function catalogFlow({ page, context, width, pi, path, role, origin
   } else {
     await openWebsite(page, 'Print Club')
     await card('Print Club').getByText('Cove Press · print-club · cove@1.0.0').waitFor()
-    assert.equal(await systems.count(), 0)
+    assert.equal(await button('Publish version').count(), 0)
     last = await preview('Print Club')
   }
   console.log('PASS design previews', role)

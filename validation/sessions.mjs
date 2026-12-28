@@ -1,4 +1,4 @@
-import { createWebsite, openWebsite } from './navigation.mjs'
+import { existingWebsite, openWebsite } from './navigation.mjs'
 import assert from 'node:assert/strict'
 
 async function capture(target, name) {
@@ -17,17 +17,17 @@ async function dismissUnsavedWarning(trigger) {
   return warned
 }
 
-export async function websiteSessions({ page, url, restart }) {
+export async function websiteSessions({ page, url, restart, renameFirst }) {
   await page.goto(url)
-  await page.getByRole('button', { name: 'New website', exact: true }).waitFor()
-  assert(await page.getByText(/Current and future session readers and agents/).isVisible(), 'No disclosure at New website')
-  await page.getByRole('button', { name: 'New website', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor()
+  assert(await page.getByText(/Current and future session readers and agents/).isVisible(), 'No disclosure at New')
+  await page.getByRole('button', { name: 'New', exact: true }).click()
   await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
   assert.notEqual(page.url(), url)
   assert.equal(await page.getByLabel('Website name').count(), 0)
   await page.getByText('Start of conversation', { exact: true }).waitFor()
   console.log('PASS native creation session')
-  const session = page.url()
+  let session = page.url()
   const composer = await page.context().newPage()
   // Delay native replies so discovery cannot finish between browser assertions.
   await composer.routeWebSocket('**/*', socket => {
@@ -40,21 +40,25 @@ export async function websiteSessions({ page, url, restart }) {
   assert(await input.isEditable())
   assert(await composer.getByText(/Current and future session readers and agents/).isVisible(), 'No disclosure at first editable composer')
   await composer.getByText('This draft is visible in this session, not in the shared catalog', { exact: false }).waitFor()
-  await page.getByRole('button', { name: 'Websites', exact: true }).click()
-  await createWebsite(page, 'Studio', 'Makers at work')
+  await page.goto(url)
+  await existingWebsite(page, 'Studio', 'Makers at work')
   await page.getByText('Website sessions', { exact: true }).click()
-  await page.getByRole('article').getByText('Website idea').waitFor()
-  await composer.getByRole('button', { name: 'Website: Studio · studio' }).waitFor()
-  await capture(composer, 'bound-1280')
+  await page.getByRole('article').getByRole('button', { name:'New session' }).click()
+  await page.getByRole('button', { name:'Website: Studio · studio' }).waitFor()
+  session = page.url()
+  await renameFirst()
+  await capture(page, 'bound-1280')
+  // Starting a bound sibling does not repurpose the existing creation session.
+  assert(await composer.getByText('This draft is visible in this session, not in the shared catalog.').isVisible())
   await composer.close()
-  console.log('PASS immediate discovery and live composer binding')
+  console.log('PASS bound session preserves the original unbound composer')
   await page.goto('about:blank')
   await restart()
   await page.goto(session)
   await page.getByRole('button', { name: 'Website: Studio · studio' }).click()
   await page.getByRole('heading', { name: 'Studio' }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Create from brief' }).count(), 0)
-  console.log('PASS creation binds across restart')
+  console.log('PASS association persists across restart')
   await page.goto(url)
   await openWebsite(page, 'Studio')
   await page.getByRole('heading', { name: 'Studio' }).waitFor()
@@ -77,7 +81,7 @@ export async function websiteSessions({ page, url, restart }) {
   await edit.click()
   const headline = page.getByLabel('Headline', { exact: true })
   await headline.fill('Still typing')
-  const warned = await dismissUnsavedWarning(page.getByRole('button', { name: 'New website', exact: true }))
+  const warned = await dismissUnsavedWarning(page.getByRole('button', { name: 'New', exact: true }))
   assert(warned, 'navigation should warn about unsaved copy')
   assert.equal(await headline.inputValue(), 'Still typing')
   const rail = page.getByRole('navigation', { name: 'Websites in Team' })
@@ -90,7 +94,7 @@ export async function websiteSessions({ page, url, restart }) {
   assert.equal(page.url(), active)
   assert.equal(await headline.inputValue(), 'Still typing')
   console.log('PASS grouped Archive cancel keeps unsaved copy')
-  const actions = rail.getByRole('button', { name: 'Actions for Website idea' })
+  const actions = rail.getByRole('button', { name: 'Actions for First concept' })
   await actions.click()
   await page.getByText('Rename', { exact: true }).last().waitFor()
   await page.getByRole('menuitem', { name: 'Archive', exact: true }).waitFor()
@@ -200,8 +204,8 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
     fn(await c.get(Catalog.contract, { workspace: where, thing }), c), ctx,
     { principal: { kind: 'person', person, name } })
   await page.goto(url)
-  await page.getByRole('button', { name: 'Create from brief' }).waitFor()
-  assert.equal(await page.getByRole('button', { name: 'New website', exact: true }).count(), 0)
+  await page.getByRole('button', { name:'Open Studio · studio' }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'New', exact: true }).count(), 0)
   const project = (fn) => as(editor, workspace, fn)
   const siblings = await project((ref, c) => ref.websiteSessions(c))
   assert.equal(siblings.length, 2)
@@ -231,7 +235,8 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   await as(member, first, (ref, c) => ref.saveDraft({ ...studio, version: draft.version,
     copy: { ...draft.copy, heading: 'Private idea' } }, c))
   assert.equal((await read(editor, first)).copy.heading, 'Studio')
-  await project((ref, c) => ref.create(brief, c))
+  const { seedWebsite } = await import('../plugins/pi-doable/test/seed.ts')
+  await seedWebsite(process.env.PI_DOABLE_REPO, editor.person, brief)
   const gallery = await project((ref, c) => ref.startSession({ id: brief.id }, c))
   await as(editor, gallery, async (_, c) => {
     await (await c.get(Workspace, { workspace: gallery })).setName({ name: 'Second concept' }, c)
@@ -268,7 +273,7 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   await as(member, first, async (ref, c) => {
     await ref.select({ id: 'studio-two' }, c)
     assert.equal((await ref.sessionInfo(c)).id, 'studio')
-    await assert.rejects(ref.suggest(brief, c), 'a bound session cannot offer another creation form')
+    assert.equal(ref.suggest, undefined)
   })
   await page.goto(original)
   await page.getByRole('button', { name: 'Website: Studio · studio', exact: true }).click()
@@ -297,15 +302,11 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   await link.waitFor({ state: 'hidden' })
   assert(!(await mine()).some((row) => row.session === first))
   const retry = await project((ref, c) => ref.startSession({}, c))
-  const confirm = (id) => as(editor, retry, (ref, c) => ref.create({ ...brief, id }, c))
-  await assert.rejects(confirm('studio'))
-  assert((await as(editor, retry, (ref, c) => ref.sessionInfo(c))).creating)
-  const results = await Promise.allSettled([confirm('retry-a'), confirm('retry-b')])
-  const success = results.filter((result) => result.status === 'fulfilled')
-  assert.equal(success.length, 1)
-  assert.equal((await as(editor, retry, (ref, c) => ref.sessionInfo(c))).id, success[0].value.id)
-  await assert.rejects(confirm('retry-c'))
-  console.log('PASS retry and concurrent confirmation bind once')
+  await as(editor, retry, async (ref, c) => {
+    assert.equal(ref.create, undefined)
+    assert.equal(ref.pending, undefined)
+    assert((await ref.sessionInfo(c)).creating)
+  })
   await store.unsetRole({ workspace, party: { kind: 'person', person: member.person }, caller: by }, ctx)
   await article.first().waitFor({ state: 'hidden' })
   console.log('PASS private session, archive and revoked access')

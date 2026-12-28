@@ -25,7 +25,7 @@ it('agents discover session generation and suggestions but no sharing or Preview
       // Large namespaces list bare names instead of full signatures.
       const listing = await discover('return await api("doable__sites__catalog")')
       assert.match(listing, /(?:^|__|[\s,])generate(?=[\s,(]|$)/)
-      assert.doesNotMatch(listing, /(?:^|__|[\s,])(share_first|preview_draft|publish)(?=[\s,(]|$)/)
+      assert.doesNotMatch(listing, /(?:^|__|[\s,])(suggest|share_first|preview_draft|publish)(?=[\s,(]|$)/)
       const details = await discover('return await api("current", "generate", "creation_guidance", "suggest_hook", "suggest_edit")')
       assert.match(details, /one website ID/)
       assert.match(details, /tools\.doable__sites__catalog__current\(/)

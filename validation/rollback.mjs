@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { recoveryDrill } from './restore.mjs'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
-import { createWebsite, openWebsite } from './navigation.mjs'
+import { existingWebsite, openWebsite } from './navigation.mjs'
 
 function running(digest) {
   const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
@@ -108,7 +108,7 @@ export async function draftFlow({
     const selectWebsite = (name) => openWebsite(page, name)
     const create = async (name) => {
       await page.goto(editor.path)
-      await createWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
+      await existingWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
       await selectWebsite(name)
       await button(page, 'Edit personal draft').click()
     }

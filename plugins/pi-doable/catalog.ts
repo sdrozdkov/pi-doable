@@ -90,13 +90,6 @@ export function identifier(brief: Static<typeof Brief>) {
     .slice(0, 48).replace(/-$/, '')
 }
 
-export function createWebsite(repo: string, brief: Static<typeof Brief>, person: PersonId) {
-  return scaffold(repo, brief, async (card, tree, base, run) => {
-    await commitShared(run, tree, base, `Create ${card.id}`, person)
-    return card
-  })
-}
-
 export class DesignFailure extends Error {}
 
 export async function scaffold<T>(repo: string, brief: Static<typeof Brief>,

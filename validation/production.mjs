@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
-import { createWebsite, openWebsite } from './navigation.mjs'
+import { existingWebsite, openWebsite } from './navigation.mjs'
 
 export async function draftFlow({
   previews: [participant, editor, viewer],
@@ -41,7 +41,7 @@ export async function draftFlow({
   }
   const publish = async (name, heading) => {
     await page.goto(editor.path)
-    await createWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
+    await existingWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
     await openWebsite(page, name)
     const base = head()
     await button(page, 'Edit personal draft').click()
