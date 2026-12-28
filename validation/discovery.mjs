@@ -208,4 +208,85 @@ export async function discover({ page, role, url, member, server, ctx, workspace
   await create.press('Enter')
   await page.getByText('Private generation is unavailable in chat.').waitFor()
   console.log('PASS leave brief: dismiss, Cancel, confirm')
+  await rename(page, phone, url)
+  await archive(page, phone, url, server, ctx, workspace, thing, member)
+}
+
+async function rename(page, phone, url) {
+  for (const tab of [phone, page]) {
+    if (tab === page) await tab.goto(url)
+    else await tab.reload()
+    await tab.getByRole('button', { name: 'Actions for Studio · city' }).click()
+    const rename = tab.getByRole('menuitem', { name: 'Rename', exact: true })
+    if (tab === phone) {
+      assert.equal(await rename.count(), 0)
+      await tab.keyboard.press('Escape')
+      continue
+    }
+    const stale = await page.context().newPage()
+    await stale.goto(url)
+    await stale.getByRole('button', { name: 'Actions for Studio · city' }).waitFor()
+    await rename.press('Enter')
+    await tab.getByLabel('Display name').fill('Downtown')
+    await tab.getByRole('button', { name: 'Save name' }).click()
+    await tab.getByRole('button', { name: 'Open Downtown · city' }).waitFor()
+    await stale.getByRole('button', { name: 'Actions for Studio · city' }).click()
+    stale.once('dialog', dialog => dialog.accept())
+    await stale.getByRole('menuitem', { name: 'Archive website' }).click()
+    await stale.getByText(/Website changed.*Refresh/).waitFor()
+    await stale.close()
+    await tab.reload()
+    await tab.getByRole('button', { name: 'Open Downtown · city' }).click()
+    await tab.getByText('Website sessions', { exact: true }).click()
+    await tab.getByRole('button', { name: 'Studio', exact: true }).waitFor()
+    console.log('PASS renamed website retains session title after reload')
+  }
+}
+
+async function archive(page, phone, url, server, ctx, workspace, thing, member) {
+  const button = (tab, name) => tab.getByRole('button', { name, exact: true })
+  const menu = (tab, name) => tab.getByRole('menuitem', { name, exact: true })
+  const actions = 'Actions for Downtown · city'
+  await button(page, 'All websites').click()
+  for (const accept of [false, true]) {
+    await button(page, actions).click()
+    let message
+    page.once('dialog', async dialog => {
+      message = dialog.message()
+      await (accept ? dialog.accept() : dialog.dismiss())
+    })
+    await menu(page, 'Archive website').press('Enter')
+    assert.match(message, /Downtown.*city.*remain live/i)
+  }
+  await button(page, actions).waitFor({ state: 'hidden' })
+  for (const tab of [phone, page]) {
+    await tab.reload()
+    await button(tab, 'Open Studio · rural').waitFor()
+    assert.equal(await button(tab, actions).count(), 0)
+    await tab.getByLabel('Search websites').fill('city')
+    await tab.getByText('No matching websites.').waitFor()
+    await button(tab, 'Archived websites').click()
+    await button(tab, actions).click()
+    await menu(tab, 'Website sessions').waitFor()
+    if (tab === phone) {
+      assert.equal(await menu(tab, 'Restore website').count(), 0)
+      await menu(tab, 'Preview and releases').click()
+      await button(tab, 'Staging releases').click()
+      await tab.getByText('No releases recorded.').waitFor()
+    }
+  }
+  await server.host.root(async c => {
+    const sites = await c.get(Catalog.contract, { workspace, thing })
+    const { session } = (await sites.websiteSessions(c)).find(row => row.id === 'city')
+    const drafts = await c.get(Catalog.contract, { workspace: session, thing })
+    assert.equal((await drafts.sessionInfo(c)).name, 'Downtown')
+    assert.equal((await drafts.draft({ id: 'city' }, c)).copy.heading, 'Private title')
+  }, ctx, { principal: { kind: 'person', person: member.person, name: member.name } })
+  await menu(page, 'Restore website').click()
+  await button(page, 'Archived websites').waitFor({ state: 'hidden' })
+  await button(page, 'Open Downtown · city').waitFor()
+  await page.goto(url)
+  await page.reload()
+  await button(page, 'Open Downtown · city').waitFor()
+  console.log('PASS cancel, archive, reload, archived Viewer history, saved session draft and restore')
 }

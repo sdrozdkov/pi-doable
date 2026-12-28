@@ -25,9 +25,10 @@ type Manifest = {
 export function isReference(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 80 && /^[a-z0-9][a-z0-9.-]*$/.test(value)
 }
+export const label = (v: unknown) =>
+  typeof v === 'string' && v.length <= 80 && v.trim() && !/[\x00-\x1f]/.test(v)
+
 export function validate(m: Manifest, id: string) {
-  const label = (v: unknown) =>
-    typeof v === 'string' && v.length <= 80 && v.trim() && !/[\x00-\x1f]/.test(v)
   if (
     !m ||
     Object.keys(m).length !== 8 ||

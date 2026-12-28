@@ -12,7 +12,7 @@ import { draftLocation, editDraft, withDraftLock } from './drafts.ts'
 import { thumbnails, draftPreviews, previewLinkMs, sharedPreviews, PreviewCapacity, PageFailure } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
 import type { Context, Static } from '@earendil-works/pi-roam/v1'
-import { DesignFailure, adoptDesign, createWebsite, identifier, independentDesign, listWebsites, sharedCardRevision } from './catalog.ts'
+import { DesignFailure, adoptDesign, createWebsite, identifier, independentDesign, label, listWebsites, sharedCardRevision } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
   bool,
@@ -46,6 +46,13 @@ import {
 import { startPreview } from './gateway.ts'
 import { websites } from './plugin.ts'
 import { projectRole } from './project-role.ts'
+
+// Presentation only. Discovery still requires a valid shared manifest.
+const Identities = websites.thingValue(Catalog, 'identities', {
+  version: 1,
+  schema: arr(obj({ id: str(), name: str(), version: str(), archived: bool() })),
+  empty: [],
+})
 
 const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
@@ -256,13 +263,42 @@ export default defineFacet((host) => {
   const proposals = new Map<string, Static<typeof Brief>>()
   const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
   thingServer(host, Catalog, {
-    values: [FeedbackLog, ReleaseLog, Sessions],
+    values: [FeedbackLog, ReleaseLog, Sessions, Identities],
     implement: ({ self, caller, workspace, thing }) => {
       const things = self.get(Things, {})
       const gateway = self.get(Gateway, {})
       const people = self.get(People, {})
       const log = FeedbackLog.at(self, thing)
       const sessions = Sessions.at(self, thing)
+      const identities = Identities.at(self, thing)
+      async function catalogCards(repo: string) {
+        const cards = await listWebsites(repo)
+        const overrides = new Map(identities.value.value.map(row => [row.id, row]))
+        return cards.map(card => ({ ...card, ...overrides.get(card.id) }))
+      }
+      async function updateIdentity(
+        request: { id: string; version: string } & ({ name: string } | { action: 'confirmArchive' | 'restore' }),
+        ctx: Parameters<typeof identities.update>[1],
+      ) {
+        if (caller.kind !== 'person') throw denied()
+        const { id, version } = request
+        const repo = await access('createSite')
+        const card = (await catalogCards(repo)).find(site => site.id === id)
+        if (!card) throw denied()
+        const name = 'name' in request ? request.name.trim() : card.name
+        if (!label(name)) throw invalid('args', 'Enter a single-line website name.')
+        const archived = 'action' in request ? request.action === 'confirmArchive' : !!card.archived
+        const next = { id, name, archived, version: uuidv7() }
+        await access('createSite')
+        await identities.update(rows => {
+          const current = rows.find(row => row.id === id)
+          if ((current?.version ?? '') !== version || (card.version ?? '') !== version ||
+              ('action' in request && archived === !!current?.archived))
+            throw invalid('args', 'Website changed. Refresh and retry.')
+          return [...rows.filter(row => row.id !== id), next]
+        }, ctx)
+        return { ...card, ...next }
+      }
       const association = () => sessions.value.value.find((row) => row.session === workspace)
       // Existing general sessions keep their pre-redesign draft access.
       function requireDraftSite(id: string) {
@@ -668,9 +704,9 @@ export default defineFacet((host) => {
         select: async ({ name, id }) => {
           if ((id === undefined) === (name === undefined))
             throw invalid('args', 'Specify either an ID or a name.')
-          const cards = await listWebsites(await access('propose'))
+          const cards = await catalogCards(await access('propose'))
           const title = name?.trim().toLowerCase()
-          const matches = cards.filter((s) =>
+          const matches = cards.filter(s => !s.archived).filter((s) =>
             id !== undefined ? s.id === id : s.name.toLowerCase() === title,
           )
           if (matches.length > 1)
@@ -718,21 +754,21 @@ export default defineFacet((host) => {
               designSystem: site.designSystem, suggestedPins,
               checkpoint: row.checkpoint, assumptions: row.assumptions }
           }
-          const cards = row?.id ? await listWebsites(repo) : []
+          const cards = row?.id ? await catalogCards(repo) : []
           const card = cards.find((s) => s.id === row?.id)
           const selected = focus.get(key)
           return {
             project: process.env.PI_DOABLE_PROJECT as WorkspaceId,
             creating: !!row && !row.id,
             ...(row && !row.id && !row.owner && { confirmedOnly: true }),
-            ...(caller.kind === 'person' && selected !== row?.id && cards.some((s) => s.id === selected) && { selected }),
+            ...(caller.kind === 'person' && selected !== row?.id && cards.some((s) => !s.archived && s.id === selected) && { selected }),
             ...(row?.id && { id: row.id, name: card ? card.name : row.id }),
           }
         },
         startSession: async ({ id }, ctx) => {
           if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')
-          const site = id ? (await listWebsites(repo)).find((s) => s.id === id) : undefined
+          const site = id ? (await catalogCards(repo)).find((s) => s.id === id) : undefined
           if (id && !site) throw denied()
           // Use the native operation as this person, not a trusted server make.
           const place = await ctx.get(Workspace, { workspace: process.env.PI_DOABLE_PROJECT as WorkspaceId })
@@ -750,7 +786,11 @@ export default defineFacet((host) => {
           await access('browse')
           // A bound conversation always resumes its website. Temporary selection
           // still drives agent guidance and unbound catalog navigation.
-          return association()?.checkpoint ? '' : association()?.id ?? focus.get(key) ?? ''
+          const row = association()
+          if (row?.id) return row.checkpoint ? '' : row.id
+          const selected = focus.get(key)
+          return selected && !identities.value.value.some(site => site.id === selected && site.archived)
+            ? selected : ''
         },
         prepare: async ({ id }, ctx) => {
           if (caller.kind !== 'person') throw denied()
@@ -773,8 +813,11 @@ export default defineFacet((host) => {
             live.push('production')
           return { revision, changed, live }
         },
-        find: async ({ query }) =>
-          (await listWebsites(await access('browse'))).filter(matchesWebsite(query)),
+        find: async ({ query, includeArchived }) =>
+          (await catalogCards(await access('browse')))
+            .filter(site => includeArchived || !site.archived).filter(matchesWebsite(query)),
+        renameWebsite: updateIdentity,
+        archiveWebsite: updateIdentity,
         create: async (brief, ctx) => {
           if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')

@@ -77,6 +77,8 @@ export const Brief = obj({
   constraints: opt(str({ max: 240 })),
 })
 export const Card = obj({
+  archived: opt(bool()),
+  version: opt(str()),
   id: str(),
   name: str(),
   brand: str(),
@@ -204,7 +206,9 @@ export const Catalog = websites.thing('catalog', {
     prepare: method(obj({ id: str() }), Ticket),
     thumbnail: method(obj({ id: str(), revision: str() }), obj({ image: opt(str()), icon: opt(str()) })),
     discovery: method(obj({ id: str() }), obj({ revision: str(), changed: opt(str()), live: arr(str()) })),
-    find: method(obj({ query: str() }), arr(Card)),
+    find: method(obj({ query: str(), includeArchived: opt(bool()) }), arr(Card)),
+    archiveWebsite: method(obj({ id: str(), version: str(), action: union([lit('confirmArchive'), lit('restore')]) }), Card),
+    renameWebsite: method(obj({ id: str(), version: str(), name: str({ min: 1, max: 80 }) }), Card),
     create: method(Brief, Card),
     publishDesign: method(obj({ source: str({ max: 180000 }) }), Design),
     designSource: method(obj({ pin: str() }), str()),
@@ -268,7 +272,7 @@ export const Catalog = websites.thing('catalog', {
     },
     createSite: {
       label: messages.message('createSite'),
-      gives: ['propose', 'creationGuidance', 'generate', 'startSession', 'pending', 'create', 'shareFirst', 'adoptDesign'],
+      gives: ['propose', 'creationGuidance', 'generate', 'startSession', 'pending', 'create', 'renameWebsite', 'archiveWebsite', 'shareFirst', 'adoptDesign'],
       atLeast: participant,
       for: 'people',
     },
