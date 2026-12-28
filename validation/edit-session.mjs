@@ -132,7 +132,38 @@ export async function theme({server, ctx, maker}, tab, frame) {
   console.log('PASS native Pi Dark preference, controls visible, unchanged site geometry and colors')
 }
 
-export async function compare({ page, frame, paths, heading = 'River Week' }) {
+// Compare every illustration, not just the first visible card. Coordinates
+// are relative to main; the gallery uses a wide pane (no fit scaling).
+async function illustrations(view) {
+  return view.locator('main').evaluate(main => {
+    const origin = main.getBoundingClientRect()
+    return [...main.querySelectorAll('article svg')].map(svg => {
+      const { x, y, width, height } = svg.getBoundingClientRect()
+      const { fill, transform } = getComputedStyle(svg)
+      return [x - origin.x, y - origin.y, width, height, fill, transform,
+        svg.getAttribute('viewBox'), [...svg.children].map(shape => [shape.localName,
+          [...shape.attributes].map(a => [a.name, a.value]).sort()])]
+    })
+  })
+}
+
+async function compareGallery(frame, tab, galleryTab, width) {
+  const expected = await illustrations(tab)
+  assert.equal(expected.length, 200)
+  assert.ok(expected.every(([, , w, h]) => w > 0 && h > 0))
+  const actual = await illustrations(frame)
+  assert.equal(actual.length, expected.length)
+  expected.forEach((item, index) => assert.deepEqual(actual[index], item, `Illustration ${index}`))
+  console.log('PASS 200 illustrations, first and last boxes', expected[0].slice(0,4), expected.at(-1).slice(0,4))
+  if (process.env.REDESIGN_EVIDENCE !== '18-gallery' || process.env.GENERATION !== 'edit-gallery') return
+  for (const [view, page, label] of [[frame, galleryTab, 'widget'], [tab, tab, 'preview']]) {
+    await view.locator('main h2').first().evaluate(el => el.scrollIntoView({ block: 'start' }))
+    const clip = label === 'widget' ? await page.locator('[data-html-widgets-view]').boundingBox() : undefined
+    await page.screenshot({path:`../evidence/18/gallery-${label}-${width}.png`, clip, animations:'disabled'})
+  }
+}
+
+export async function compare({ page, frame, paths, heading = 'River Week', galleryTab }) {
   await page.getByRole('button', { name: 'Preview session draft', exact: true }).click()
   const link = page.getByRole('link', { name: 'Open session draft in new tab', exact: true })
   await link.waitFor({ timeout: 60000 })
@@ -153,6 +184,10 @@ export async function compare({ page, frame, paths, heading = 'River Week' }) {
       const w = await frame.locator('main').evaluate((el) => el.offsetWidth)
       await tab.setViewportSize({ width: w, height: 900 })
       assert.deepEqual(await geometry(frame), await geometry(tab))
+      if (galleryTab) {
+        assert.ok(width === 'Fit' ? w > 864 : w === Number(width))
+        await compareGallery(frame, tab, galleryTab, width)
+      }
       if (process.env.REDESIGN_EVIDENCE === '24' && process.env.PUBLISH_FLOW === 'disabled' && width === '390' && path === '/')
         await tab.screenshot({ path: '../evidence/24/preview.png', animations: 'disabled' })
       console.log('PASS Preview geometry', path, width, w)
@@ -340,4 +375,66 @@ export async function cost({call,start,session,worker,river,server,ctx,page,edit
       console.log('PASS concurrent session, version, kind, ms, bytes, retained',name,version,kind,elapsed,bytes,draft.retained)
     }))
   }
+}
+
+export async function sharedOpen(fixture, widget, shared) {
+  const {call,session,worker,current,workerAccess,maker,workspace,editorPage} = fixture
+  const {id} = shared
+  const open = where => call(where, 'editSession', {}, worker(where))
+  await workerAccess(session, false)
+  await assert.rejects(open(session))
+  await workerAccess(session, true)
+  assert.equal((await open(session)).widget, widget)
+  await widgetVersions({...fixture,widget}, 3)
+  await assert.rejects(call(session, 'reviewSelection'))
+  assert.deepEqual(await current(), shared)
+  const other = await call(workspace, 'startSession', {id}, maker)
+  const {version,copy} = await call(other, 'draft', {id})
+  await call(other, 'saveDraft', {id,version,copy:{...copy,heading:'Personal notebook'}})
+  const fresh = await open(other)
+  assert.ok(fresh.created && fresh.widget && fresh.widget !== widget)
+  const tab = await editorPage.context().newPage()
+  await tab.goto(fixture.widgetURL(other, fresh.widget))
+  await tab.frameLocator('iframe').getByRole('heading',{name:'River Assembly'}).waitFor()
+  await tab.close()
+  assert.equal((await call(other,'draft',{id})).copy.heading,'Personal notebook')
+  assert.deepEqual(await current(), shared)
+  console.log('PASS explicit shared open reuses v3; revoked and stale review denied; fresh Widget excludes Personal')
+
+  // Deliberately advance shared source in another session, then request Edit
+  // again. No revision in the original session should be necessary.
+  const scope = {id,sessionDraft:false}
+  const {candidate} = await call(other,'planApply',scope)
+  await call(other,'confirmApply',{...scope,candidate})
+  assert.equal((await open(session)).widget, widget)
+  await editorPage.locator('[data-html-widgets-view="4"]').waitFor()
+  await editorPage.frameLocator('[data-html-widgets-view] iframe').getByRole('heading',{name:'Personal notebook'}).waitFor()
+  const after = await current()
+  assert.equal(after.sharedBase,candidate)
+  assert.equal(after.checkpoint,undefined)
+  console.log('PASS changed Shared revision refreshes original Widget without a Session checkpoint')
+}
+
+export async function gallery(fixture) {
+  const {call, session, worker, river, widgetURL, editorPage, urlFor} = fixture
+  const home = Array.from({ length: 10 }, (_, i) => ({
+    kind: 'cards', id: 'basin' + i, heading: `Basin ${i + 1}`,
+    items: Array.from({ length: 20 }, (_, j) => ({
+      id: 'plate' + j, title: `Field plate ${i * 20 + j + 1}`, text: 'Mountain watershed survey.',
+    })),
+  }))
+  await call(session, 'generateSession', { ...river, home }, worker(session))
+  const started = Date.now()
+  const {widget,problem} = await call(session, 'editSession', {}, worker(session))
+  assert.ok(widget,problem)
+  console.log('Gallery Edit ms', Date.now() - started)
+  await widgetVersions({...fixture,widget}, 1)
+  const tab = await editorPage.context().newPage()
+  await tab.goto(widgetURL(session,widget))
+  const frame = tab.frameLocator('[data-html-widgets-view] iframe')
+  await frame.getByRole('heading',{name:'River Assembly'}).waitFor()
+  assert.equal(await frame.locator('main svg').count(), 200)
+  await editorPage.goto(urlFor(session))
+  await compare({page:editorPage,frame,paths:['/'],heading:'River Assembly',galleryTab:tab})
+  await tab.close()
 }

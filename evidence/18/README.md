@@ -93,3 +93,29 @@ One run with two validation slots. Retention is summed HTML only, not storage ov
 `edit-content` retained the independent writer’s version. An authorized snapshot request returned a stop/Preview explanation with no Widget to open and no retry recommendation; Personal and foreign sessions were still denied. Both typechecks, `operations` (16 PASS markers, substitute Compose and relay) and `iterate` (22, real Compose) passed. After sharing, replay refreshed the original authenticated tab without another checkpoint. Revocation still blocked Preview. Use the commands above without `REDESIGN_EVIDENCE`; the review replays used a 480 s limit for browser runs and 120 s for operations, with headless Chromium.
 
 This pass did not repeat `edit-limits`, the #14 baselines, the plugin suite or `DRAFTS=apply`. The earlier host constraints still apply: no supported Widget fullscreen/Escape restoration, conditional version write, private grant lifetime or pruning. A detected replacement stops refresh; there is still a race with independent native writes. The snapshot remains read-only and potentially stale.
+
+## Integration replay · Explicit open after sharing and in-budget illustrations
+
+Synthetic local Pi Roam 1.12.0 projects, Node 26.15.1, Docker CLI 24.0.2 / Compose 2.19.1, Git 2.50.1, headless Chromium 159.0.8154.6. Same dependencies and disposable setup as above. Replay code `fa375a5` on `4d0549b`; captures during that change, before the final worker guidance wording and, for the gallery, before the final reference lock recheck. No renderer, layout or fixture changes between captures and that commit. Native Editor, Participant and bound session worker; scripted Faux for chat, no model inference. Launch from the checkout root. These flags write **only** the new synthetic images linked below; omit `REDESIGN_EVIDENCE` to run without writing screenshots. No old captures replaced.
+
+```sh
+REDESIGN_EVIDENCE=18-shared GENERATION=edit timeout -k 10 420 sh validation/catalog.sh
+REDESIGN_EVIDENCE=18-gallery GENERATION=edit-gallery timeout -k 10 420 sh validation/catalog.sh
+GENERATION=operations timeout -k 10 420 sh validation/catalog.sh
+```
+
+**[Explicit chat open after Share first draft](shared.png).** The Editor closed Edit and confirmed initial sharing. The next explicit open, without a revision, returned the same native Widget at Version 3. Initial sharing changed the Git commit, not the Website tree. History remained 15,514 / 18,374 / 15,514 bytes (49,402 total), shared base unchanged, no Session checkpoint created. A correction authorized before sharing was refused afterwards, as were a new selection review and a worker open with access revoked. The retained frame can still highlight selections and show its old review hint; there is **no** checked selection or correction on the shared-only snapshot. The host limitations above still apply.
+
+In a fresh bound session the worker rendered **River Assembly**, not the Participant's separately saved Personal heading. Only after explicit confirmation of Apply changes in that session did the next open in the original session refresh the same Widget to Version 4 with the newly shared heading, again without a Session checkpoint. The separate operation replay substitutes Compose/relay; it checks stale completion denial, recognized shared source reaching the renderer and unrecognized source refusal, not visual output.
+
+**Fidelity.** The native `edit` run repeated all nine Home / Agenda / branded signup comparisons above (944 or 343 available, 390 and 768). Creation 12,440 ms; revision 13,456 ms including chat and browser. `edit-gallery` adds 10 sections of 20 illustrated cards on Home plus an Agenda route. The public Edit request took 6,460 ms after generation; the complete sanitized two-route Widget read back as **99,515 UTF-8 bytes**, including shell, selection metadata, embedded shapes and styles, one version. No external images or additional fonts required. The same Editor opened running Session Preview via the authenticated native launch. All three widths matched the existing text/geometry/style samples and **all 200** card vectors at each width: position relative to main, dimensions, fill, transform, viewBox and child shapes/attributes. No scaling at these pane widths. The captures show the first section; the assertions cover the final card too.
+
+| CSS px | Widget | Preview | First illustration width × height, CSS px | Last top, CSS px |
+|---|---|---|---|---|
+| 944 available | [Edit](gallery-widget-Fit.png) | [Preview](gallery-preview-Fit.png) | 365.375 × 118.734 | 31,889.703 |
+| 768 | [Edit](gallery-widget-768.png) | [Preview](gallery-preview-768.png) | 287.922 × 93.563 | 29,413.625 |
+| 390 | [Edit](gallery-widget-390.png) | [Preview](gallery-preview-390.png) | 309.219 × 100.484 | 59,012.641 |
+
+This measures the supported generated inline vector path, not arbitrary raster images, pixel equality or active behavior. **Plain starter: unsupported in Edit** (no recognized generated composition), not a comparison pass. Offline #14 candidates and the oversized #18 refusal are not counted.
+
+**Post-merge replay:** `effd4fc` (including `f299cbe`) repeated `GENERATION=edit-gallery` with screenshots disabled and exact **Preview session draft** → **Open session draft in new tab** selectors. All 600 vector comparisons and three geometry checks passed again, same dimensions and 99,515 bytes, 6,982 ms for Edit. Both typechecks passed. This replay did not repeat the chat flow or replace the captures above.
