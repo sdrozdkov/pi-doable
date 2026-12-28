@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
+import { seedWebsite } from '../plugins/pi-doable/test/seed.ts'
 import { existingWebsite, expectForbidden, openWebsite } from './navigation.mjs'
 
 export async function draftFlow({
@@ -89,7 +90,7 @@ export async function draftFlow({
   await button(a, 'Clear search').press('Enter')
   assert(await focused(search), 'Clearing a manual search should return focus to Search')
   const base = refs()
-  console.log('Website created')
+  console.log('Open Studio fixture ready')
   await server.host.root(
     async (c) => {
       const ref = await c.get(Catalog.contract, { workspace: a.workspace, thing })
@@ -210,10 +211,8 @@ export async function draftFlow({
     delay(3000).then(() => assert.fail('No Shared revision response to delay')),
   ])
   const previous = refs().slice(0, 8)
-  const other = await a.context.newPage()
-  await other.goto(a.path)
-  await existingWebsite(other, 'Summer Studio', 'A summer school')
-  await other.close()
+  // Advance HEAD while the older Review is in flight; no second Catalog visit needed.
+  await seedWebsite(process.env.PI_DOABLE_REPO, a.person, { name: 'Summer Studio', goal: 'A summer school' })
   const current = refs().slice(0, 8)
   assert.notEqual(previous, current)
   await button(b, 'Refresh').click()
@@ -236,11 +235,11 @@ export async function draftFlow({
   assert.notEqual(latest, current)
   const afterSameTab = `Based on ${previous} · Shared now ${latest}`
   await b.page.getByText(afterSameTab, { exact: true }).waitFor({ timeout: 3000 }).catch(async () => {
-    console.log('Expected after same-tab creation:', afterSameTab, 'got:', await revision.innerText())
-    throw Error('Missing newer Shared revision after creation')
+    console.log('Expected after same-tab switch:', afterSameTab, 'got:', await revision.innerText())
+    throw Error('Missing newer Shared revision after switch')
   })
   assert.equal(await heading(b).inputValue(), 'Still editing')
-  const afterCreate = refs()
+  const afterSwitch = refs()
   const closed = b.ws.waitForEvent('close', { timeout: 5000 })
   await store.unsetRole({ workspace, party: { kind: 'person', person: b.person }, caller: by }, ctx)
   await closed
@@ -288,7 +287,7 @@ export async function draftFlow({
   await restart()
   await a.page.goto(a.path)
   await launch(a, 'Ink on paper')
-  assert.equal(refs(), afterCreate)
+  assert.equal(refs(), afterSwitch)
   const parallel = { page: await a.context.newPage(), context: a.context }
   await parallel.page.goto(b.path)
   await launch(parallel, 'Open Studio')
@@ -301,7 +300,7 @@ export async function draftFlow({
   )
 
   // A synthetic starter with a render failure on cold start. Only change the
-  // disposable test host's template; creation and launch use native actions.
+  // disposable test host's template; seed the Website, then launch through the UI.
   const broken = join(fixtureRoot, 'broken-starter')
   cpSync(process.env.PI_DOABLE_STARTER, broken, {
     recursive: true,
