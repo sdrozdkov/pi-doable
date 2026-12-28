@@ -60,7 +60,8 @@ it('finds every version by Brand including @, preferring exact pins over Brand n
     try {
       const workspace = agent.workspace
       const store = await thingsStore(server.host, context)
-      const by = { kind: 'person' as const, ...await owner(server, context) }
+      const principal = await owner(server, context)
+      const by = { kind: 'person' as const, person: principal.person }
       const repo = join(server.home, 'designs')
       execFileSync('git', ['init', '-q', repo])
       Object.assign(process.env, { PI_DOABLE_PROJECT: workspace, PI_DOABLE_REPO: repo })
@@ -76,7 +77,7 @@ it('finds every version by Brand including @, preferring exact pins over Brand n
           const source = JSON.stringify({ ...sample, pin, brand })
           await ref.publishDesign!({ reviewedRights: true, source }, c)
         }
-      }, context, { principal: by })
+      }, context, { principal })
       const code = `const catalog = ${JSON.stringify(thing)}
         const lookup = async query => (await tools.doable__sites__catalog__designs({catalog, query})).map(d => d.pin).sort()
         return JSON.stringify([await lookup('Studio@Home'), await lookup('studio@1.0.0')])`
