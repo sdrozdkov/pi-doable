@@ -1,6 +1,16 @@
 import { createWebsite } from './navigation.mjs'
 import assert from 'node:assert/strict'
 
+async function dismissUnsavedWarning(trigger) {
+  let warned = false
+  trigger.page().once('dialog', async (dialog) => {
+    warned = /unsaved/i.test(dialog.message())
+    await dialog.dismiss()
+  })
+  await trigger.click()
+  return warned
+}
+
 export async function websiteSessions({ page, url, restart }) {
   await page.goto(url)
   await page.getByRole('button', { name: 'New website', exact: true }).click()
@@ -39,25 +49,15 @@ export async function websiteSessions({ page, url, restart }) {
   await edit.click()
   const headline = page.getByLabel('Headline', { exact: true })
   await headline.fill('Still typing')
-  let warned = false
-  page.once('dialog', async (dialog) => {
-    warned = /unsaved/i.test(dialog.message())
-    await dialog.dismiss()
-  })
-  await page.getByRole('button', { name: 'New website', exact: true }).click()
+  const warned = await dismissUnsavedWarning(page.getByRole('button', { name: 'New website', exact: true }))
   assert(warned, 'navigation should warn about unsaved copy')
   assert.equal(await headline.inputValue(), 'Still typing')
   const rail = page.getByRole('navigation', { name: 'Websites in Team' })
   await rail.getByText('Websites', { exact: true }).click()
   await rail.getByText('Studio · studio', { exact: true }).click()
   const active = page.url()
-  let archiveWarning = false
-  page.once('dialog', async dialog => {
-    archiveWarning = /unsaved/i.test(dialog.message())
-    await dialog.dismiss()
-  })
   await rail.getByRole('button', { name: 'Actions for Studio', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Archive', exact: true }).click()
+  const archiveWarning = await dismissUnsavedWarning(page.getByRole('menuitem', { name: 'Archive', exact: true }))
   assert(archiveWarning, 'Archive of active session must warn before discarding unsaved copy')
   assert.equal(page.url(), active)
   assert.equal(await headline.inputValue(), 'Still typing')
@@ -73,21 +73,11 @@ export async function websiteSessions({ page, url, restart }) {
   const grouped = rail.getByRole('link', { name: 'Original concept', exact: true })
   await grouped.waitFor()
   assert.equal(await headline.inputValue(), 'Still typing')
-  let guarded = false
-  page.once('dialog', async dialog => {
-    guarded = /unsaved/i.test(dialog.message())
-    await dialog.dismiss()
-  })
-  await grouped.click()
+  const guarded = await dismissUnsavedWarning(grouped)
   assert(guarded, 'native grouped session links guard unsaved copy')
   assert.equal(await headline.inputValue(), 'Still typing')
   const close = page.getByRole('button', { name: 'Close', exact: true })
-  let discard = false
-  page.once('dialog', async dialog => {
-    discard = /unsaved/i.test(dialog.message())
-    await dialog.dismiss()
-  })
-  await close.click()
+  const discard = await dismissUnsavedWarning(close)
   assert(discard, 'Close warns before discarding unsaved copy')
   assert.equal(await headline.inputValue(), 'Still typing')
   page.once('dialog', dialog => dialog.accept())
