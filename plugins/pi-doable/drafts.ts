@@ -6,6 +6,11 @@ import type { DraftChange } from './contract.ts'
 import { git, listWebsites } from './catalog.ts'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+// The first request exists before a collision-free website ID has been chosen.
+export function firstRequest(repo: string, workspace: WorkspaceId, person: PersonId) {
+  return digest(JSON.stringify([resolve(repo), process.env.PI_DOABLE_PROJECT, workspace, person]))
+}
+
 export function draftLocation(repo: string, workspace: WorkspaceId, person: PersonId, id: string) {
   if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw Error('Bad website')
   // A website editing session is scoped more narrowly than a shared chat.

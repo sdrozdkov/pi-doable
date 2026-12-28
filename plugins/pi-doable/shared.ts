@@ -249,7 +249,12 @@ export async function draftPreviews(repo: string) {
             headers: { authorization: route.authorization, accept: 'text/html' },
             redirect: 'error', signal: AbortSignal.timeout(10000),
           })
-          if (!reply.ok || !(await reply.text()).includes('<h1')) throw new PageFailure('Page failed validation')
+          if (!reply.ok) {
+            await reply.body?.cancel()
+            if (reply.headers.get('x-preview-source') !== 'app') throw Error('Relay unavailable')
+            throw new PageFailure('Page failed validation')
+          }
+          if (!(await reply.text()).includes('<h1')) throw new PageFailure('Page failed validation')
         }
       } finally {
         await drafts.release(dir)

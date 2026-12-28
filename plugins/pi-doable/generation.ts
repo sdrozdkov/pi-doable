@@ -5,7 +5,7 @@ import { stageWorkspace } from './workspace.ts'
 import type { PersonId, WorkspaceId, Static } from '@earendil-works/pi-roam/v1'
 import type { Generation } from './contract.ts'
 import { identifier, scaffold, git, listWebsites } from './catalog.ts'
-import { draftLocation } from './drafts.ts'
+import { draftLocation, firstRequest } from './drafts.ts'
 import { commitTree } from './git.ts'
 import { compose } from './compose.ts'
 
@@ -21,7 +21,9 @@ export async function generate(repo: string, session: WorkspaceId, person: Perso
     id = stem.slice(0, 48 - suffix.length).replace(/-$/, '') + suffix
   }
   return scaffold(repo, { ...brief, id }, async ({ id }, tree, base, run) => {
-    const request = draftLocation(repo, session, person, id).key
+    // The creation lock and Pi binding check exclude saved drafts. Replacing
+    // this person's pending ref also reconciles a retry with a different ID.
+    const request = firstRequest(repo, session, person)
     const site = await run('rev-parse', `${tree}:sites/${id}`)
     await check(site, ['/', ...input.pages.map(page => '/' + page.slug)])
     const checkpoint = await run(...commitTree(person), tree, '-p', base, '-m', `First draft of ${id} (${request})`)
@@ -36,9 +38,11 @@ export async function generate(repo: string, session: WorkspaceId, person: Perso
 // preserve intervening websites and rebuild their workspace importer list.
 export async function shareFirst(repo: string, session: WorkspaceId, person: PersonId,
   id: string, checkpoint: string, authorize: () => Promise<void>) {
-  const request = draftLocation(repo, session, person, id).key
-  if (await git(repo, ['rev-parse', `refs/doable/first/${request}`]) !== checkpoint)
-    throw Error('Checkpoint changed')
+  const ref = `refs/doable/first/${firstRequest(repo, session, person)}`
+  const saved = await git(repo, ['for-each-ref', '--format=%(objectname)', ref])
+  // Before request-scoped recovery, bound drafts used the website-specific key.
+  const current = saved || await git(repo, ['rev-parse', `refs/doable/first/${draftLocation(repo, session, person, id).key}`])
+  if (current !== checkpoint) throw Error('Checkpoint changed')
   const base = await git(repo, ['rev-parse', 'HEAD'])
   const path = `sites/${id}`
   if (await git(repo, ['ls-tree', base, path])) {
