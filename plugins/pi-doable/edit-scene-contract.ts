@@ -1,4 +1,4 @@
-import { arr, int, lit, obj, oneOf, opt, str, ThingId, union, type Static } from '@earendil-works/pi-roam/v1'
+import { arr, checkValue, int, lit, obj, oneOf, opt, str, ThingId, union, type Static } from '@earendil-works/pi-roam/v1'
 
 export const EditIdentity = obj({
   pane: ThingId, widget: ThingId, version: int({ min: 1 }), checkpoint: str({ pattern: '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' }),
@@ -31,6 +31,7 @@ const svgProps = {
 }
 export const EDIT_SVG_PROPS: readonly (keyof typeof svgProps)[] = Object.keys(svgProps) as (keyof typeof svgProps)[]
 export const EditSvg = obj(svgProps)
+export const validEditSvgProps = (value: unknown): value is Static<typeof EditSvg> => checkValue(EditSvg, value) === undefined
 export const EditNode = union([
   obj({ tag: lit('text'), text: str({ max: 500 }), field: opt(obj({ key, label, limit: int({ min: 0, max: 500 }) })) }),
   obj({

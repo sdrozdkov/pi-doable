@@ -90,8 +90,44 @@ it('can retry a transient scene read at the same authorized identity without ren
   const identity = { widget: saved.widget, pane: saved.pane, version: before.edit.version, checkpoint: before.checkpoint }
   const read = () => call(person, async ctx => (await ctx.get(Catalog.contract, { workspace, thing: catalog })).editScene!(identity, ctx))
   await assert.rejects(read(), { code: 'doable.sites.edit-scene-retry', message: 'Could not read the current Edit scene. Try reading it again.' })
-  assert.equal((await read()).pages[0].route, '/')
+  const scene = await read()
+  assert.equal(scene.pages[0].route, '/')
+  const schedule = scene.pages[1].nodes
+  const row = schedule.find(node => node.tag === 'li' && node.block?.key === 'section.times.item.morning')
+  assert.ok(row && row.tag !== 'text')
+  assert.ok(row.children.map(at => schedule[at]).some(node => node.tag === 'text' && node.field?.key === 'section.times.morning.text'))
   const after = await info()
   assert.equal(after.edit?.version, identity.version)
   assert.equal(after.checkpoint, identity.checkpoint)
+})
+
+it('keeps a valid read-only Shared snapshot when the unused native scene would exceed its budget', async t => {
+  const pages = Array.from({ length: 6 }, (_, page) => ({ slug: `page-${page}`, title: `Page ${page}`,
+    sections: Array.from({ length: 20 }, (_, section) => ({ id: `section-${'s'.repeat(63)}-${section}`,
+      kind: 'schedule', heading: `Schedule ${section}`, items: Array.from({ length: 20 }, (_, item) => ({
+        id: `item-${'i'.repeat(66)}-${item}`, title: `Slot ${item}`, text: 'R'.repeat(310) + ` #${item}`,
+      })) })) }))
+  const input = { ...smallDraft, pages }
+  const nav = `<nav><a>Home</a>${pages.map(page => `<a>${page.title}</a>`).join('')}</nav>`
+  const ssr = [
+    `<main class="brand-surface">${nav}<header class="hero"><h1>River School</h1><div><p>Learn from local rivers</p><a class="brand-action">View details</a></div></header></main>`,
+    ...pages.map(page => `<main class="brand-surface">${nav}<h1>${page.title}</h1>${page.sections.map(section =>
+      `<section id="${section.id}"><h2>${section.heading}</h2><ol>${section.items.map(item =>
+        `<li><strong>${item.title}</strong>${item.text}</li>`).join('')}</ol></section>`).join('')}</main>`),
+  ]
+  const { workspace, catalog, person, call, edit, info } = await sceneFixture(t, { input, pages: ssr })
+  assert.match((await edit()).problem ?? '', /Edit scene too large/)
+  const before = await info()
+  assert.ok(before.id && before.checkpoint)
+  await call(person, async ctx => (await ctx.get(Catalog.contract, { workspace, thing: catalog })).shareFirst!({
+    id: before.id!, checkpoint: before.checkpoint!,
+  }, ctx))
+  const shared = await edit()
+  assert.equal(shared.problem, undefined)
+  assert.ok(shared.pane && shared.widget)
+  assert.equal(await call(person, async ctx => (await ctx.get(WidgetKind.contract,
+    { workspace, thing: shared.widget as WidgetId })).newest!.value.version), 1)
+  await assert.rejects(call(person, async ctx => (await ctx.get(Catalog.contract, { workspace, thing: catalog })).editScene!({
+    pane: shared.pane!, widget: shared.widget!, version: 1, checkpoint: before.checkpoint!,
+  }, ctx)), { code: 'forbidden' })
 })
