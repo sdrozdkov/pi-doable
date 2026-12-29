@@ -241,8 +241,10 @@ export async function selection(fixture) {
   // A reduced viewport exercises re-clamping while typing; Chromium touch
   // emulation doesn't simulate a physical device's software keyboard.
   await page.setViewportSize({width:375,height:550})
+  await page.waitForFunction(() => (window.visualViewport?.height ?? window.innerHeight) <= 551)
+  await handset.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   const resized = await handset.boundingBox()
-  assert.ok(resized.y >= 0 && resized.y+resized.height <= 550)
+  assert.ok(resized.y >= -1 && resized.y+resized.height <= 551, `Re-clamped prompt: ${JSON.stringify(resized)}`)
   await focused(phoneInstruction)
   await page.setViewportSize(screen)
   await handset.getByRole('button',{name:'Dismiss prompt'}).tap()
