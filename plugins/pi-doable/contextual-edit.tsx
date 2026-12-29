@@ -2,7 +2,7 @@ import { createElement, Fragment, useEffect, useLayoutEffect, useRef, useState }
 import type { CSSProperties, KeyboardEvent as KeyEvent, MouseEvent as ClickEvent, ReactNode } from 'react'
 import { PluginError, type Static } from '@earendil-works/pi-roam/v1'
 import { createPortal, ErrorLine, useAction, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
-import { EDIT_CLASSES, EDIT_INERT_ROLES, EDIT_SCENE_READ_RETRY, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS,
+import { EDIT_CLASSES, EDIT_INERT_ROLES, EDIT_SCENE_READ_RETRY, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS, validEditSvgProps,
   type Catalog, type EditIdentity, type EditScene } from './contract.ts'
 import styles from './contextual-edit.module.css'
 import { layoutEditPage, placeEditControl } from './edit-layout.ts'
@@ -28,7 +28,6 @@ const tags = new Set<string>(EDIT_TAGS)
 const classes = new Set<string>(EDIT_CLASSES)
 const roles = new Set<string>(EDIT_INERT_ROLES)
 const svgTags = new Set<string>(EDIT_SVG_SHAPES)
-const plain = /^[0-9., MQTVHZ]+$|^(none|currentColor)$/
 const siteChrome = `
 [data-edit-field]{cursor:text;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 [data-edit-block]{cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -347,9 +346,9 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
     if (node.className && classes.has(node.className)) attrs.className = node.className
     if (node.node && roles.has(node.node)) attrs['data-node'] = node.node
     if (node.tag === 'svg') { attrs.viewBox = '0 0 160 52'; attrs['aria-hidden'] = true }
-    if (svgTags.has(node.tag) && node.svg) for (const key of EDIT_SVG_PROPS) {
+    if (svgTags.has(node.tag) && node.svg && validEditSvgProps(node.svg)) for (const key of EDIT_SVG_PROPS) {
       const value = node.svg[key]
-      if (typeof value === 'string' && plain.test(value)) attrs[key] = value
+      if (value !== undefined) attrs[key] = value
     }
     if (node.block) {
       const target = node.block
