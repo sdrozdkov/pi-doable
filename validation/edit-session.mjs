@@ -230,6 +230,10 @@ export async function limits({
   console.log('PASS 1600 illustrations and escaped copy refused')
   for (const device of [editorPage,page]) {
     await device.goto(urlFor(session))
+    await device.getByRole('textbox').waitFor()
+    const disclosure = device.getByText(/Current and future session readers and agents/)
+    assert.ok(await disclosure.isVisible())
+    assert.equal(await disclosure.locator('..').getByRole('button').count(),0)
     const rail = await options(device)
     assert.equal(await rail.getByRole('button',{name:'Show Edit'}).count(),0)
     await rail.getByRole('button',{name:'Share first draft'}).waitFor()
