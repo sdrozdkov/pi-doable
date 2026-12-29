@@ -30,6 +30,7 @@ import {
   checkValue,
   callerKeyOf,
   defineFacet,
+  json,
   forbidden,
   method,
   opt,
@@ -49,7 +50,7 @@ import { snapshot, EditFailure } from './edit.ts'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
-  Catalog, EditPane,
+  Catalog, EditPane, EditIdentity, EditScene,
   Generation,
   RevisionInput,
   Checkpoint,
@@ -111,6 +112,16 @@ function draftBelongsToSessionOrPerson(row: { sessionDraft?: boolean; owner?: Pe
   return row.sessionDraft || row.owner === person
 }
 
+// Only the current scene for a native Edit pane, never another version history.
+const SceneBinding = obj({
+  identity: EditIdentity, project: WorkspaceId, session: WorkspaceId, catalog: ThingId, site: str(),
+})
+const EditScenes = websites.table('edit-scenes', {
+  version: 1,
+  columns: { pane: ThingId, binding: json(SceneBinding, { version: 1 }), scene: json(EditScene, { version: 1 }) },
+  key: ['pane'],
+})
+
 // Server-only singleton: the listener and its permission reader must outlive a page hold.
 const Gateway = websites.local('gateway', {
   version: 1,
@@ -120,6 +131,8 @@ const Gateway = websites.local('gateway', {
       obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str(), shared: bool() })) }),
       obj({ html: opt(str()), failure: opt(str()), pageFailed: opt(bool()) }),
     ),
+    readScene: method(SceneBinding, obj({ scene: opt(EditScene) })),
+    clearScene: method(obj({ pane: ThingId })),
     issue: method(
       obj({
         person: PersonId,
@@ -148,6 +161,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
   const reviews = new Confirmations<{ selection: Static<typeof Selection>; purpose: ReviewPurpose }>()
   host.serve(Gateway, (_, self) => {
     const things = self.get(Things, {})
+    const scenes = self.table(EditScenes)
     const listener = self.open(
       async () => {
         const {
@@ -212,6 +226,11 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           return { failure: unavailable }
         }
       },
+      readScene: (binding, ctx) => self.tx(async tx => {
+        const row = await tx.get(scenes, { pane: binding.identity.pane })
+        return row && isDeepStrictEqual(row.binding, binding) ? { scene: row.scene } : {}
+      }, ctx),
+      clearScene: ({ pane }, ctx) => self.tx(tx => { tx.delete(scenes, { pane }); return null }, ctx),
       issue: async ({ person, workspace, thing, site, draft, sessionDraft, checkpoint, target }) => {
         const runtime = listener.value
         if (!runtime) throw denied()
@@ -331,7 +350,12 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
   const images = thumbnails()
   const focus = new Map<string, string>()
   const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
-  thingServer(host, EditPane, { implement: () => ({}) })
+  thingServer(host, EditPane, {
+    implement: () => ({}),
+    deleted: async (pane, ctx) => {
+      await (await ctx.get(Gateway, {})).clearScene({ pane }, ctx)
+    },
+  })
   thingServer(host, Catalog, {
     values: [FeedbackLog, ReleaseLog, Sessions, Identities, AppliedModels],
     implement: ({ self, caller, workspace, thing }) => {
@@ -542,6 +566,41 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         const base = await sharedCardRevision(repo, id)
         const input = await modelAt(repo, id, base)
         if (input) return { base, input }
+      }
+      // This is also the server-local authority check for contextual actions.
+      // Identity from the browser is only a condition, not proof of visibility or intent.
+      async function readEditScene(identity: Static<typeof EditIdentity>, ctx: Parameters<typeof sessions.update>[1]): Promise<Static<typeof EditScene>> {
+        if (caller.kind !== 'person' || ctx.principal?.kind !== 'person' || ctx.principal.person !== caller.person) throw denied()
+        const { pane, widget, checkpoint, version } = identity
+        const callerKey = callerKeyOf(caller)
+        function bound() {
+          const row = association()
+          if (!row?.sessionDraft || !row.id || !row.project || row.project !== process.env.PI_DOABLE_PROJECT ||
+              row.checkpoint !== checkpoint || row.rendered !== checkpoint || row.pane !== pane ||
+              row.widget !== widget || row.editVersion !== version) throw denied()
+          return { identity, project: row.project, session: workspace, catalog: thing, site: row.id }
+        }
+        const binding = bound()
+        const checkAccess = async () => {
+          await access('editDraft')
+          const [member, surface, view] = await Promise.all([
+            things.answerOf({ workspace, thing: workspace, callerKey }, ctx),
+            things.answerOf({ workspace, thing: widget, callerKey }, ctx),
+            things.answerOf({ workspace, thing: pane, callerKey }, ctx),
+          ])
+          if (!projectRole(member, 'participant') || surface?.depth !== 0 || surface.kind !== WidgetKind.name ||
+              !surface.ticks.includes('read') || view?.depth !== 0 || view.kind !== EditPane.name ||
+              !view.ticks.includes('read')) throw denied()
+        }
+        await checkAccess()
+        const ref = await ctx.get(WidgetKind.contract, { workspace, thing: widget as WidgetId })
+        if (ref.newest?.value.version !== version) throw denied()
+        const { scene } = await gateway.readScene(binding, ctx)
+        if (!scene) throw denied()
+        await checkAccess()
+        if (ref.newest?.value.version !== version || !isDeepStrictEqual(bound(), binding)) throw denied()
+        ctx.abortSignal?.throwIfAborted()
+        return scene
       }
       async function render(requested: string | undefined, ctx: Parameters<typeof sessions.update>[1], correction = false) {
         const tick = correction ? 'editDraft' : 'propose'
@@ -1126,6 +1185,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           if (caller.kind !== 'person') throw denied()
           return firstDraft(input, ctx, caller.person)
         },
+        editScene: readEditScene,
         editSession: ({ checkpoint }, ctx) => render(checkpoint, ctx),
         saveCorrection: async ({ selection: reviewed, proposal }, ctx) => {
           consume(reviewed, 'correction')
