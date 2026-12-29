@@ -2,7 +2,7 @@ import { matchesWebsite } from './search.ts'
 import { WebsiteSummary } from './discovery.tsx'
 import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
 import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
-import { refreshWebsites, useDesignReturn, WebsiteRail, SessionDisclosure, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
+import { refreshWebsites, useDesignReturn, WebsiteRail, SessionDisclosure, SessionEdit, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
 import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
 import { PreviewLink, startPreviewRequest, type PreparedPreview } from './preview-link.tsx'
@@ -47,8 +47,7 @@ export default defineFacet((_, self) => {
     title: messages.message('edit'), icon: AddIcon,
     views: [{ id: EditView, title: messages.message('edit'), area: 'main', keepMounted: true, read: [],
       route: editRoute,
-      component: (pane: ThingViewProps<typeof EditPane, readonly [], string>) =>
-        <SessionHint workspace={pane.workspace} pane={pane} />,
+      component: SessionEdit,
     }],
   })
   thingPage(self, Catalog, {

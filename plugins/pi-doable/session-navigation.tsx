@@ -56,19 +56,27 @@ export function SessionDisclosure() {
     generated content and retained Widget versions. Session writers may replace Edit; access to history can outlast membership changes. Don’t include secrets or private material.</span>
 }
 
-type Surface = { rail?: boolean; pane?: ThingViewProps<typeof EditPane, readonly [], string> }
-export function SessionHint({ workspace, pane, rail }: { workspace: WorkspaceId } & Surface) {
+type CatalogSession = Omit<ThingViewProps<typeof Catalog>, 'route'>
+type SessionData = CatalogSession & { info: Static<typeof SessionInfo> }
+type SessionSlot = {
+  fallback?: React.ReactNode
+  children: (session: SessionData) => React.ReactNode
+}
+
+function SessionLookup({ workspace, fallback, children }: SessionSlot & { workspace: WorkspaceId }) {
   const list = useThings(workspace, { kind: Catalog })
   const row = list.kind === 'ready' ? list.rows.at(-1) : undefined
   const thing = row && idOf(Catalog, row)
   const hold = useThing(Catalog, workspace, thing, [])
+  if (list.kind === 'ready' && !row) return null
   return hold.kind === 'ready' && thing ? (
-    <Hint rail={rail} pane={pane} key={workspace} held={hold.held} workspace={workspace} thing={thing} />
-  ) : rail || (list.kind === 'ready' && !row) ? null : <SessionDisclosure />
+    <SessionDetails key={workspace} held={hold.held} workspace={workspace} thing={thing} fallback={fallback}>
+      {children}
+    </SessionDetails>
+  ) : fallback
 }
 
-function Hint({ held, workspace, thing, pane, rail }: Omit<ThingViewProps<typeof Catalog>, 'route'> & Surface) {
-  const open = useGuardedLink()
+function SessionDetails({ held, workspace, thing, fallback, children }: CatalogSession & SessionSlot) {
   const action = useAction(held)
   const checkpoint = useWatch(held.can.browse?.draftVersion)
   const ready = useWatch(held.can.browse?.privateReady)
@@ -83,49 +91,21 @@ function Hint({ held, workspace, thing, pane, rail }: Omit<ThingViewProps<typeof
     })
     return () => { current = false }
   }, [!!held.can.browse, bound, ready, version, checkpoint])
-  const project = useWorkspace(info?.checkpoint ? info.project : undefined, [])
+  return info && held.can.browse ? children({ held, workspace, thing, info }) : fallback
+}
+
+export function SessionHint({ workspace }: { workspace: WorkspaceId }) {
+  return <SessionLookup workspace={workspace} fallback={<SessionDisclosure />}>
+    {session => <ComposerHint {...session} />}
+  </SessionLookup>
+}
+
+function ComposerHint({ workspace, info }: SessionData) {
   useEffect(() => {
-    if (rail || pane || !info?.creating || info.confirmedOnly || !held.can.browse) return
+    if (!info.creating || info.confirmedOnly) return
     creations.add(workspace)
     return () => { creations.delete(workspace) }
-  }, [workspace, info?.creating, info?.confirmedOnly, !!held.can.browse])
-  if (!info || !held.can.browse) return rail ? null : <SessionDisclosure />
-  const website = (
-    <button onClick={() => open({ kind: 'thing', workspace, thing })}>
-      {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
-    </button>
-  )
-  const draft = info.id && info.checkpoint && held.can.createSite && held.can.editDraft &&
-    project.kind === 'ready' && project.held.can.request
-  if (pane) {
-    const { route } = pane
-    if (!pane.held.can.read || !info.edit?.widget || info.edit.pane !== pane.thing) return <>Edit unavailable. Check the sidebar for Preview.</>
-    return <section aria-label="Website Edit" className={styles.editPane}>
-      <div className={styles.editTools}>
-        {draft && info.sessionDraft ? <>
-          {route.inner.length ? <small>History · read-only</small> : <SelectionReview held={held} workspace={workspace} checkpoint={info.checkpoint!}
-            widget={info.edit.widget as WidgetId} version={info.edit.version} />}
-          <DraftPreview held={held} id={info.id!} sessionDraft />
-          <details><summary title="Draft details and sharing" aria-label="Draft details and sharing">•••</summary>
-            <FirstDraft held={held} id={info.id!} info={info} />
-          </details>
-        </> : info.checkpoint ? <small>Draft controls unavailable.</small> : <><small>Shared Edit is read-only.</small>{website}</>}
-      </div>
-      <HostedView target={{kind:'thing', workspace, thing:info.edit.widget}} view={WidgetView}
-        piece={route.inner} onPiece={(piece, how) => how === 'push' ? route.go('',piece) : route.replace('',piece)} />
-    </section>
-  }
-  if (rail) return <>
-    {info.id && (!info.checkpoint || info.sharedBase) && website}
-    {draft && <details key={workspace + info.id}>
-      <summary>{info.sessionDraft ? 'Session' : 'Personal'} draft · Preview{!info.sharedBase && ' & share'}</summary>
-      <div className={styles.draftOptions}>
-        {info.edit?.pane && <button onClick={() => open({kind:'thing',workspace,thing:info.edit!.pane!})}>Show Edit</button>}
-        <DraftPreview held={held} id={info.id!} sessionDraft={info.sessionDraft} />
-        <FirstDraft held={held} id={info.id!} info={info} />
-      </div>
-    </details>}
-  </>
+  }, [workspace, info.creating, info.confirmedOnly])
   return info.creating || info.id ? <div className={styles.disclosure}>
     {info.creating && <span>{info.confirmedOnly
       ? 'To create a website, choose Websites → Show more → New. Your work stays in this older session.'
@@ -137,6 +117,63 @@ function Hint({ held, workspace, thing, pane, rail }: Omit<ThingViewProps<typeof
     </span>}{' '}
     <SessionDisclosure />
   </div> : null
+}
+
+function useSessionNavigation({ workspace, held, thing, info }: SessionData) {
+  const open = useGuardedLink()
+  const project = useWorkspace(info.checkpoint ? info.project : undefined, [])
+  const website = (
+    <button onClick={() => open({ kind: 'thing', workspace, thing })}>
+      {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
+    </button>
+  )
+  const draft = info.id && info.checkpoint && held.can.createSite && held.can.editDraft &&
+    project.kind === 'ready' && project.held.can.request
+  return { open, website, draft }
+}
+
+function SessionSidebar(session: SessionData) {
+  const { workspace, held, info } = session
+  const { open, website, draft } = useSessionNavigation(session)
+  return <>
+    {info.id && (!info.checkpoint || info.sharedBase) && website}
+    {draft && <details key={workspace + info.id}>
+      <summary>{info.sessionDraft ? 'Session' : 'Personal'} draft · Preview{!info.sharedBase && ' & share'}</summary>
+      <div className={styles.draftOptions}>
+        {info.edit?.pane && <button onClick={() => open({kind:'thing',workspace,thing:info.edit!.pane!})}>Show Edit</button>}
+        <DraftPreview held={held} id={info.id!} sessionDraft={info.sessionDraft} />
+        <FirstDraft held={held} id={info.id!} info={info} />
+      </div>
+    </details>}
+  </>
+}
+
+type Pane = ThingViewProps<typeof EditPane, readonly [], string>
+export function SessionEdit(pane: Pane) {
+  return <SessionLookup workspace={pane.workspace} fallback={<SessionDisclosure />}>
+    {session => <EditSurface session={session} pane={pane} />}
+  </SessionLookup>
+}
+
+function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
+  const { workspace, held, info } = session
+  const { website, draft } = useSessionNavigation(session)
+  const { route } = pane
+  if (!pane.held.can.read || !info.edit?.widget || info.edit.pane !== pane.thing) return <>Edit unavailable. Check the sidebar for Preview.</>
+  return <section aria-label="Website Edit" className={styles.editPane}>
+    <div className={styles.editTools}>
+      {draft && info.sessionDraft ? <>
+        {route.inner.length ? <small>History · read-only</small> : <SelectionReview held={held} workspace={workspace} checkpoint={info.checkpoint!}
+          widget={info.edit.widget as WidgetId} version={info.edit.version} />}
+        <DraftPreview held={held} id={info.id!} sessionDraft />
+        <details><summary title="Draft details and sharing" aria-label="Draft details and sharing">•••</summary>
+          <FirstDraft held={held} id={info.id!} info={info} />
+        </details>
+      </> : info.checkpoint ? <small>Draft controls unavailable.</small> : <><small>Shared Edit is read-only.</small>{website}</>}
+    </div>
+    <HostedView target={{kind:'thing', workspace, thing:info.edit.widget}} view={WidgetView}
+      piece={route.inner} onPiece={(piece, how) => how === 'push' ? route.go('',piece) : route.replace('',piece)} />
+  </section>
 }
 
 type CatalogHold = ThingViewProps<typeof Catalog>['held']
@@ -323,7 +360,9 @@ function ProjectLinks({ model, workspace, name, active, thing, held }: ProjectPr
         {open && <RailSites model={model} workspace={workspace} thing={thing} held={held} />}
       </details>
       <button onClick={designs}>Design System</button>
-      {active && <SessionHint workspace={active} rail />}
+      {active && <SessionLookup workspace={active}>
+        {session => <SessionSidebar {...session} />}
+      </SessionLookup>}
     </nav>
   )
 }
