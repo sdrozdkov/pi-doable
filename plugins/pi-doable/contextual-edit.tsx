@@ -382,7 +382,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
   }
   const stale = !actionable && !!shown
   const locked = !ready || !actionable || pending || !draft.trim() || draft === active?.browserField?.value
-  const repair = problem ? {problem,retry:retryEdit === true} :
+  const repair = lookup !== 'ready' ? undefined : problem ? {problem,retry:retryEdit === true} :
     recovery?.checkpoint === checkpoint && recovery?.version === snapshotVersion ? recovery : undefined
   const staleInput = stale && active ? lookup === 'checking' ? 'Checking the changed draft. Your input is read-only.' :
     lookup === 'retry' ? 'Could not verify the changed draft. Your input is read-only.' :
