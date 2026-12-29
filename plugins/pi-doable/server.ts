@@ -125,6 +125,13 @@ const SceneBinding = obj({
   identity: EditIdentity, project: WorkspaceId, session: WorkspaceId, catalog: ThingId, site: str(),
 })
 const sceneProblem = 'The Edit snapshot was saved, but its contextual controls are unavailable. Retry Edit or open Preview session draft.'
+const oversizeAdvice = {
+  problem: 'This draft is too large for contextual Edit. Its current snapshot is read-only. Use Preview to test the draft.',
+  retryEdit: false,
+}
+function oversizeStatus({ checkpoint, pane, widget, version }: Static<typeof EditIdentity>) {
+  return { checkpoint, pane, widget, version, ...oversizeAdvice, stamp: uuidv7() }
+}
 const replacedEdit = (preview: string) => ({ retryEdit: false, problem: `Edit was replaced independently. Refresh stopped. Open ${preview}.` })
 const EditScenes = websites.table('edit-scenes', {
   version: 1,
@@ -139,7 +146,7 @@ const Gateway = websites.local('gateway', {
   members: {
     validate: method(
       obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str(), shared: bool() })) }),
-      obj({ html: opt(str()), scene: opt(EditScene), failure: opt(str()), pageFailed: opt(bool()) }),
+      obj({ html: opt(str()), scene: opt(EditScene), sceneTooLarge: opt(bool()), failure: opt(str()), pageFailed: opt(bool()) }),
     ),
     readScene: method(SceneBinding, obj({ scene: opt(EditScene) })),
     writeScene: method(obj({ binding: SceneBinding, scene: EditScene })),
@@ -607,6 +614,12 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             row.pane !== pane || row.widget !== widget || row.editVersion !== version) return
         return { row, revision, id: row.id, project: row.project }
       }
+      function renderAdvice(row: ReturnType<typeof association>) {
+        const failure = row?.renderProblem
+        if (!row?.sessionDraft || !failure || row.checkpoint !== failure.checkpoint ||
+            row.pane !== failure.pane || row.widget !== failure.widget || row.editVersion !== failure.version) return
+        return { problem: failure.problem, retryEdit: failure.retryEdit }
+      }
       // This is also the server-local authority check for contextual actions.
       // Identity from the browser is only a condition, not proof of visibility or intent.
       async function readEditScene(identity: Static<typeof EditIdentity>, ctx: Parameters<typeof sessions.update>[1]): Promise<Static<typeof EditScene>> {
@@ -615,7 +628,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
         const callerKey = callerKeyOf(caller)
         function bound() {
           const current = matchingEditRow(association(), identity, process.env.PI_DOABLE_PROJECT)
-          if (!current || current.row.scenePending) throw denied()
+          if (!current || current.row.scenePending || renderAdvice(current.row)) throw denied()
           return { identity, project: current.project, session: workspace, catalog: thing, site: current.id }
         }
         const binding = bound()
@@ -704,7 +717,10 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           const existing = await withDraftLock(repo, async () => {
             await current()
             if (await surface() === null) return replaced
-            if (widget && matches && !pending) return { widget, pane: await address() }
+            if (widget && matches && !pending) {
+              const advice = renderAdvice(row)
+              return { widget, pane: await address(), ...(advice && { ...advice, snapshotVersion: row.editVersion }) }
+            }
           })
           if (existing) return existing
           async function reportProblem(problem: string, retryEdit: boolean) {
@@ -733,7 +749,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           if (!pending && (row.editWrites ?? 0) >= limit) return reportProblem(`Edit history limit reached. Open ${preview}.`, false)
           const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
           const paths = routePaths(input)
-          const { html, scene, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design, shared: !!shared } }, ctx)
+          const { html, scene, sceneTooLarge, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design, shared: !!shared } }, ctx)
           if (!html) return reportProblem(`${failure ?? 'Edit unavailable.'} Retry Edit or open ${preview}.`, true)
           async function saveProjection(identity: Static<typeof EditIdentity>, scene: Static<typeof EditScene>, created: boolean) {
             const { pane, widget, version } = identity
@@ -764,6 +780,19 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               const current = matchingEditRow(association(), pending, process.env.PI_DOABLE_PROJECT)
               if (!current?.row.scenePending || current.id !== id) throw denied()
               if (await surface() === null) return replaced
+              if (sceneTooLarge) {
+                await sessions.update(rows => {
+                  const now = matchingEditRow(rows.find(r => r.session === workspace), pending, project)
+                  if (!now?.row.scenePending || now.id !== id) throw denied()
+                  delete now.row.scenePending
+                  now.row.renderProblem = oversizeStatus(pending)
+                  return rows
+                }, ctx)
+                await gateway.clearScene({ pane: pending.pane }, ctx).catch(() => undefined)
+                return await surface() === null ? replaced : {
+                  pane: pending.pane, widget: pending.widget, snapshotVersion: pending.version, ...oversizeAdvice,
+                }
+              }
               if (!scene) return { pane: pending.pane, widget: pending.widget, problem: sceneProblem, retryEdit: true }
               const result = await saveProjection(pending, scene, false)
               return await surface() === null ? replaced : result
@@ -800,14 +829,17 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               r.widget = saved
               r.editVersion = version
               r.rendered = checkpoint
-              delete r.renderProblem
+              if (sceneTooLarge) r.renderProblem = oversizeStatus({ checkpoint, pane, widget: saved, version })
+              else delete r.renderProblem
               if (scene) r.scenePending = true
               else delete r.scenePending
               return rows
             }, ctx)
             if (scene) return saveProjection({ pane, widget: saved, version, checkpoint }, scene, !widget)
             await gateway.clearScene({ pane }, ctx).catch(() => undefined)
-            return { widget: saved, created: !widget, pane, version }
+            return sceneTooLarge
+              ? { widget: saved, created: !widget, pane, snapshotVersion: version, ...oversizeAdvice }
+              : { widget: saved, created: !widget, pane, version }
           })
         })
       }
@@ -818,7 +850,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
         const { identity, route, key, purpose } = target
         const scene = await readEditScene(identity, ctx)
         const current = matchingEditRow(association(), identity, process.env.PI_DOABLE_PROJECT)
-        if (!current || current.row.scenePending) throw denied()
+        if (!current || current.row.scenePending || renderAdvice(current.row)) throw denied()
         const pages = scene.pages.filter(page => page.route === route)
         if (pages.length !== 1) throw denied()
         const input = current.revision.input
@@ -1438,9 +1470,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           async function binding() {
             if (caller.kind !== 'person' || !row) return
             const failure = row.renderProblem
-            const advice = row.sessionDraft && failure && row.checkpoint === failure.checkpoint &&
-              row.pane === failure.pane && row.widget === failure.widget && row.editVersion === failure.version
-              ? { problem: failure.problem, retryEdit: failure.retryEdit } : undefined
+            const advice = renderAdvice(row)
             if (!row.widget || !row.pane) return advice && !row.widget ? { edit: advice } : undefined
             for (const thing of [row.widget, row.pane]) {
               const scope = await things.answerOf({ workspace, thing, callerKey: callerKeyOf(caller) }, ctx)
