@@ -2,10 +2,10 @@ import { DomUtils, parseDocument } from 'htmlparser2'
 import { WIDGET_BYTES_MAX } from '@earendil-works/pi-roam/v1/html-widgets'
 import { checkValue, type Static } from '@earendil-works/pi-roam/v1'
 import type { Generation } from './contract.ts'
-import { blocks, fields } from './selection.ts'
+import { blocks, fields, itemBlockKey, itemFieldKey, sectionIdFromKey, sectionKey } from './selection.ts'
 import {
   EDIT_CLASSES, EDIT_HTML_TAGS, EDIT_INERT_ROLES, EDIT_SVG_PROPS, EDIT_SVG_SHAPES,
-  EditScene, EditSvg, type EditBlock, type EditNode,
+  EditScene, validEditSvgProps, type EditBlock, type EditNode, type EditSvg,
 } from './edit-scene-contract.ts'
 import { secret } from './publish.ts'
 import { generatedStyles, routePaths } from './compose.ts'
@@ -46,8 +46,7 @@ function projectPage(main: Element, input: Input, route: string, index: number) 
         if (DomUtils.isText(child) && !child.data.trim()) continue
         if (!DomUtils.isTag(child) || !shapes.has(child.name) || child.children.length)
           unsupported()
-        if (Object.keys(child.attribs).some(key => !EDIT_SVG_PROPS.includes(key as typeof EDIT_SVG_PROPS[number])) ||
-            checkValue(EditSvg, child.attribs)) unsupported()
+        if (!validEditSvgProps(child.attribs)) unsupported()
         const svg = Object.fromEntries(EDIT_SVG_PROPS.filter(key => Object.hasOwn(child.attribs, key))
           .map(key => [key, child.attribs[key]])) as Static<typeof EditSvg>
         node.children.push(add({ tag: child.name as Shape, children: [], svg }))
@@ -140,7 +139,7 @@ function projectPage(main: Element, input: Input, route: string, index: number) 
   }
   for (const [i, section] of sections.entries()) {
     const cards = section.kind === 'cards', schedule = section.kind === 'schedule'
-    const key = `section.${section.id}`
+    const key = sectionKey(section.id)
     if (sectionIds.get(rest[i]) !== section.id) unsupported()
     const container = element(rest[i], 'section', cards || schedule ? 2 : section.items.length + 1)
     mark(container, key)
@@ -160,13 +159,12 @@ function projectPage(main: Element, input: Input, route: string, index: number) 
     }
     for (const [j, item] of section.items.entries()) {
       const itemNode = element(items[j], cards ? 'article' : schedule ? 'li' : 'details', cards ? 3 : 2)
-      const itemKey = `${key}.${item.id}`
       const ambiguous = signatures.get(signature(item)) !== 1
-      if (!ambiguous) mark(itemNode, `${key}.item.${item.id}`)
+      if (!ambiguous) mark(itemNode, itemBlockKey(section.id, item.id))
       if (cards) element(itemNode.children[0], 'svg')
       const [title, copy] = itemNode.children.slice(cards ? 1 : 0)
-      text(element(title, cards ? 'h3' : schedule ? 'strong' : 'summary', 1).children[0], `${itemKey}.title`, ambiguous)
-      text(schedule ? copy : element(copy, 'p', 1).children[0], `${itemKey}.text`, ambiguous)
+      text(element(title, cards ? 'h3' : schedule ? 'strong' : 'summary', 1).children[0], itemFieldKey(section.id, item.id, 'title'), ambiguous)
+      text(schedule ? copy : element(copy, 'p', 1).children[0], itemFieldKey(section.id, item.id, 'text'), ambiguous)
     }
   }
   return { route, nodes }
@@ -181,7 +179,8 @@ function widgetMarkup(nodes: EditNode[], at = 0): string {
   }
   const role = n.node ? ` data-node="${n.node}"` : ''
   const cls = n.className ? ` class="${n.className}"` : ''
-  const id = n.tag === 'section' && n.block ? ` data-section="${n.block.key.slice(8)}"` : ''
+  const section = n.tag === 'section' && n.block ? sectionIdFromKey(n.block.key) : undefined
+  const id = section ? ` data-section="${section}"` : ''
   const svg = n.tag === 'svg' ? ' aria-hidden="true" viewBox="0 0 160 52"' : ''
   const body = n.children.map(child => widgetMarkup(nodes, child)).join('')
   return `<${n.tag}${role}${cls}${id}${svg}>${body}</${n.tag}>`
@@ -254,7 +253,7 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
     pages: projected,
   }
   if (checkValue(EditScene, scene)) unsupported()
-  if (Buffer.byteLength(JSON.stringify(scene)) > WIDGET_BYTES_MAX)
+  if (!shared && Buffer.byteLength(JSON.stringify(scene)) > WIDGET_BYTES_MAX)
     throw new EditFailure('Edit scene too large (2 MiB maximum).')
   const document = `<!doctype html><meta charset="utf-8"><title>Edit</title>
 <style>${font}

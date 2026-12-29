@@ -20,7 +20,7 @@ import { websites } from './plugin.ts'
 import { EditIdentity, EditScene } from './edit-scene-contract.ts'
 export {
   EDIT_CLASSES, EDIT_HTML_TAGS, EDIT_INERT_ROLES, EDIT_SCENE_READ_RETRY, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS,
-  EditBlock, EditClass, EditIdentity, EditInertRole, EditNode, EditScene, EditSvg, EditTag,
+  EditBlock, EditClass, EditIdentity, EditInertRole, EditNode, EditScene, EditSvg, EditTag, validEditSvgProps,
 } from './edit-scene-contract.ts'
 
 export const messages = websites.messages({

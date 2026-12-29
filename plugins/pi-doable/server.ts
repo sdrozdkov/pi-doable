@@ -717,7 +717,11 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
                 const now = rows.find(r => r.session === workspace)
                 if (!now?.sessionDraft || now.id !== id || now.project !== project || now.checkpoint !== checkpoint ||
                     now.pane !== row.pane || now.widget !== widget || now.editVersion !== row.editVersion) throw denied()
-                now.renderProblem = { ...advice, checkpoint, pane: now.pane, widget, version: now.editVersion, stamp: uuidv7() }
+                now.renderProblem = {
+                  ...advice, checkpoint, stamp: uuidv7(),
+                  ...(now.pane && { pane: now.pane }), ...(widget && { widget }),
+                  ...(now.editVersion !== undefined && { version: now.editVersion }),
+                }
                 return rows
               }, ctx)
               return advice

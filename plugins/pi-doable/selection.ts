@@ -8,6 +8,12 @@ export type Field = {
   change?: (value: string) => void
 }
 
+const sectionPrefix = 'section.'
+export const sectionKey = (section: string) => sectionPrefix + section
+export const sectionIdFromKey = (key: string) => key.startsWith(sectionPrefix) ? key.slice(sectionPrefix.length) : undefined
+export const itemBlockKey = (section: string, item: string) => `${sectionKey(section)}.item.${item}`
+export const itemFieldKey = (section: string, item: string, run: 'title' | 'text') => `${sectionKey(section)}.${item}.${run}`
+
 // Generator text runs, in source order. Keys use durable section and item
 // identities, not array positions or DOM selectors. Never follow a user path.
 export function fields(input: Model, index: number) {
@@ -33,14 +39,13 @@ export function fields(input: Model, index: number) {
     add(signup ? 'button' : 'a', 'cta', 'Hero · Action', input.cta, 80, v => input.cta = v)
   }
   for (const section of page ? page.sections : input.home ?? []) {
-    const key = 'section.' + section.id
+    const key = sectionKey(section.id)
     add('h2', key, section.id + ' · Heading', section.heading, 80, v => section.heading = v)
     const tags = itemTags(section.kind)
     for (const item of section.items) {
       const name = section.id + ' · ' + item.id
-      const path = key + '.' + item.id
-      add(tags.title, path + '.title', name + ' · Title', item.title, 80, v => item.title = v)
-      add(tags.text, path + '.text', name + ' · Text', item.text, 320, v => item.text = v)
+      add(tags.title, itemFieldKey(section.id, item.id, 'title'), name + ' · Title', item.title, 80, v => item.title = v)
+      add(tags.text, itemFieldKey(section.id, item.id, 'text'), name + ' · Text', item.text, 320, v => item.text = v)
     }
   }
   return runs
@@ -61,10 +66,10 @@ export function blocks(input: Model, route: string) {
   const result: { key: string; label: string }[] = []
   if (index === 0) result.push({ key: 'hero', label: 'Hero' })
   for (const section of (index === 0 ? input.home ?? [] : input.pages[index - 1].sections)) {
-    const key = `section.${section.id}`
+    const key = sectionKey(section.id)
     result.push({ key, label: `Section · ${section.id}` })
     for (const item of section.items) {
-      result.push({ key: `${key}.item.${item.id}`, label: `${section.id} · ${item.id}` })
+      result.push({ key: itemBlockKey(section.id, item.id), label: `${section.id} · ${item.id}` })
     }
   }
   return result
