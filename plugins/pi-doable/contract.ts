@@ -196,9 +196,16 @@ export const EditResult = obj({ pane: opt(ThingId), version: opt(num()), widget:
 export const Checkpoint = obj({ superseded: opt(bool()), previewProblem: opt(str()), retryPreview: opt(bool()), edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: union([WorkspaceId, lit('person')]), summary: str() })
 export const FailedEdit = obj({ input: RevisionInput, request: title, attempts: num(), remaining: num() })
 export const Composition = obj({ failed: opt(FailedEdit), input: RevisionInput, history: arr(Checkpoint) })
-export const Selection = obj({
-  review: str(), person: PersonId, project: WorkspaceId, session: WorkspaceId, id: str(), checkpoint: str(),
-  route: str(), key: str(), label: str(), message: str(), original: str(), limit: num(),
+export const EditTarget = obj({
+  identity: EditIdentity,
+  route: str({ pattern: '^/[a-z0-9-]*$', max: 81 }),
+  key: str({ pattern: '^[a-z0-9.-]+$', max: 180 }),
+  purpose: union([lit('text'), lit('prompt')]),
+})
+const EditActionReceipt = str({ min: 1, max: 80 })
+export const EditTargetInfo = obj({
+  receipt: EditActionReceipt, route: str(), label: str(), recipient: str(),
+  context: opt(str()), original: opt(str()), limit: opt(num()),
 })
 export const SessionInfo = obj({
   edit: opt(EditResult),
@@ -253,10 +260,9 @@ export const Catalog = websites.thing('catalog', {
     generateSession: method(Generation, obj({})),
     select: method(obj({ name: opt(str()), id: opt(str()) }), Card),
     websiteSessions: method(undefined, arr(WebsiteSession)),
-    beginCorrection: method(Selection, Selection),
-    saveCorrection: method(obj({ selection: Selection, proposal: str({ max: 500 }) }), Checkpoint),
-    reviewSelection: method(undefined, Selection),
-    sendSelection: method(Selection),
+    openEditTarget: method(EditTarget, EditTargetInfo),
+    commitEditText: method(obj({ receipt: EditActionReceipt, proposal: str({ max: 500 }) }), Checkpoint),
+    submitEditPrompt: method(obj({ receipt: EditActionReceipt, instruction: str({ max: 2000 }) })),
     sessionInfo: method(undefined, SessionInfo),
     startSession: method(obj({ id: opt(str({ min: 1 })) }), WorkspaceId),
     focus: method(undefined, str()),
@@ -307,7 +313,7 @@ export const Catalog = websites.thing('catalog', {
     },
     editDraft: {
       label: messages.message('draft'),
-      gives: ['editScene', 'beginCorrection', 'saveCorrection', 'reviewSelection', 'sendSelection', 'sessionChanges', 'planApply', 'confirmApply', 'connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
+      gives: ['editScene', 'openEditTarget', 'commitEditText', 'submitEditPrompt', 'sessionChanges', 'planApply', 'confirmApply', 'connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
       atLeast: participant,
       for: 'people',
     },
