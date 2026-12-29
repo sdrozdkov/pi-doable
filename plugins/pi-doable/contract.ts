@@ -17,6 +17,8 @@ import {
   viewer,
 } from '@earendil-works/pi-roam/v1'
 import { websites } from './plugin.ts'
+import { EditIdentity, EditScene } from './edit-scene-contract.ts'
+export { EditBlock, EditClass, EditIdentity, EditInertRole, EditNode, EditScene, EditSvg, EditTag } from './edit-scene-contract.ts'
 
 export const messages = websites.messages({
   en: {
@@ -245,6 +247,7 @@ export const Catalog = websites.thing('catalog', {
     generate: method(Generation, obj({})),
     restoreSession: method(Restoration, Checkpoint),
     reviseSession: method(Revision, Checkpoint),
+    editScene: method(EditIdentity, EditScene),
     editSession: method(obj({ checkpoint: opt(str()) }), EditResult),
     resumeSession: method(SessionBase, Composition),
     generateSession: method(Generation, obj({})),
@@ -304,7 +307,7 @@ export const Catalog = websites.thing('catalog', {
     },
     editDraft: {
       label: messages.message('draft'),
-      gives: ['beginCorrection', 'saveCorrection', 'reviewSelection', 'sendSelection', 'sessionChanges', 'planApply', 'confirmApply', 'connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
+      gives: ['editScene', 'beginCorrection', 'saveCorrection', 'reviewSelection', 'sendSelection', 'sessionChanges', 'planApply', 'confirmApply', 'connections', 'bindPreview', 'draft', 'saveDraft', 'suggestions', 'previewDraft'],
       atLeast: participant,
       for: 'people',
     },

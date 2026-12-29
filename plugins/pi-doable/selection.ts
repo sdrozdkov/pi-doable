@@ -53,6 +53,28 @@ export function resolveField(input: Model, route: string, key: string) {
   if (matches.length === 1) return matches[0]
 }
 
+// Whole-element targets are deliberately separate from field keys and labels.
+// Only route-specific generator structure provides an identity.
+export function blocks(input: Model, route: string) {
+  const index = routePaths(input).indexOf(route)
+  if (index < 0) return []
+  const result: { key: string; label: string }[] = []
+  if (index === 0) result.push({ key: 'hero', label: 'Hero' })
+  for (const section of (index === 0 ? input.home ?? [] : input.pages[index - 1].sections)) {
+    const key = `section.${section.id}`
+    result.push({ key, label: `Section · ${section.id}` })
+    for (const item of section.items) {
+      result.push({ key: `${key}.item.${item.id}`, label: `${section.id} · ${item.id}` })
+    }
+  }
+  return result
+}
+
+export function resolveBlock(input: Model, route: string, key: string) {
+  const matches = blocks(input, route).filter(block => block.key === key)
+  if (matches.length === 1) return matches[0]
+}
+
 // Snapshot only display coordinates. Never copy a review candidate to a new
 // checkpoint or depend on a retained frame's live state after refresh.
 export function restoredDisplay(input: Model, state: Record<string, unknown>, previous: string) {
