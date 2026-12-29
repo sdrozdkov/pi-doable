@@ -1,4 +1,4 @@
-import { readable } from './compose.ts'
+import { readable } from './website-source.ts'
 import { stageWorkspace } from './workspace.ts'
 import { commitTree, git } from './git.ts'
 export { git } from './git.ts'

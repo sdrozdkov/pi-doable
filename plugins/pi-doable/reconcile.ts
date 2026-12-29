@@ -89,9 +89,9 @@ export function reconcile(plan: Static<typeof ApplyPlan>, base: Model, local: Mo
   const clean = (input: Model) => ({ ...input, assumptions: 'Started from the Shared revision.', home: input.home ?? [] })
   const input = merge('', clean(base), clean(local), clean(current)) as Model
   if (!input.home?.length) delete input.home
-  if (!input.pages.length) plan.conflicts.push('Home · navigation requires at least one page')
+  if (!input.source && !input.pages.length) plan.conflicts.push('Home · navigation requires at least one page')
   for (const { slug, sections } of [...input.pages, { slug: 'Home', sections: input.home ?? [] }]) {
-    if (!sections.length && slug !== 'Home') plan.conflicts.push(`Page ${slug} requires at least one section`)
+    if (!input.source && !sections.length && slug !== 'Home') plan.conflicts.push(`Page ${slug} requires at least one section`)
     for (const section of sections) {
       if (!section.items.length) plan.conflicts.push(`Page ${slug} · ${section.id} requires at least one item`)
     }

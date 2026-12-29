@@ -8,7 +8,9 @@ import { owner, testServer, thingsStore } from '@earendil-works/pi-roam/v1/testi
 import { Catalog, type Generation } from '../contract.ts'
 import { serverWith } from '../server.ts'
 
+import { legacyStyles } from '../legacy-edit.ts'
 export const smallDraft = {
+  source: { app: 'export default () => null', css: legacyStyles({ heading: 'Test', description: 'Test', cta: 'Test', assumptions: 'Test', pages: [] }).replace("@import './design.css';\n", ''), copy: '{}', design: 'Legacy snapshot' },
   heading: 'River School', description: 'Learn from local rivers', cta: 'View details', assumptions: 'Synthetic draft.',
   pages: [{ slug: 'about', title: 'About', sections: [{ id: 'times', kind: 'schedule', heading: 'Times',
     items: [{ id: 'morning', title: 'Morning', text: 'Open studios' }] }] }],

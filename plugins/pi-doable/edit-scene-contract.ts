@@ -8,14 +8,14 @@ export const EDIT_SCENE_READ_RETRY = 'doable.sites.edit-scene-retry'
 
 // Browser-safe renderer vocabulary. Each renderer still checks it at use.
 export const EDIT_HTML_TAGS = [
-  'main', 'nav', 'a', 'header', 'h1', 'h2', 'h3', 'p', 'div', 'article', 'section', 'ol', 'li', 'strong',
+  'span', 'footer', 'aside', 'figure', 'figcaption', 'address', 'blockquote', 'ul', 'em', 'small', 'b', 'i', 'h4', 'h5', 'h6', 'time', 'code', 'pre', 'dl', 'dt', 'dd', 'main', 'nav', 'a', 'header', 'h1', 'h2', 'h3', 'p', 'div', 'article', 'section', 'ol', 'li', 'strong',
 ] as const
 export const EDIT_SVG_SHAPES = ['circle', 'polygon', 'path', 'ellipse'] as const
 export const EDIT_TAGS = [...EDIT_HTML_TAGS, 'svg', ...EDIT_SVG_SHAPES] as const
 export const EDIT_CLASSES = ['brand-surface', 'brand-mark', 'hero', 'brand-action', 'cards', 'signup'] as const
 export const EDIT_INERT_ROLES = ['form', 'label', 'input', 'button', 'details', 'summary'] as const
 export const EditTag = oneOf(...EDIT_TAGS)
-export const EditClass = oneOf(...EDIT_CLASSES)
+export const EditClass = str({ pattern: '^[a-zA-Z0-9_ -]+$', max: 256 })
 export const EditInertRole = oneOf(...EDIT_INERT_ROLES)
 const label = str({ min: 1, max: 180, pattern: '^[a-zA-Z0-9 ·-]+$' })
 const key = str({ min: 1, max: 180, pattern: '^[a-z0-9.-]+$' })

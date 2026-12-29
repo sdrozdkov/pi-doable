@@ -6,7 +6,7 @@ import { DraftCopy, RevisionInput, type ApplyPlan } from './contract.ts'
 import { Confirmations } from './confirmations.ts'
 import { draftLocation, personalBase, readDraftCopy, withDraftLock } from './drafts.ts'
 import { pick, reconcile } from './reconcile.ts'
-import { withIndex, recompose } from './generation.ts'
+import { withIndex, stageRevision } from './generation.ts'
 import { commitTree, git } from './git.ts'
 import { secret } from './publish.ts'
 import { reviewRevision } from './reviews.ts'
@@ -87,7 +87,7 @@ async function applySession(scope: Scope & Models) {
   }
   if (plan.conflicts.length || !plan.changes.length) return plan
   if (secret.test(JSON.stringify(input))) throw Error('Unsupported content')
-  const tree = await recompose(repo, id, head, input)
+  const tree = await stageRevision(repo, id, head, input)
   plan.candidate = await git(repo, [...commitTree(person), tree, '-p', head, '-m', label + draft])
   pending.set(token, { plan: structuredClone(plan), input })
   return plan

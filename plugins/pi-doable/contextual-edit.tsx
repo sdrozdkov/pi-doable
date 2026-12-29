@@ -2,7 +2,7 @@ import { createElement, Fragment, useEffect, useLayoutEffect, useRef, useState }
 import type { CSSProperties, KeyboardEvent as KeyEvent, MouseEvent as ClickEvent, ReactNode } from 'react'
 import { PluginError, type Static } from '@earendil-works/pi-roam/v1'
 import { createPortal, ErrorLine, useAction, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
-import { EDIT_CLASSES, EDIT_INERT_ROLES, EDIT_SCENE_READ_RETRY, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS, validEditSvgProps,
+import { EDIT_INERT_ROLES, EDIT_SCENE_READ_RETRY, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS, validEditSvgProps,
   type Catalog, type EditIdentity, type EditScene } from './contract.ts'
 import styles from './contextual-edit.module.css'
 import { layoutEditPage, placeEditControl } from './edit-layout.ts'
@@ -25,7 +25,6 @@ const same = (a: Identity, b: Identity | undefined) =>
   !!b && a.pane === b.pane && a.widget === b.widget && a.version === b.version && a.checkpoint === b.checkpoint
 const widths = ['Fit', '768', '390']
 const tags = new Set<string>(EDIT_TAGS)
-const classes = new Set<string>(EDIT_CLASSES)
 const roles = new Set<string>(EDIT_INERT_ROLES)
 const svgTags = new Set<string>(EDIT_SVG_SHAPES)
 const siteChrome = `
@@ -152,7 +151,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
   useLayoutEffect(() => {
     if (!shadow || !css) return
     // Match Pi's text editor: inline <style> is forbidden by the host CSP.
-    // Only the server's generator/pin reconstruction may reach this sheet.
+    // Only the server’s inert CSS projection may reach this sheet.
     const sheet = new CSSStyleSheet()
     sheet.replaceSync(css + siteChrome)
     shadow.adoptedStyleSheets = [sheet]
@@ -295,7 +294,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
     if (!node) return null
     if (node.tag === 'text') {
       const field = node.field
-      if (!field || !field.limit) return <span key={index} onClick={event => event.stopPropagation()}>{node.text}</span>
+      if (!field || !field.limit) return block?.key.startsWith('dom.') ? node.text : <span key={index} onClick={event => event.stopPropagation()}>{node.text}</span>
       const editing = active?.mode === 'text' && active.target.key === field.key
       function open(el: HTMLElement, event?: ClickEvent<HTMLElement>, f = field as TextTarget) {
         const scale = site.current ? site.current.getBoundingClientRect().width/site.current.offsetWidth : 1
@@ -348,7 +347,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
     }
     if (!tags.has(node.tag)) return null
     const attrs: Record<string,unknown> = {key:node.block ? `block:${node.block.key}` : index}
-    if (node.className && classes.has(node.className)) attrs.className = node.className
+    if (node.className && /^[a-zA-Z0-9_ -]{1,256}$/.test(node.className)) attrs.className = node.className
     if (node.node && roles.has(node.node)) attrs['data-node'] = node.node
     if (node.tag === 'svg') { attrs.viewBox = '0 0 160 52'; attrs['aria-hidden'] = true }
     if (svgTags.has(node.tag) && node.svg && validEditSvgProps(node.svg)) for (const key of EDIT_SVG_PROPS) {

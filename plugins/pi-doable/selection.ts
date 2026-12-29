@@ -1,6 +1,7 @@
 import type { Static } from '@earendil-works/pi-roam/v1'
 import type { RevisionInput } from './contract.ts'
-import { homeLabel, itemTags, routePaths, signupNotice } from './compose.ts'
+import { homeLabel, itemTags, signupNotice } from './legacy-edit.ts'
+import { routePaths } from './website-source.ts'
 
 type Model = Static<typeof RevisionInput>
 export type Field = {
@@ -17,6 +18,21 @@ export const itemFieldKey = (section: string, item: string, run: 'title' | 'text
 // Generator text runs, in source order. Keys use durable section and item
 // identities, not array positions or DOM selectors. Never follow a user path.
 export function fields(input: Model, index: number) {
+  if (input.source && !input.pages.some(p => p.sections.length)) {
+    const source = input.source
+    const copy: Record<string,string> = JSON.parse(source.copy)
+    const choices: Field[] = (['heading','description','cta'] as const).map(key => ({
+      key, tag: '', label: key, value: input[key], limit: key === 'description' ? 500 : key === 'heading' ? 120 : 80,
+      change: value => { input[key] = value },
+    }))
+    for (const [id,value] of Object.entries(copy)) choices.push({
+      tag: '', key: `copy.${id}`, label: `Copy · ${id}`, value, limit: 500,
+      change: text => { copy[id] = text; source.copy = JSON.stringify(copy, null, 2) },
+    })
+    const unique = new Map<string,Field | null>()
+    for (const f of choices) unique.set(f.value, unique.has(f.value) ? null : f)
+    return choices.filter(f => f.value.trim() && unique.get(f.value))
+  }
   const runs: Field[] = []
   function add(tag: string, key: string, label: string, value: string, limit = 0, change?: Field['change']) {
     if (!/^[a-z0-9.-]+$/.test(key) || !/^[a-zA-Z0-9 ·-]+$/.test(label)) throw Error('Unsupported mapping')

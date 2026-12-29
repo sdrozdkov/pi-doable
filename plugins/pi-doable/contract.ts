@@ -177,7 +177,22 @@ const Section = obj({
   id: title, kind: title, heading: title,
   items: arr(obj({ id: title, title, text: paragraph }), { max: 20 }),
 })
+const source = obj({
+  app: str({ min: 1, max: 100000, pattern: '\\S' }),
+  css: str({ min: 1, max: 60000, pattern: '\\S' }),
+  copy: str({ min: 2, max: 60000 }),
+  design: str({ min: 1, max: 16000, pattern: '\\S' }),
+})
+// Worker tools expose source, never the legacy section/layout vocabulary.
+const website = {
+  name: opt(title), assumptions: paragraph, designSystem: opt(title), brand: opt(title), source,
+  pages: arr(obj({ slug: title, title }), { max: 6 }),
+}
+export const WebsiteGeneration = obj({ ...website, heading: title, description: paragraph, cta: title })
+export const WebsiteRevision = obj({ ...website, ...heroFields })
+// Retain the shape of old checkpoints for resume, restore and Edit.
 const structure = {
+  source: opt(source),
   name: opt(title), assumptions: paragraph,
   designSystem: opt(title), brand: opt(title), accent: opt(title),
   typography: opt(union([lit('serif'), lit('sans'), lit('mono')])),
@@ -187,7 +202,7 @@ const structure = {
   signup: opt(obj({ label: title, confirmation: paragraph })),
   pages: arr(obj({ slug: title, title, sections: arr(Section, { max: 20 }) }), { max: 6 }),
 }
-export const Generation = obj({ ...structure, heading: title, description: paragraph, cta: title })
+export const Generation = obj({ ...structure, source, heading: title, description: paragraph, cta: title })
 // Resuming and editing shared copy must round-trip the full Personal range.
 export const RevisionInput = obj({ ...structure, ...heroFields })
 export const restoreFields = { id: title, base: title, request: title, restore: title }

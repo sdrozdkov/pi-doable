@@ -1,13 +1,13 @@
 import { cp, stat, mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { stageWorkspace } from './workspace.ts'
 import type { PersonId, WorkspaceId, Static } from '@earendil-works/pi-roam/v1'
-import type { Generation } from './contract.ts'
+import type { Generation, RevisionInput } from './contract.ts'
 import { identifier, scaffold, git, listWebsites } from './catalog.ts'
 import { draftLocation, firstRequest } from './drafts.ts'
 import { commitTree } from './git.ts'
-import { compose, routePaths } from './compose.ts'
+import { SourceFailure, writeWebsite, routePaths } from './website-source.ts'
 
 export async function generate(repo: string, session: WorkspaceId, person: PersonId | null, input: Static<typeof Generation>, reserved: Set<string>, check: (tree: string, paths: string[]) => Promise<void>) {
   const name = input.name ?? input.heading
@@ -30,7 +30,7 @@ export async function generate(repo: string, session: WorkspaceId, person: Perso
     await run('update-ref', `refs/doable/first/${request}`, checkpoint)
     return { id, checkpoint, base, request, assumptions: input.assumptions }
   }, async (src, brand) => {
-    await compose(src, { ...input, brand })
+    await writeWebsite(src, { ...input, brand })
   })
 }
 
@@ -89,14 +89,38 @@ export async function restoreSite(repo: string, id: string, base: string, checkp
 
 // Recompose only generated files in a disposable index. Retain the exact
 // manifest, pin, package snapshots and workspace of the parent checkpoint.
-export async function recompose(repo: string, id: string, base: string, input: Static<typeof Generation>) {
+export async function stageRevision(repo: string, id: string, base: string, input: Static<typeof RevisionInput>) {
   return withIndex(repo, 'iterate-', async (run, root) => {
     const path = `sites/${id}/src`
     const src = join(root, path)
     const site = (await listWebsites(repo, base)).find(s => s.id === id)
     if (!site) throw Error('Unknown site')
+    // Existing checkpoints have no App.tsx. Retain their original code and
+    // update only known copy blobs; never regenerate the previous template.
+    if (!input.source) {
+      await run('read-tree', base)
+      const update = async (name: string, patch: object) => {
+        const file = `${path}/${name}.en.json`
+        const existing = JSON.parse(await run('show', `${base}:${file}`))
+        const next = JSON.stringify({ ...existing, ...patch }, null, 2)
+        if (next === JSON.stringify(existing, null, 2)) return
+        await mkdir(dirname(join(root, file)), { recursive: true })
+        await writeFile(join(root, file), next + '\n')
+        await run('add', '--', file)
+      }
+      const { heading, description, cta } = input
+      await update('hero', { heading, description, cta })
+      if (input.signup) await update('signup', input.signup)
+      for (const page of [{ slug: 'index', sections: input.home ?? [] }, ...input.pages]) {
+        for (const { id, heading, items } of page.sections) {
+          if (![id, page.slug].every(s => /^[a-z][a-z0-9-]*$/.test(s))) throw new SourceFailure('Unsupported legacy key.')
+          await update(`copy/${page.slug}/${id}`, { heading, items })
+        }
+      }
+      return run('write-tree')
+    }
     await cp(join(process.env.PI_DOABLE_STARTER!, 'src'), src, { recursive: true })
-    await compose(src, { ...input, brand: site.brand })
+    await writeWebsite(src, { ...input, brand: site.brand })
     // Personal brand and audience copy are outside the chat vocabulary.
     // Recomposition must not reset these independently applied fields.
     const prior = JSON.parse(await run('show', `${base}:${path}/hero.en.json`))
@@ -104,12 +128,13 @@ export async function recompose(repo: string, id: string, base: string, input: S
     const next = JSON.parse(await readFile(file, 'utf8'))
     await writeFile(file, JSON.stringify({ ...next, brand: prior.brand, audience: prior.audience }, null, 2) + '\n')
     await run('read-tree', base)
-    const files = ['routes', 'hero.en.json', 'copy', 'styles.css', 'signup.en.json', 'navigation.en.json']
+    const files = ['routes', 'App.tsx', 'content.en.json', 'hero.en.json', 'copy', 'styles.css', 'signup.en.json', 'navigation.en.json']
     for (const file of files) {
       const entry = `${path}/${file}`
       if (await run('ls-tree', base, entry) || await stat(join(src, file)).catch(() => false))
         await run('add', '-A', '--', entry)
     }
+    await run('add', '--', `sites/${id}/DESIGN.md`)
     return await run('write-tree')
   })
 }

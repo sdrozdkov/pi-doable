@@ -1,17 +1,19 @@
 import { DomUtils, parseDocument } from 'htmlparser2'
 import { WIDGET_BYTES_MAX } from '@earendil-works/pi-roam/v1/html-widgets'
 import { checkValue, type Static } from '@earendil-works/pi-roam/v1'
-import type { Generation } from './contract.ts'
+import type { RevisionInput } from './contract.ts'
 import { blocks, fields, itemBlockKey, itemFieldKey, sectionIdFromKey, sectionKey } from './selection.ts'
 import {
   EDIT_CLASSES, EDIT_HTML_TAGS, EDIT_INERT_ROLES, EDIT_SVG_PROPS, EDIT_SVG_SHAPES,
   EditScene, validEditSvgProps, type EditBlock, type EditNode, type EditSvg,
 } from './edit-scene-contract.ts'
 import { secret } from './publish.ts'
-import { generatedStyles, routePaths } from './compose.ts'
+import { projectDOM, editCSS } from './dom-edit.ts'
+import { legacyStyles } from './legacy-edit.ts'
+import { routePaths } from './website-source.ts'
 
 type Element = ReturnType<typeof DomUtils.getElementsByTagName>[number]
-type Input = Static<typeof Generation>
+type Input = Static<typeof RevisionInput>
 export class EditFailure extends Error {}
 function unsupported(): never {
   throw new EditFailure('Unsupported layout or styles.')
@@ -186,19 +188,20 @@ function widgetMarkup(nodes: EditNode[], at = 0): string {
   return `<${n.tag}${role}${cls}${id}${svg}>${body}</${n.tag}>`
 }
 
-// Exact token sequence allowlist for this generator; compile from the known
-// grammar only. No arbitrary CSS values, imports, selectors or URLs survive.
+// Parse generated CSS into the inert subset. Historical snapshots still
+// require an exact token match against the original trusted grammar.
 function styles(input: Input, css: string, design: string) {
   const compiled = (theme: string, version: 'current' | 'preMark') =>
-    theme + generatedStyles(input, version).replace("@import './design.css';", '')
+    theme + legacyStyles(input, version).replace("@import './design.css';", '')
   const tokens = (s: string) =>
     s
       .replace(/\/\*[^*]*\*\//g, '')
       .match(/[\w.-]+|[^\s]/g)
       ?.join(' ')
+  const dynamic = !input.pages.some(p => p.sections.length) ? input.source : undefined
   const actual = tokens(css)
-  let expected = compiled(design, 'current')
-  if (actual !== tokens(expected)) {
+  let expected = dynamic ? design + editCSS(dynamic.css) : compiled(design, 'current')
+  if (!dynamic && actual !== tokens(expected)) {
     if (!input.designSystem) unsupported()
     // Reconstruct fixed padding only from the trusted pin, never the received CSS.
     // Both #27 and the earlier unmarked layout used those exact declarations.
@@ -227,6 +230,7 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
   const paths = routePaths(input)
   if (paths.some((path) => !/^\/[a-z0-9-]*$/.test(path)) || new Set(paths).size !== paths.length) unsupported()
   const projected = pages.map((page, index) => {
+    if (input.source && !input.pages.some(p => p.sections.length)) return projectDOM(page, input, paths[index], index)
     const mains = DomUtils.getElementsByTagName('main', parseDocument(page).children)
     if (mains.length !== 1) unsupported()
     return projectPage(mains[0], input, paths[index], index)
@@ -236,7 +240,7 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
   const sheet = compiled
     .replaceAll('@media(', '@container(')
     .replaceAll('vw', 'cqw')
-    .replace(/\b(form|label|input|button|details|summary)\b/g, ':where([data-node=$1])')
+    .replace(/(?<![=.-])\b(form|label|input|button|details|summary)\b/g, ':where([data-node=$1])')
     .replace('body {', ':host {')
     .replace('100dvh', 'var(--height)')
     .replaceAll('cursor:pointer', 'cursor:default')

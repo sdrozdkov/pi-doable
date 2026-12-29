@@ -6,8 +6,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { matchesWebsite } from './search.ts'
 import { git, commitTree } from './git.ts'
 import { revisionTransitions } from './session-draft.ts'
-import { CompositionFailure, routePaths } from './compose.ts'
-import { restoreSite, recompose, generate, shareFirst } from './generation.ts'
+import { SourceFailure, routePaths } from './website-source.ts'
+import { restoreSite, stageRevision, generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
 import { ReleaseLog, history, legacyRows } from './releases.ts'
 import { release, secret } from './publish.ts'
@@ -864,6 +864,8 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           return { ...scope, label: field.label, original: field.value, limit: field.limit }
         }
         const matches = pages[0].nodes.flatMap(node => node.tag !== 'text' && node.block?.key === key ? [node.block] : [])
+        if (input.source && /^dom(?:\.\d+)*$/.test(key) && matches.length === 1)
+          return { ...scope, label: matches[0].label, original: undefined, limit: undefined }
         const block = resolveBlock(input, route, key)
         if (matches.length !== 1 || !block || matches[0].label !== block.label) throw denied()
         return { ...scope, label: block.label, original: undefined, limit: undefined }
@@ -910,7 +912,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
         const { route, key, identity } = action.target
         return `Website Edit target: ${action.label}\nWebsite: ${action.id}\nCheckpoint: ${identity.checkpoint}\nRoute: ${route}\nElement key: ${key}\nInstruction:`
       }
-      async function revise(change: Static<typeof Revision> | Static<typeof Restoration>, ctx: Parameters<typeof sessions.update>[1], correction?: () => Promise<void>) {
+      async function revise(change: Static<typeof Revision> | Static<typeof Restoration>, ctx: Parameters<typeof sessions.update>[1], correction?: EditAction & { expired: () => boolean }) {
         const { id, base, request } = change
         if (!correction && (caller.kind !== 'agent' || caller.session !== workspace)) throw denied()
         const tick = correction ? 'editDraft' : 'propose'
@@ -949,13 +951,14 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           // Keep the confirmed checkpoint retryable until a person finishes it.
           if (row.checkpoint && !row.sharedBase && await git(repo, ['ls-tree', 'HEAD', `sites/${id}`]))
             throw forbidden('Sharing is incomplete. Ask a participant to retry Share first draft before editing.')
+          if (!input.source && !correction && !target) throw invalid('args', 'Supply complete website source for chat edits.')
           if (input.name !== previous.name || input.brand !== previous.brand || input.designSystem !== previous.designSystem)
             throw invalid('args', 'Keep the original name, brand and design pin.')
           const transitions = revisionTransitions(row, base, request)
           type Session = NonNullable<typeof row>
           const persist = async (apply: (current: Session) => Session) => {
             if (await access(tick) !== repo || (shared && (await sharedComposition(repo, id))?.base !== base)) throw denied()
-            await correction?.()
+            if (correction) await currentTarget(correction, ctx)
             ctx.abortSignal?.throwIfAborted()
             await sessions.update(rows => {
               const index = rows.findIndex(r => r.session === workspace)
@@ -972,12 +975,12 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             await persist(failure.apply)
             throw invalid('args', failure.problem)
           }
-          await correction?.()
+          if (correction) await currentTarget(correction, ctx)
           const staging = target
             ? restoreSite(repo, id, base, target.record.checkpoint)
-            : recompose(repo, id, base, input)
+            : stageRevision(repo, id, base, input)
           const tree = await staging.catch(error => {
-            if (error instanceof CompositionFailure) return sourceFailure('Review pages and section identifiers before retrying.')
+            if (error instanceof SourceFailure) return sourceFailure(error.message)
             throw invalid('args', 'Draft staging unavailable. Check host storage and starter, then retry.')
           })
           if (correction) {
@@ -988,12 +991,28 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               throw forbidden('Source mapping changed. Refresh Edit.')
           }
           const site = await git(repo, ['rev-parse', `${tree}:sites/${id}`])
-          const { failure, pageFailed } = await gateway.validate({ tree: site, paths: routePaths(input) }, ctx)
+          // Matching a literal to a unique copy value is only a hypothesis.
+          // Require the new render to change exactly that run before saving.
+          const verify = correction && input.source ? {
+            input, checkpoint: base, shared: false,
+            design: input.designSystem ? (await theme(repo, input.designSystem)).css : '',
+          } : undefined
+          const { failure, pageFailed, scene } = await gateway.validate({ tree: site, paths: routePaths(input), edit: verify }, ctx)
           if (failure && pageFailed) return sourceFailure(failure)
           if (failure) throw invalid('args', failure)
+          if (correction && verify) {
+            const { identity, route, key } = correction.target
+            const expected = structuredClone((await readEditScene(identity, ctx)).pages)
+            const run = expected.find(p => p.route === route)?.nodes.find(n => n.tag === 'text' && n.field?.key === key)
+            const field = resolveField(input, route, key)
+            if (!field || run?.tag !== 'text') throw denied()
+            run.text = field.value
+            if (!isDeepStrictEqual(expected, scene?.pages))
+              throw invalid('args', 'This text does not map to one rendered change. Use an Edit prompt instead.')
+          }
           if (await access(tick) !== repo) throw denied()
           ctx.abortSignal?.throwIfAborted()
-          await correction?.()
+          if (correction) await currentTarget(correction, ctx)
           const checkpoint = await git(repo, [...commitTree(caller.kind === 'person' ? caller.person : { session: workspace }), tree, '-p', base, '-m', summary])
           const ref = `refs/doable/first/${firstRequest(repo, workspace, null)}-edit/${checkpoint}`
           await git(repo, ['update-ref', ref, checkpoint])
@@ -1033,8 +1052,8 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               ctx.abortSignal?.throwIfAborted()
             }).catch(error => {
               if (error instanceof AccessLost) throw forbidden('Creation access changed. Ask a project Admin to check your role.')
-              if (error instanceof DesignFailure || error instanceof GenerationFailure) throw invalid('args', error.message)
-              throw invalid('args', 'Could not prepare the website. Check page data and section identifiers before retrying.')
+              if (error instanceof SourceFailure || error instanceof DesignFailure || error instanceof GenerationFailure) throw invalid('args', error.message)
+              throw invalid('args', 'Could not prepare the website. Check website source and routes before retrying.')
             })
           await authorize()
           await sessions.update(rows => {
@@ -1366,7 +1385,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           const saved = await revise({
             id, base: identity.checkpoint, request: receipt,
             input, summary: `Corrected ${route} ${key}`,
-          }, ctx, async () => { await currentTarget(action, ctx) })
+          }, ctx, action)
           const edit = await render(saved.checkpoint, ctx, true).catch(() => ({ problem: 'Checkpoint saved. Open Preview to see the current draft.' }))
           return { ...saved, edit }
         },
