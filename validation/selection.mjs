@@ -436,8 +436,10 @@ export async function selection(fixture) {
   await phone.getByRole('heading',{name:textToRecover,exact:true}).getByText(textToRecover,{exact:true}).tap()
   const unsent = openField(phone,'Hero · Heading')
   await unsent.fill('Keep this unsent after sharing')
+  // The sidebar is allowed to reload its details during the separate fault.
+  const sharing = await options(tab)
   tab.once('dialog', dialog=>dialog.accept())
-  await rail.getByRole('button',{name:'Share first draft',exact:true}).click()
+  await sharing.getByRole('button',{name:'Share first draft',exact:true}).click()
   await phone.getByText('Draft changed. Cancel to see the current version.',{exact:true}).waitFor()
   assert.equal(await unsent.inputValue(),'Keep this unsent after sharing')
   assert.equal(await unsent.isEditable(),false)
