@@ -33,13 +33,13 @@ async function withUnsupportedEditCss(test) {
     rmSync(dir,{recursive:true,force:true})
   }
 }
-async function withCatalogReadFailure(test) {
+async function withCatalogReadFailure(base,test) {
   const path = process.env.PATH, bin = mkdtempSync(join(tmpdir(),'catalog-read-gate-'))
   const release = join(bin,'release')
   try {
     writeFileSync(join(bin,'git'),`#!/bin/sh
 PATH=\${PATH#*:}
-if [ "$3:$4:$5:$7" = 'ls-tree:-r:--name-only:sites/' ]; then
+if [ "$3:$4:$5:$7" = 'ls-tree:-r:--name-only:sites/' ] && [ "$6" != ${JSON.stringify(base)} ]; then
   for try in $(seq 1 100); do [ -f ${JSON.stringify(release)} ] && break; sleep .1; done
   exit 17
 fi
@@ -386,9 +386,10 @@ export async function selection(fixture) {
   await field.fill('Unsaved through refresh')
   const next = structuredClone(edited.input)
   next.description = 'A revised guide to the watershed conference.'
-  const change = await withCatalogReadFailure(async release=>{
+  const change = await withCatalogReadFailure(v4.checkpoint,async release=>{
     const saved = call(session,'reviseSession',{id:before.id,base:v4.checkpoint,request:'parallel-copy',
       summary:'Updated the conference description.',input:next},worker(session))
+    void saved.catch(()=>{}) // Observe it below; don't abort the browser on an early fixture failure.
     await pane.getByText('Checking the changed draft. Your input is read-only.',{exact:true}).waitFor()
     assert.equal(await field.isEditable(),false,'A Checkpoint watch must freeze the old action before Catalog answers')
     release()
