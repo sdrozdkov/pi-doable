@@ -312,46 +312,15 @@
 .apply .row { margin-bottom: 0; }
 
 .disclosure { font-size: 13px; line-height: 1.45; color: var(--semantic-color-text-secondary); }
-.editPane { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
-.editTools, .draftOptions {
-  font-size: 14px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
+.editPane { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; max-height: 100%; overflow: hidden; }
+.draftOptions {
+  display: grid; gap: 4px;
+  font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;
   --line: color-mix(in srgb, currentColor 16%, transparent);
 }
-.editTools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid var(--line);
-  padding-block: 6px;
-  max-height: 55%;
-  overflow: auto;
-  margin-bottom: 6px;
+.draftOptions button {
+  display: block; width: 100%; background: transparent; border: 1px solid var(--line);
+  color: inherit; font: inherit; font-weight: 500; cursor: pointer; line-height: 1.3;
+  border-radius: 8px; min-height: 36px; padding: 6px 9px; margin-block: 2px;
 }
-.editTools > div, .editTools details[open] { flex-basis: 100%; }
-.editTools :is(button,summary), .draftOptions button {
-  background: transparent;
-  border: 1px solid var(--line);
-  color: inherit;
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-  line-height: 1.3;
-  border-radius: 8px;
-  min-height: 36px;
-  padding: 6px 9px;
-  margin-block: 2px;
-}
-.editTools summary { list-style: none; display: inline-grid; place-items: center; box-sizing: border-box; }
-.editTools :is(summary,button):hover, .draftOptions button:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
-.editTools button:is(:disabled, [aria-disabled=true]) { opacity: .55; cursor: default; }
-.message {
-  border-inline-start: 3px solid var(--line);
-  padding: 4px 8px;
-  margin-block: 6px;
-}
-.editTools textarea { margin-block: 6px; border-radius: 8px; padding: 6px; }
-.draftOptions { display: grid; gap: 4px; }
-.draftOptions button { display: block; width: 100%; }
+.draftOptions button:hover { background: color-mix(in srgb, currentColor 7%, transparent); }

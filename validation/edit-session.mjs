@@ -85,8 +85,14 @@ export async function editSession({
   await editorPage.goto(urlFor(second))
   await options(editorPage)
   await editorPage.getByRole('button', { name: 'Preview session draft', exact: true }).waitFor()
-  await compare({ page: editorPage, frame, paths: ['/'], heading: 'River Assembly' })
-  console.log('PASS branded touch signup without form or navigation')
+  await editorPage.getByRole('button',{name:'Show Edit',exact:true}).click()
+  const current = editorPage.getByRole('region',{name:'Website Edit'})
+  await current.getByText('Email',{exact:true}).waitFor()
+  assert.equal(await current.locator('form,input,button[type=submit],a[href]').count(),0)
+  assert.equal(await current.locator('main').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(244, 234, 219)')
+  await options(editorPage)
+  await compare({ page: editorPage, frame:current, paths: ['/'], heading: 'River Assembly' })
+  console.log('PASS branded touch snapshot and native Edit match Preview without activating forms or navigation')
 }
 
 export async function capture(page, name) {
@@ -115,7 +121,7 @@ async function geometry(view) {
         item.offsetTop,
         item.offsetWidth,
         item.offsetHeight,
-        style.fontFamily,
+        style.fontFamily.replace(/DoableEditFont\d+/g,'BrandFont'),
         style.color,
         style.backgroundColor,
       ]
@@ -235,7 +241,15 @@ export async function limits({
     await checkDisclosure(device)
     const rail = await options(device)
     assert.equal(await rail.getByRole('button',{name:'Show Edit'}).count(),0)
-    await rail.getByRole('button',{name:'Share first draft'}).waitFor()
+    await rail.getByText(/Edit (?:snapshot|scene) too large.*Retry Edit/i).waitFor()
+    await rail.getByText(/Ask Pi to Retry Edit for this saved Checkpoint/).waitFor()
+    const share = rail.getByRole('button',{name:'Share first draft'})
+    let confirmation
+    device.once('dialog',async dialog=>{confirmation=dialog.message(); await dialog.dismiss()})
+    await (device.viewportSize().width < 500 ? share.tap() : share.click())
+    assert.match(confirmation,/checkpoint.*project.*not deploy/i)
+    if (process.env.REDESIGN_EVIDENCE === '30')
+      await device.screenshot({path:`../evidence/30/fallback-${device.viewportSize().width}.png`,animations:'disabled'})
     if (process.env.REDESIGN_EVIDENCE === '28') await device.screenshot({path:`../evidence/28/fallback-${device.viewportSize().width}.png`,animations:'disabled'})
     await rail.getByRole('button',{name:'Preview session draft'}).click()
     const [preview] = await Promise.all([device.context().waitForEvent('page',{timeout:60000}),
@@ -254,7 +268,7 @@ export async function limits({
   assert.equal(a.widget, b.widget)
   await editorPage.getByRole('button',{name:'Show Edit'}).click()
   const pane = editorPage.getByRole('region',{name:'Website Edit'})
-  await pane.locator('[data-html-widgets-view="1"]').waitFor()
+  await pane.getByRole('heading',{name:'Current',exact:true}).waitFor()
   await page.goto(widgetURL(session, a.widget))
   await page.locator('[data-html-widgets-view="1"]').waitFor()
   const frame = page.frameLocator('[data-html-widgets-view] iframe')
@@ -280,12 +294,13 @@ export async function limits({
   const capped = await edit(last.checkpoint)
   assert.match(capped.problem, /limit.*preview/i)
   assert.equal(capped.retryEdit, false)
-  const guidance = pane.getByText(/Snapshot not current/)
+  const guidance = pane.getByText(/Edit history limit reached.*Preview/i)
   await guidance.waitFor()
+  await pane.locator('[data-html-widgets-view="2"] iframe').waitFor()
   assert.match(await guidance.innerText(), /Preview/)
   assert.doesNotMatch(await guidance.innerText(), /retry/i)
-  assert.equal(await pane.getByRole('button',{name:'Review selection'}).isEnabled(),false)
-  assert.equal(await pane.getByRole('button',{name:'Preview session draft'}).isEnabled(),true)
+  assert.equal(await pane.getByRole('textbox').count(),0)
+  assert.equal(await (await options(editorPage)).getByRole('button',{name:'Preview session draft'}).isEnabled(),true)
   await frame.getByText('Winner').waitFor()
   console.log('PASS retained limit leaves last snapshot and checkpoint saved')
 }
@@ -420,7 +435,7 @@ export async function sharedOpen(fixture, widget, shared) {
   await workerAccess(session, true)
   assert.equal((await open(session)).widget, widget)
   await widgetVersions({...fixture,widget}, 3)
-  await assert.rejects(call(session, 'reviewSelection'))
+  await assert.rejects(call(session,'editScene',{pane:(await open(session)).pane,widget,version:3,checkpoint:shared.sharedBase}))
   assert.deepEqual(await current(), shared)
   const other = await call(workspace, 'startSession', {id}, maker)
   const {version,copy} = await call(other, 'draft', {id})
@@ -432,18 +447,12 @@ export async function sharedOpen(fixture, widget, shared) {
   const frame = tab.frameLocator('iframe')
   const heading = frame.getByRole('heading',{name:'River Assembly'})
   await heading.waitFor()
-  const selection = frame.locator('#selection')
-  const before = await selection.innerText()
-  await heading.dblclick()
-  await selection.getByText('/ · Hero · Heading', { exact: true }).waitFor()
-  for (const hint of [before, await selection.innerText()]) {
-    assert.doesNotMatch(hint, /Review selection|Correct text/i)
-    assert.match(hint, /Shared revision · read-only.*chat.*Session draft/i)
-  }
-  await assert.rejects(call(other,'reviewSelection'))
-  assert.ok(await editorPage.getByText(/Shared Edit is read-only/).isVisible(), 'Missing clarification for reused version')
-  const review = editorPage.getByRole('button', { name:'Review selection', exact:true })
-  assert.equal(await review.count(), 0)
+  await frame.getByText(/Shared revision · read-only/).waitFor()
+  assert.equal(await frame.getByRole('textbox').count(),0)
+  await assert.rejects(call(other,'editScene',{pane:fresh.pane,widget:fresh.widget,version:1,checkpoint:shared.sharedBase}))
+  assert.ok(await editorPage.getByText(/Read-only snapshot/).isVisible(), 'Missing clarification for reused version')
+  const pane = editorPage.getByRole('region',{name:'Website Edit'})
+  assert.equal(await pane.getByRole('textbox').count(),0)
   await tab.close()
   assert.equal((await call(other,'draft',{id})).copy.heading,'Personal notebook')
   assert.deepEqual(await current(), shared)
@@ -461,7 +470,8 @@ export async function sharedOpen(fixture, widget, shared) {
   assert.equal(after.sharedBase,candidate)
   assert.equal(after.checkpoint,undefined)
   const view = editorPage.frameLocator('[data-html-widgets-view] iframe')
-  assert.doesNotMatch(await view.locator('#selection').innerText(), /review|correct text/i)
+  assert.equal(await view.getByRole('textbox').count(),0)
+  assert.equal(await view.getByRole('button',{name:/review|correct text/i}).count(),0)
   console.log('PASS changed Shared revision refreshes original Widget without a Session checkpoint')
 
   const base = after.sharedBase
@@ -471,13 +481,12 @@ export async function sharedOpen(fixture, widget, shared) {
     id, base, input, request:'notebook', summary:'Rename the heading',
   }, worker(session))
   assert.equal((await call(session, 'editSession', { checkpoint }, worker(session))).widget, widget)
-  await view.getByRole('heading', { name: input.heading }).dblclick()
-  await view.getByText('Unverified target · “Session notebook”', { exact:true }).waitFor()
-  await view.getByText('/ · Hero · Heading', { exact:true }).waitFor()
-  await review.click()
-  await editorPage.getByRole('button', { name:'Correct text', exact:true }).waitFor()
-  assert.equal(await editorPage.getByText(/Shared Edit is read-only/).count(), 0)
-  console.log('PASS shared-only hints give way to Session selection review and correction')
+  await pane.getByRole('heading',{name:input.heading,exact:true}).getByText(input.heading,{exact:true}).click({position:{x:10,y:16}})
+  const text = pane.getByRole('textbox',{name:'Edit Hero · Heading',exact:true})
+  assert.equal(await text.inputValue(),input.heading)
+  await text.press('Escape')
+  assert.equal(await editorPage.getByText('Read-only snapshot',{exact:true}).count(),0)
+  console.log('PASS shared-only snapshot transitions to current contextual Edit on the same Widget')
 }
 
 export async function gallery(fixture) {

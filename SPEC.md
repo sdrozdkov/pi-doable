@@ -14,7 +14,7 @@ Marketing teams need to turn an idea into a working website, revise it visually 
 |---|---|---|
 | [Websites](docs/specs/websites-ux.md) | Native menu groups sessions by website. Screenshot grid and favicon list support discovery. | Core redesign |
 | [Generate and iterate](docs/specs/ai-website-generation.md) | A prompt produces real website source. Draft changes autosave with recoverable checkpoints. | Core redesign |
-| [Edit](docs/specs/edit-rendering.md) | Render safe HTML and CSS in a native HTML Widget beside chat, with selection and mapped inline text editing. | Session-visible content only; requirements per feature |
+| [Edit](docs/specs/edit-rendering.md) | Show one verified inert scene beside chat, with direct mapped text editing and contextual chat prompts. Preserve native HTML Widget history. | Session-visible content only; requirements per feature |
 | Preview | Test the running TanStack Start website in its separate authenticated tab on the Pi host. | Preserve existing isolation and integration controls |
 | [Deployment](docs/specs/deployment.md) | Keep existing confirmed Publish, history and rollback. Later introduce interchangeable providers inside pi-doable. | No release changes during core redesign |
 

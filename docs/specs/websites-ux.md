@@ -41,17 +41,16 @@ Verify 0, 1, 5 and 6+ eligible Websites, tied and unknown dates, filtered newer 
 ## Where work happens
 
 ```text
-Pi navigation          Native session                 Edit · native HTML Widget
-Websites      +        September workshop            Home ▾   Desktop Tablet Mobile  ⛶
+Pi navigation          Native session                 Edit · current Session draft
+Websites      +        September workshop            Home ▾   Fit 768 390  History
  ▾ Workshop            You: Make registration…        ─────────────────────────────────
    + New session       Pi: First draft ready.         [Rendered navigation            ]
-   First version       [Open Edit]                    [Selected: Hero / Heading       ]
-   Try new copy                                       [Registration form · inactive   ]
-                       You: Shorten the heading.
-Other sessions         [Native composer         ]      [Send selection to Pi]  Preview ↗
+   First version       [Open Edit]                    [Heading · click to edit        ]
+   Try new copy                                       [Card · click to ask Pi  ↑      ]
+   Draft · Preview     [Native composer         ]      [Registration form · inert     ]
 ```
 
-The diagram shows placement, not a new shell. Use Pi's existing sidebar, session transcript, composer, attachments, side pane and resizing. The Pi-owned controls around Edit perform privileged actions, **not** the widget document. Preview above denotes the adjacent trusted launch action; if the host cannot place it there, use the existing native website action. Keep current Publish and history accessible outside the widget. No separate browser extension, additional chat, custom dashboard, campaign container or permanent inspector.
+The diagram shows placement, not a new shell. Use Pi's sidebar, session transcript, composer, attachments, side pane and resizing. Only native Edit controls can request privileged actions; the real Widget in History and standalone snapshots is read-only for Website operations. Preview and explicit sharing are independent authenticated sidebar actions. No separate browser extension, second chat, standalone builder or persistent inspector.
 
 ### Discovery
 
