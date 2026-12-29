@@ -709,16 +709,17 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           if (existing) return existing
           async function reportProblem(problem: string, retryEdit: boolean) {
             const advice = { problem: problem.slice(0, 320), retryEdit }
-            if (!row?.sessionDraft) return advice
+            const failedCheckpoint = checkpoint
+            if (!row?.sessionDraft || !failedCheckpoint) return advice
             return withDraftLock(repo, async () => {
               await current()
               if (await surface() === null) return replaced
               await sessions.update(rows => {
                 const now = rows.find(r => r.session === workspace)
-                if (!now?.sessionDraft || now.id !== id || now.project !== project || now.checkpoint !== checkpoint ||
+                if (!now?.sessionDraft || now.id !== id || now.project !== project || now.checkpoint !== failedCheckpoint ||
                     now.pane !== row.pane || now.widget !== widget || now.editVersion !== row.editVersion) throw denied()
                 now.renderProblem = {
-                  ...advice, checkpoint, stamp: uuidv7(),
+                  ...advice, checkpoint: failedCheckpoint, stamp: uuidv7(),
                   ...(now.pane && { pane: now.pane }), ...(widget && { widget }),
                   ...(now.editVersion !== undefined && { version: now.editVersion }),
                 }
@@ -1453,7 +1454,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               const newest = widget?.newest?.value.version
               if (newest === undefined) return
               const now = association()
-              if (now?.id !== row.id || now.project !== row.project || now.checkpoint !== row.checkpoint ||
+              if (!now || now.id !== row.id || now.project !== row.project || now.checkpoint !== row.checkpoint ||
                   now.pane !== row.pane || now.widget !== row.widget || now.editVersion !== row.editVersion ||
                   now.scenePending !== row.scenePending || now.renderProblem?.stamp !== failure?.stamp) return
               return { edit: { ...surface, ...(newest === row.editVersion ? recovery : replacedEdit('Preview session draft')) } }
