@@ -29,14 +29,12 @@ const svgTags = new Set(['circle', 'polygon', 'path', 'ellipse'])
 const svgProps = ['cx', 'cy', 'r', 'opacity', 'points', 'd', 'rx', 'ry', 'fill', 'stroke'] as const
 const plain = /^[0-9., MQTVHZ]+$|^(none|currentColor)$/
 const siteChrome = `
-[data-edit-field]{cursor:text;user-select:none;touch-action:manipulation}
-[data-edit-block]{cursor:pointer}
+[data-edit-field]{cursor:text;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+[data-edit-block]{cursor:pointer;-webkit-tap-highlight-color:transparent}
 [data-edit-field]:focus-visible,[data-edit-block]:focus-visible,[data-edit-selected]{outline:2px solid #3475e0;outline-offset:4px;border-radius:2px}
 textarea[data-inline-copy]{appearance:none;box-sizing:border-box;padding:0;border:0;border-radius:2px;outline:2px solid #3475e0;outline-offset:3px;
   display:inline-block;vertical-align:top;max-inline-size:100%;background:#f9fbff;color:inherit;resize:none;overscroll-behavior:contain;
   font:inherit;font-size:max(16px,1em);line-height:inherit;letter-spacing:inherit;margin:0;}
-[data-node=input]{background:white;color:black;min-height:calc(1lh + 1.2rem + 2px)}
-[data-node=label]{display:inline}a{text-decoration:underline}
 `
 
 function cursor(el: HTMLElement, event?: ClickEvent<HTMLElement>) {
@@ -126,11 +124,22 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
     const el = site.current
     setShadow(el.shadowRoot ?? el.attachShadow({mode:'open'}))
   }, [showPage])
+  const css = shown?.scene.css
+  useLayoutEffect(() => {
+    if (!shadow || !css) return
+    // Match Pi's text editor: inline <style> is forbidden by the host CSP.
+    // Only the server's generator/pin reconstruction may reach this sheet.
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(css + siteChrome)
+    shadow.adoptedStyleSheets = [sheet]
+    return () => { shadow.adoptedStyleSheets = [] }
+  }, [css,shadow])
   const font = shown?.scene.font
   useEffect(() => {
     if (!font || !/^[A-Za-z0-9+/]+={0,2}$/.test(font)) { setFont(undefined); return }
     const family = `DoableEditFont${++fontID}`
-    const face = new FontFace(family, `url(data:font/woff2;base64,${font}) format("woff2")`)
+    const bytes = Uint8Array.from(atob(font), character => character.charCodeAt(0))
+    const face = new FontFace(family, bytes.buffer)
     document.fonts.add(face)
     face.load().catch(() => {})
     setFont(family)
@@ -172,6 +181,16 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
       if (el.isConnected) el.focus({preventScroll:true})
     }
   }, [active])
+  useLayoutEffect(() => {
+    const field = input.current
+    if (active?.mode !== 'text' || !field) return
+    const line = parseFloat(getComputedStyle(field).lineHeight) || 24
+    field.style.height = `${line}px`
+    field.style.height = `${Math.min(line * 8, Math.max(line, field.scrollHeight))}px`
+  }, [active,draft])
+  useLayoutEffect(() => {
+    if (!canAct) { window.clearTimeout(tap.current?.timer); tap.current = undefined }
+  }, [canAct])
   useLayoutEffect(() => {
     const base = stage.current, box = controls.current, view = scroller.current
     if (!active || !base || !box || !view) return
@@ -290,7 +309,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
           if (!canAct || !event.isTrusted || event.nativeEvent.isComposing || event.target !== event.currentTarget) return
           if (!['Enter',' '].includes(event.key)) return
           event.preventDefault(); event.stopPropagation()
-          if (event.altKey && block) begin('prompt',block,anchor(event.currentTarget))
+          if (event.altKey) { if (block) begin('prompt',block,anchor(event.currentTarget)) }
           else open(event.currentTarget)
         }}
         onContextMenu={event => {
@@ -368,7 +387,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
         <div className={styles.scroll} ref={scroller} aria-label="Page snapshot" onScroll={event => { location.top = event.currentTarget.scrollTop }}>
           <div className={styles.paper} ref={paper}>
             <div className={styles.site} ref={site} style={fontFamily ? {'--edit-font':fontFamily} as CSSProperties : undefined}/>
-            {shadow && createPortal(<><style>{shown!.scene.css + siteChrome}</style>{render(0)}</>,shadow)}
+            {shadow && createPortal(render(0),shadow)}
           </div>
         </div>
         {active && (active.mode === 'prompt' ?

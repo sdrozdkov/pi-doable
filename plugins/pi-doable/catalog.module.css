@@ -312,7 +312,7 @@
 .apply .row { margin-bottom: 0; }
 
 .disclosure { font-size: 13px; line-height: 1.45; color: var(--semantic-color-text-secondary); }
-.editPane { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.editPane { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; max-height: 100%; overflow: hidden; }
 .draftOptions {
   display: grid; gap: 4px;
   font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;

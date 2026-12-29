@@ -1,4 +1,4 @@
-.tools { display:flex; align-items:center; gap:8px; min-width:0; padding:4px 6px; border-bottom:1px solid var(--semantic-color-border); }
+.tools { display:flex; flex:none; align-items:center; gap:8px; min-width:0; padding:4px 6px; border-bottom:1px solid var(--semantic-color-border); }
 .tools button, .tools select { font:inherit; color:inherit; background:transparent; border:0; border-radius:7px; min-height:34px; padding:4px 8px; }
 .tools select { max-width:40%; }
 .tools button { cursor:pointer; }
@@ -7,7 +7,7 @@
 .widths { display:flex; min-width:0; gap:1px; }
 .history { margin-inline-start:auto; }
 .stage { position:relative; display:flex; flex:1; min-width:0; min-height:0; isolation:isolate; }
-.scroll { width:100%; overflow:auto; background:color-mix(in srgb,currentColor 7%,transparent); }
+.scroll { width:100%; overflow:auto; overscroll-behavior:contain; background:color-mix(in srgb,currentColor 7%,transparent); }
 .paper { margin:auto; overflow:clip; }
 .site { transform-origin:top left; container-type:inline-size; color-scheme:light; display:block; }
 .prompt, .inlineActions {

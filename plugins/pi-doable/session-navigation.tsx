@@ -4,7 +4,7 @@ import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { idOf, type WorkspaceId } from '@earendil-works/pi-roam/v1'
 import { WidgetKind, WidgetView, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { HostedView, useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
-import { useEffect, useRef, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
 import { EditPane, Catalog, type WebsiteSession, type SessionInfo, type Card } from './contract.ts'
@@ -151,6 +151,16 @@ function SessionSidebar(session: SessionData) {
 }
 
 type Pane = ThingViewProps<typeof EditPane, readonly [], string>
+// Browser-local viewport preferences survive a reopen, not a site edit or
+// another reader's picks. Keep only bounded coordinates, never draft input.
+const editLocations = new Map<string, {route:string;width:string;top:number}>()
+function locationFor(id: string) {
+  const location = editLocations.get(id) ?? {route:'/',width:'Fit',top:0}
+  editLocations.delete(id)
+  editLocations.set(id,location)
+  if (editLocations.size>32) editLocations.delete(editLocations.keys().next().value!)
+  return location
+}
 export function SessionEdit(pane: Pane) {
   return <SessionLookup workspace={pane.workspace} fallback={<SessionDisclosure />}>
     {session => <EditSurface session={session} pane={pane} />}
@@ -163,7 +173,7 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
   const edit = info.edit
   const widget = edit?.pane === pane.thing ? edit.widget as WidgetId | undefined : undefined
   const latest = useThing(WidgetKind, workspace, widget, ['newest'])
-  const location = useRef({route:'/', width:'Fit', top:0})
+  const location = useMemo(() => locationFor(pane.thing),[pane.thing])
   const projected = !!(info.sessionDraft && info.checkpoint && held.can.editDraft)
   const history = route.inner.length > 0
   const prefix = route.inner[0] === 'history'
@@ -183,7 +193,7 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
         {projected && <button type="button" className={editStyles.history} onClick={() => route.go('',[])}>Current Edit</button>}
       </div>
       {native(history)}
-    </> : <ContextualEdit key={widget} held={held} identity={identity} location={location.current}
+    </> : <ContextualEdit key={widget} held={held} identity={identity} location={location}
       history={() => route.go('',['history'])} refreshed={refreshWebsites} fallback={<>
         <small>Contextual Edit unavailable. Snapshot is read-only; check the sidebar for Preview.</small>
         {native(false)}

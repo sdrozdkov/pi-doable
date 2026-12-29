@@ -178,14 +178,12 @@ function widgetMarkup(nodes: EditNode[], at = 0): string {
     const attrs = svgKeys.flatMap(key => n.svg?.[key] !== undefined ? [` ${key}="${n.svg[key]}"`] : []).join('')
     return `<${n.tag}${attrs}/>`
   }
-  const field = n.children.map(at => nodes[at]).find((child): child is Extract<EditNode, { tag: 'text' }> => child.tag === 'text')?.field
   const role = n.node ? ` data-node="${n.node}"` : ''
   const cls = n.className ? ` class="${n.className}"` : ''
   const id = n.tag === 'section' && n.block ? ` data-section="${n.block.key.slice(8)}"` : ''
   const svg = n.tag === 'svg' ? ' aria-hidden="true" viewBox="0 0 160 52"' : ''
-  const map = field ? ` tabindex="0" data-key="${field.key}" data-label="${field.label}" data-limit="${field.limit}"` : ''
   const body = n.children.map(child => widgetMarkup(nodes, child)).join('')
-  return `<${n.tag}${role}${cls}${id}${svg}${map}>${body}</${n.tag}>`
+  return `<${n.tag}${role}${cls}${id}${svg}>${body}</${n.tag}>`
 }
 
 // Exact token sequence allowlist for this generator; compile from the known
@@ -261,27 +259,20 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
 <style>${font}
 :root{color-scheme:light dark}body{font:14px system-ui;margin:0;display:flex;flex-direction:column;height:100dvh}
 header,nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px}header{padding:8px 10px;justify-content:space-between}
-output{overflow-wrap:anywhere}small{width:100%;line-height:1.5}select,button{font:inherit;color:inherit;border:1px solid GrayText;border-radius:6px;background:Canvas;padding:7px 9px;min-height:38px;max-width:100%}
+small{width:100%;line-height:1.5}select,button{font:inherit;color:inherit;border:1px solid GrayText;border-radius:6px;background:Canvas;padding:7px 9px;min-height:38px;max-width:100%}
 button[aria-pressed=true]{color:Canvas;background:CanvasText}#view{flex:1;overflow:auto;background:color-mix(in srgb,CanvasText 8%,Canvas)}
-#selection{display:block;height:5.5lh;overflow:auto;flex:none;padding-block:4px}
-#selection button{font-size:13px;padding:5px 8px;margin-top:4px}
-#selection small{display:block;overflow-wrap:anywhere}
 #paper{margin:auto;overflow:clip}#site{transform-origin:top left;container-type:inline-size;color-scheme:light;display:block;}
 </style>
 <header><small>Snapshot · ${checkpoint.slice(0, 10)} · May be stale</small>
 <select aria-label="Route">${paths.map((path) => `<option>${path}</option>`).join('')}</select>
-<nav>${['Fit', '768', '390'].map((label) => `<button>${label}</button>`).join('')}</nav></header>
-<header id="selection"><output aria-live="polite">Select text</output> <span hidden>Context only</span>
-<div><small aria-live="polite">${shared
+<nav>${['Fit', '768', '390'].map((label) => `<button>${label}</button>`).join('')}</nav>
+<small>${shared
   ? 'Shared revision · read-only. Ask for a chat change to start a Session draft.'
-  : 'Snapshot only · Open contextual Edit in the Website session.'}</small></div>
-<div hidden id="actions"><button>Context</button> <button>Text target</button> <button>Clear highlight</button></div></header>
+  : 'Snapshot only · Open contextual Edit in the Website session.'}</small></header>
 <div id="view" tabindex="0" aria-label="Page snapshot"><div id="paper"><div id="site"></div></div></div>
 ${projected
   .map(
-    ({ nodes }) => `<template><style>${mark}${sheet}${inertStyle}
-[data-key]{cursor:pointer} [aria-current]{outline:3px solid Highlight;outline-offset:3px}
-</style>${widgetMarkup(nodes)}</template>`,
+    ({ nodes }) => `<template><style>${mark}${sheet}${inertStyle}</style>${widgetMarkup(nodes)}</template>`,
   )
   .join('')}
 <script>
@@ -300,80 +291,9 @@ function layout(){
   paperNode.style.height=Math.ceil(siteNode.offsetHeight*scale)+'px'
   buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===width)))
 }
-const statusLine=document.querySelector('output'), hint=document.querySelector('#selection small')
-const shared=${shared}, initialHint=hint.textContent
-const checkpoint='${checkpoint}', slot='pick:'+checkpoint, view='view:'+checkpoint
-const actions=document.querySelector('#actions'), [context,target,clear]=actions.querySelectorAll('button')
-const selected=()=>shadow.querySelector('[aria-current]')
-let sequence=0
-function inspect(mapped){
-  const el=selected()
-  if(!el)return
-  const text=[...el.textContent]
-  const sample=text.slice(0,36).join('')+(text.length>36?'…':'')
-  hint.textContent=mapped?'Unverified target · “'+sample+'”':'Unverified · '+routes.value+' · '+el.dataset.label
-  context.setAttribute('aria-pressed',String(!mapped))
-  target.setAttribute('aria-pressed',String(mapped))
-}
-context.onclick=()=>inspect(false)
-target.onclick=()=>inspect(true)
-clear.onclick=()=>{
-  const el=selected()
-  sequence++
-  el?.removeAttribute('aria-current')
-  statusLine.textContent='Highlight cleared'
-  statusLine.nextElementSibling.hidden=actions.hidden=true
-  hint.textContent='Shared pick unchanged · Select again to replace it'
-  el?.focus({preventScroll:true})
-}
-document.addEventListener('keydown',e=>{
-  if(e.key!=='Escape'||actions.hidden)return
-  if(!context.hasAttribute('aria-pressed'))return
-  hint.textContent=initialHint
-  context.removeAttribute('aria-pressed')
-  target.removeAttribute('aria-pressed')
-  selected()?.focus({preventScroll:true})
-})
-function highlight(el){
-  shadow.querySelector('[aria-current]')?.removeAttribute('aria-current')
-  el.setAttribute('aria-current','true')
-  actions.hidden=false
-  context.removeAttribute('aria-pressed')
-  target.removeAttribute('aria-pressed')
-  target.hidden=shared||!Number(el.dataset.limit)
-  statusLine.nextElementSibling.hidden=!!Number(el.dataset.limit)
-  return routes.value+' · '+el.dataset.label
-}
-async function pick(el){
-  const id=++sequence, label=highlight(el), route=routes.value
-  statusLine.textContent='Selecting…'
-  hint.textContent=initialHint
-  try {
-    await pi.state.change(s=>{s[slot]={checkpoint,route,key:el.dataset.key};s[view]={route,size:width,top:viewport.scrollTop}})
-    if(sequence===id)statusLine.textContent=label
-  } catch {if(sequence===id)statusLine.textContent='Selection unavailable. Retry.'}
-}
-function show(previous){
+const checkpoint='${checkpoint}', view='view:'+checkpoint
+function show(){
   shadow.replaceChildren(document.querySelectorAll('template')[routes.selectedIndex].content.cloneNode(true))
-  sequence++
-  hint.textContent=initialHint
-  statusLine.nextElementSibling.hidden=actions.hidden=true
-  statusLine.textContent='Select text'
-  for(const el of shadow.querySelectorAll('[data-key]')){
-    if(previous?.route===routes.value&&previous.key===el.dataset.key){
-      statusLine.textContent=highlight(el)
-      if(!shared&&previous.checkpoint!==checkpoint)statusLine.textContent+=' · Select again for review'
-    }
-    el.onclick=e=>{e.stopPropagation();pick(el)}
-    el.ondblclick=e=>{
-      e.stopPropagation()
-      if(!shared&&Number(el.dataset.limit))inspect(true)
-    }
-    el.onkeydown=e=>{
-      if(e.target!==el||!['Enter',' '].includes(e.key))return
-      e.preventDefault();el.click()
-    }
-  }
   layout()
 }
 function save(){
@@ -385,10 +305,10 @@ pi.state.get().catch(()=>({})).then(state=>{
   const s=state[view]??display??{}
   if([...routes.options].some(o=>o.value===s.route)) routes.value=s.route
   if(buttons.some(b=>b.textContent===s.size)) width=s.size
-  show(state[slot]??display)
+  show()
   if(Number.isFinite(s.top))viewport.scrollTop=s.top
   const observer=new ResizeObserver(layout);observer.observe(viewport);observer.observe(siteNode)
-  routes.onchange=()=>{show();pi.state.change(s=>{s[slot]=false}).catch(()=>{});viewport.scrollTop=0;save()}
+  routes.onchange=()=>{show();viewport.scrollTop=0;save()}
   buttons.forEach(b=>b.onclick=()=>{width=b.textContent;layout();save()})
   viewport.onscroll=()=>{clearTimeout(timer);timer=setTimeout(save,180)}
 })

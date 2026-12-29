@@ -343,7 +343,15 @@ scenario: try {
               return result
             ` }),
             input.designSystem ? 'Waitlist draft checked.' : 'Conference draft checked.',
-            ...(process.env.GENERATION === 'edit-selection' ? ['Selection received.'] : process.env.GENERATION === 'edit' ? [] : [callAnswer('codemode', { code: `
+            ...(process.env.GENERATION === 'edit-selection' ? [callAnswer('codemode', {code:`
+              const catalog = ${JSON.stringify(thing)}
+              const {id,checkpoint:base} = await tools.doable__sites__catalog__current({catalog})
+              const {input} = await tools.doable__sites__catalog__resume({catalog,id,base})
+              const card = input.home.find(section => section.id === 'tracks')?.items.find(item=>item.id === 'sources')
+              if (!card) throw Error('Target no longer exists')
+              card.text = 'Trace highland springs with a field guide.'
+              return tools.doable__sites__catalog__revise({catalog,id,base,input,request:'headwaters-card',summary:'Updated the Headwaters card.'})
+            `}), 'Headwaters edit checked.'] : process.env.GENERATION === 'edit' ? [] : [callAnswer('codemode', { code: `
               const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
               return 'Retried checkpoint: ' + result.checkpoint
             ` }),
