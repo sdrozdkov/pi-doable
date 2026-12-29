@@ -2,6 +2,8 @@
 
 Pi Roam 1.12.0 plugin for a [website catalog and session-visible chat generation](catalog.md), [Personal drafts](drafts.md) and the original shared starter gate. For trusted teams only; [publishing](publishing.md) uses private local Compose targets, never public production. Nothing is installed by checking out this directory.
 
+The plugin ships [Anthropic’s frontend-design skill](skills/frontend-design/SKILL.md) and its [license](skills/frontend-design/LICENSE.txt). Websites agents load it through the read-only `frontend_design` tool before generation and editing, even without project file access. No separate skill installation or changes to the user’s global skills are needed.
+
 ## Owner setup on a disposable Pi
 
 1. Use an Owner-controlled **full checkout** outside any editable project. From `plugins/pi-doable/` (keeping `../../starter` and `../../validation/fixtures` alongside for tests), with Node ≥26.15.1 and Pi Roam 1.12.0 available, run `npm install --ignore-scripts`, `npm run check`, `npm test` and `pi-roam plugin check .` there. Install only the plugin folder, not the checkout. Runner exception: plugin operation tests use Node’s native test runner with Pi’s `v1/testing/register` preload in each isolated test process; Vitest runs the separate contracts and workflows under `validation/`. The server test uses Pi's native `kindServer` harness and loopback port 49287. It does not install a plugin.
