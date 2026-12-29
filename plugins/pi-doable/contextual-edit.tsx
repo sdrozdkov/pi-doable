@@ -2,7 +2,8 @@ import { createElement, Fragment, useEffect, useLayoutEffect, useRef, useState }
 import type { CSSProperties, KeyboardEvent as KeyEvent, MouseEvent as ClickEvent, ReactNode } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { createPortal, ErrorLine, useAction, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
-import type { Catalog, EditIdentity, EditScene } from './contract.ts'
+import { EDIT_CLASSES, EDIT_INERT_ROLES, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS,
+  type Catalog, type EditIdentity, type EditScene } from './contract.ts'
 import styles from './contextual-edit.module.css'
 
 type Hold = ThingViewProps<typeof Catalog>['held']
@@ -22,11 +23,10 @@ type Active = { mode: Mode; target: Target; snapshot: Snapshot; route: string; a
 const same = (a: Identity, b: Identity | undefined) =>
   !!b && a.pane === b.pane && a.widget === b.widget && a.version === b.version && a.checkpoint === b.checkpoint
 const widths = ['Fit', '768', '390']
-const tags = new Set('main nav a header h1 h2 h3 p div article section ol li strong svg circle polygon path ellipse'.split(' '))
-const classes = new Set(['brand-surface', 'brand-mark', 'hero', 'brand-action', 'cards', 'signup'])
-const roles = new Set(['input', 'form', 'button', 'label', 'details', 'summary'])
-const svgTags = new Set(['circle', 'polygon', 'path', 'ellipse'])
-const svgProps = ['cx', 'cy', 'r', 'opacity', 'points', 'd', 'rx', 'ry', 'fill', 'stroke'] as const
+const tags = new Set<string>(EDIT_TAGS)
+const classes = new Set<string>(EDIT_CLASSES)
+const roles = new Set<string>(EDIT_INERT_ROLES)
+const svgTags = new Set<string>(EDIT_SVG_SHAPES)
 const plain = /^[0-9., MQTVHZ]+$|^(none|currentColor)$/
 const siteChrome = `
 [data-edit-field]{cursor:text;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -357,7 +357,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
     if (node.className && classes.has(node.className)) attrs.className = node.className
     if (node.node && roles.has(node.node)) attrs['data-node'] = node.node
     if (node.tag === 'svg') { attrs.viewBox = '0 0 160 52'; attrs['aria-hidden'] = true }
-    if (svgTags.has(node.tag) && node.svg) for (const key of svgProps) {
+    if (svgTags.has(node.tag) && node.svg) for (const key of EDIT_SVG_PROPS) {
       const value = node.svg[key]
       if (typeof value === 'string' && plain.test(value)) attrs[key] = value
     }
