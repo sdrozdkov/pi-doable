@@ -85,8 +85,13 @@ export async function editSession({
   await editorPage.goto(urlFor(second))
   await options(editorPage)
   await editorPage.getByRole('button', { name: 'Preview session draft', exact: true }).waitFor()
-  await compare({ page: editorPage, frame, paths: ['/'], heading: 'River Assembly' })
-  console.log('PASS branded touch signup without form or navigation')
+  await editorPage.getByRole('button',{name:'Show Edit',exact:true}).click()
+  const current = editorPage.getByRole('region',{name:'Website Edit'})
+  await current.getByText('Email',{exact:true}).waitFor()
+  assert.equal(await current.locator('form,input,button[type=submit],a[href]').count(),0)
+  assert.equal(await current.locator('main').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(244, 234, 219)')
+  await compare({ page: editorPage, frame:current, paths: ['/'], heading: 'River Assembly' })
+  console.log('PASS branded touch snapshot and native Edit match Preview without activating forms or navigation')
 }
 
 export async function capture(page, name) {
@@ -115,7 +120,7 @@ async function geometry(view) {
         item.offsetTop,
         item.offsetWidth,
         item.offsetHeight,
-        style.fontFamily,
+        style.fontFamily.replace(/DoableEditFont\d+/g,'BrandFont'),
         style.color,
         style.backgroundColor,
       ]
@@ -235,7 +240,13 @@ export async function limits({
     await checkDisclosure(device)
     const rail = await options(device)
     assert.equal(await rail.getByRole('button',{name:'Show Edit'}).count(),0)
-    await rail.getByRole('button',{name:'Share first draft'}).waitFor()
+    const share = rail.getByRole('button',{name:'Share first draft'})
+    let confirmation
+    device.once('dialog',async dialog=>{confirmation=dialog.message(); await dialog.dismiss()})
+    await (device.viewportSize().width < 500 ? share.tap() : share.click())
+    assert.match(confirmation,/checkpoint.*project.*not deploy/i)
+    if (process.env.REDESIGN_EVIDENCE === '30')
+      await device.screenshot({path:`../evidence/30/fallback-${device.viewportSize().width}.png`,animations:'disabled'})
     if (process.env.REDESIGN_EVIDENCE === '28') await device.screenshot({path:`../evidence/28/fallback-${device.viewportSize().width}.png`,animations:'disabled'})
     await rail.getByRole('button',{name:'Preview session draft'}).click()
     const [preview] = await Promise.all([device.context().waitForEvent('page',{timeout:60000}),

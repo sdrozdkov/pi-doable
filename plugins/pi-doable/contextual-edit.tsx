@@ -1,4 +1,4 @@
-import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createElement, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as KeyEvent, MouseEvent as ClickEvent, ReactNode } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { createPortal, useAction, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
@@ -33,7 +33,7 @@ const siteChrome = `
 [data-edit-block]{cursor:pointer;-webkit-tap-highlight-color:transparent}
 [data-edit-field]:focus-visible,[data-edit-block]:focus-visible,[data-edit-selected]{outline:2px solid #3475e0;outline-offset:4px;border-radius:2px}
 textarea[data-inline-copy]{appearance:none;box-sizing:border-box;padding:0;border:0;border-radius:2px;outline:2px solid #3475e0;outline-offset:3px;
-  display:inline-block;vertical-align:top;max-inline-size:100%;background:#f9fbff;color:inherit;resize:none;overscroll-behavior:contain;
+  display:inline-block;vertical-align:top;max-inline-size:100%;background:#f9fbff;color:#142947;resize:none;overscroll-behavior:contain;
   font:inherit;font-size:max(16px,1em);line-height:inherit;letter-spacing:inherit;margin:0;}
 `
 
@@ -179,6 +179,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
       const {el} = previousFocus.current
       previousFocus.current = undefined
       if (el.isConnected) el.focus({preventScroll:true})
+      else scroller.current?.focus({preventScroll:true})
     }
   }, [active])
   useLayoutEffect(() => {
@@ -287,7 +288,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
     if (!node) return null
     if (node.tag === 'text') {
       const field = node.field
-      if (!field || !field.limit) return node.text
+      if (!field || !field.limit) return <span key={index} onClick={event => event.stopPropagation()}>{node.text}</span>
       const editing = active?.mode === 'text' && active.target.key === field.key
       function open(el: HTMLElement, event?: ClickEvent<HTMLElement>, f = field as TextTarget) {
         const scale = site.current ? site.current.getBoundingClientRect().width/site.current.offsetWidth : 1
@@ -297,7 +298,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
           width:Math.max(125,box.width/(scale||1)),rows:Math.min(8,Math.max(1,Math.round(box.height/(scale||1)/line)))
         })
       }
-      return <span key={index} tabIndex={canAct ? 0 : undefined} data-edit-field={field.key}
+      return <span key={`field:${field.key}`} tabIndex={canAct ? 0 : undefined} data-edit-field={field.key}
         aria-keyshortcuts={canAct ? 'Enter Space Alt+Enter' : undefined}
         onClick={event => {
           if (!event.isTrusted) return
@@ -336,7 +337,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
       </span>
     }
     if (!tags.has(node.tag)) return null
-    const attrs: Record<string,unknown> = {key:index}
+    const attrs: Record<string,unknown> = {key:node.block ? `block:${node.block.key}` : index}
     if (node.className && classes.has(node.className)) attrs.className = node.className
     if (node.node && roles.has(node.node)) attrs['data-node'] = node.node
     if (node.tag === 'svg') { attrs.viewBox = '0 0 160 52'; attrs['aria-hidden'] = true }
@@ -363,6 +364,10 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
         }
       }
     }
+    // An item whose structure is known but whose identity is ambiguous is
+    // not a shortcut to its parent. Pick the containing section separately.
+    if (!node.block && (node.tag === 'article' || node.tag === 'li' || node.node === 'details'))
+      attrs.onClick = (event: ClickEvent<HTMLElement>) => event.stopPropagation()
     return createElement(node.tag,attrs,node.children.map(child => render(child,node.block ?? block)))
   }
   const stale = !verified && !!shown
@@ -384,10 +389,10 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
     </div>
     {!showPage ? identity && !failed ? <small role="status">Opening Edit…</small> : fallback :
       <div className={styles.stage} ref={stage}>
-        <div className={styles.scroll} ref={scroller} aria-label="Page snapshot" onScroll={event => { location.top = event.currentTarget.scrollTop }}>
+        <div className={styles.scroll} ref={scroller} tabIndex={-1} aria-label="Page snapshot" onScroll={event => { location.top = event.currentTarget.scrollTop }}>
           <div className={styles.paper} ref={paper}>
             <div className={styles.site} ref={site} style={fontFamily ? {'--edit-font':fontFamily} as CSSProperties : undefined}/>
-            {shadow && createPortal(render(0),shadow)}
+            {shadow && createPortal(<Fragment key={page?.route}>{render(0)}</Fragment>,shadow)}
           </div>
         </div>
         {active && (active.mode === 'prompt' ?
