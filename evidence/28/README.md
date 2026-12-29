@@ -57,11 +57,19 @@ GENERATION=1 timeout -k 6 360 sh validation/catalog.sh
 
 The focused Catalog suite passed seven tests; its optional screenshot-renderer test was skipped without `PI_DOABLE_CAPTURE`. `WEBSITE_SESSIONS=1` passed during the UI slices, including delayed first input and a 375 px Participant. Archiving a running disposable conversation can log native “session closed” notices. The oversized fixture uses direct worker calls without a chat model, so its desktop capture also shows Pi’s model availability notice.
 
-## Regression notes for independent QA
+## Original regression notes for independent QA (pre-review revisions above)
 
 `validation/selection.mjs` checks zero buttons in the disclosure container and no disclosure in the conversation before **Send**. It verifies exactly one disclosure after Send and again after Save, Preview and unattended refreshes. `edit-limits` checks the disclosure at first input on both widths. The split and closed captures show the entire composer. Session readers may still see native transcript reference controls **in the transcript**.
 
 The accessible names **Preview session draft**, **Share first draft**, **Website: name · ID** and **Session draft by Pi** remain intentional. For the independent fallback use [sidebar/options](../../validation/session-options.mjs) on mobile before looking for those names; in Edit scope to the **Website Edit** region, not the composer. `validation/rail.mjs` and `validation/discovery.mjs` look for Website by name on desktop, now in the sidebar; the discovery log now names the sidebar. No old “Review selection beside chat” locator remains. `validation/live.mjs` still compares `.widget` IDs to verify actual snapshot reuse, not to open the pane. `design-session` and `iterate` now expand the sidebar for Preview; those two longer replays and `bindings` remain for independent rerun. The `GENERATION=reconnect` branch in `validation/iteration.mjs` still specifically requires **Resume session draft preview** after the renderer exhausts restarts. Verify the phone drawer retains that label across dismissal and reopening. We did not relax the recovery check to accept the initial Preview label.
+
+## Post-review replay changes (`f47a9b1`)
+
+The captures and measurements above remain from their original revisions. To check the new assertions **without replacing captures**, use the same environment as above, unset `REDESIGN_EVIDENCE` and run `GENERATION=<mode> sh validation/catalog.sh` separately for each mode:
+
+- `edit-selection`: confirm the disclosure and retained-history warning in the entire native below-input slot, with no buttons or links there. The other reader changes the pick during disclosure and again during typing. The focused content stays mounted; stale actions are unavailable and typed copy is read-only. Cancel and Escape return focus to **Review selection**.
+- `edit-limits`: check the same slot on both widths after failed rendering. Require a positive retry flag for the oversized render error. At the terminal cap the pane directs readers to Preview without suggesting Retry.
+- `bindings`: dismiss and reopen the 375 px drawer after sharing. The rail can still appear visible while sliding out, so wait for dismissal before reopening it. Tap the named Website, remove only the Session binding and check that the Personal binding remains.
 
 ## Boundaries
 
