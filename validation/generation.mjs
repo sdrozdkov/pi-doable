@@ -279,7 +279,7 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
   await page.getByText(`Retried checkpoint: ${original.checkpoint}`, { exact: true }).waitFor()
   await page.keyboard.press('Escape')
   const {edit: surface, ...sessionInfo} = await call(session, 'sessionInfo')
-  assert.deepEqual({...sessionInfo, edit:undefined}, {...original, edit:undefined})
+  assert.deepEqual(sessionInfo, original)
   assert.ok(surface?.pane && surface?.widget && surface.pane !== surface.widget)
   console.log('PASS second sender retries in native chat without duplicate')
   const info = await call(session, 'sessionInfo')

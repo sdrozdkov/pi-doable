@@ -1235,7 +1235,10 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
               const scope = await things.answerOf({ workspace, thing, callerKey: callerKeyOf(caller) }, ctx)
               if (scope?.depth !== 0 || scope.kind !== (thing === row.widget ? WidgetKind.name : EditPane.name) || !scope.ticks.includes('read')) return
             }
-            return { widget: row.widget, pane: row.pane, version: row.rendered === row.checkpoint ? row.editVersion : undefined }
+            return { edit: {
+              widget: row.widget, pane: row.pane,
+              ...(row.rendered === row.checkpoint && { version: row.editVersion }),
+            } }
           }
           if (row?.checkpoint) {
             const project = process.env.PI_DOABLE_PROJECT as WorkspaceId
@@ -1256,7 +1259,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
               ? (await designs(repo)).filter(d => d.brand.toLowerCase() === site.brand.toLowerCase()).map(d => d.pin)
               : []
             return { project, creating: false, id: site.id, name: card?.name ?? site.name,
-              designSystem: site.designSystem, suggestedPins, edit: row.sessionDraft ? await binding() : undefined,
+              designSystem: site.designSystem, suggestedPins, ...(row.sessionDraft && await binding()),
               sharedBase: row.sharedBase, sessionDraft: row.sessionDraft, checkpoint: row.checkpoint, assumptions: row.assumptions }
           }
           const selected = selectedWebsiteId()
@@ -1264,7 +1267,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             ? await sharedComposition(await access('propose'), card.id) : undefined
           return {
             ...(shared && { sharedBase: shared.base }),
-            edit: card ? await binding() : undefined,
+            ...(card && await binding()),
             project: process.env.PI_DOABLE_PROJECT as WorkspaceId,
             creating: !!row && !row.id,
             ...(row && !row.id && !eligibleForGeneration(row) && { confirmedOnly: true }),
