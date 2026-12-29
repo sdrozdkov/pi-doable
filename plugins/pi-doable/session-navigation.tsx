@@ -4,10 +4,12 @@ import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { idOf, type WorkspaceId } from '@earendil-works/pi-roam/v1'
 import { WidgetKind, WidgetView, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { HostedView, useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
-import { useEffect, useLayoutEffect, useRef, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
-import { EditPane, Catalog, type WebsiteSession, type SessionInfo, type Selection, type Card } from './contract.ts'
+import { EditPane, Catalog, type WebsiteSession, type SessionInfo, type Card } from './contract.ts'
+import { ContextualEdit } from './contextual-edit.tsx'
+import editStyles from './contextual-edit.module.css'
 import { DraftPreview } from './draft-preview.tsx'
 import { mayLeave } from './leave-guard.ts'
 import styles from './catalog.module.css'
@@ -157,22 +159,35 @@ export function SessionEdit(pane: Pane) {
 
 function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
   const { workspace, held, info } = session
-  const { website, draft } = useSessionNavigation(session)
   const { route } = pane
-  if (!pane.held.can.read || !info.edit?.widget || info.edit.pane !== pane.thing) return <>Edit unavailable. Check the sidebar for Preview.</>
+  const edit = info.edit
+  const widget = edit?.pane === pane.thing ? edit.widget as WidgetId | undefined : undefined
+  const latest = useThing(WidgetKind, workspace, widget, ['newest'])
+  const location = useRef({route:'/', width:'Fit', top:0})
+  const projected = !!(info.sessionDraft && info.checkpoint && held.can.editDraft)
+  const history = route.inner.length > 0
+  const prefix = route.inner[0] === 'history'
+  if (!pane.held.can.read || !widget) return <>Edit unavailable. Check the sidebar for Preview.</>
+  const identity = latest.kind === 'ready' && edit?.version === latest.held.data.newest.version && info.checkpoint ?
+    {pane:pane.thing, widget, version:edit.version, checkpoint:info.checkpoint} : undefined
+  const native = (historyRoute: boolean) => <HostedView target={{kind:'thing', workspace, thing:widget}} view={WidgetView}
+    piece={prefix ? route.inner.slice(1) : route.inner} onPiece={(piece, how) => {
+      const next = historyRoute || projected ? ['history',...piece] : piece
+      if (how === 'push') route.go('',next)
+      else route.replace('',next)
+    }} />
   return <section aria-label="Website Edit" className={styles.editPane}>
-    <div className={styles.editTools}>
-      {draft && info.sessionDraft ? <>
-        {route.inner.length ? <small>History · read-only</small> : <SelectionReview held={held} workspace={workspace} checkpoint={info.checkpoint!}
-          widget={info.edit.widget as WidgetId} version={info.edit.version} />}
-        <DraftPreview held={held} id={info.id!} sessionDraft />
-        <details><summary title="Draft details and sharing" aria-label="Draft details and sharing">•••</summary>
-          <FirstDraft held={held} id={info.id!} info={info} />
-        </details>
-      </> : info.checkpoint ? <small>Draft controls unavailable.</small> : <><small>Shared Edit is read-only.</small>{website}</>}
-    </div>
-    <HostedView target={{kind:'thing', workspace, thing:info.edit.widget}} view={WidgetView}
-      piece={route.inner} onPiece={(piece, how) => how === 'push' ? route.go('',piece) : route.replace('',piece)} />
+    {!projected || history ? <>
+      <div className={editStyles.tools}>
+        <small>{projected ? 'History · read-only' : 'Read-only snapshot'}</small>
+        {projected && <button type="button" className={editStyles.history} onClick={() => route.go('',[])}>Current Edit</button>}
+      </div>
+      {native(history)}
+    </> : <ContextualEdit key={widget} held={held} identity={identity} location={location.current}
+      history={() => route.go('',['history'])} refreshed={refreshWebsites} fallback={<>
+        <small>Contextual Edit unavailable. Snapshot is read-only; check the sidebar for Preview.</small>
+        {native(false)}
+      </>} />}
   </section>
 }
 
@@ -401,105 +416,3 @@ function RailSites({ model, workspace, thing, held }: CatalogLocation & { held: 
   </>
 }
 
-function SelectionReview({ held, checkpoint, workspace, widget, version }: {
-  held: CatalogHold; checkpoint: string; workspace: WorkspaceId; widget: WidgetId; version?: number
-}) {
-  // A passive guard only: never open, focus or fetch a review on a state change.
-  const hold = useThing(WidgetKind, workspace, widget, ['newest', 'widgetState'])
-  const data = hold.kind === 'ready' ? hold.held.data : undefined
-  const current = !!data && data.newest.version === version
-  const pick = data?.widgetState.value[`pick:${checkpoint}`]
-  const action = useAction(held)
-  const [review, setReview] = useState<Static<typeof Selection>>()
-  const [proposal, setProposal] = useState<string>()
-  const [notice, setNotice] = useState('')
-  const edit = held.can.editDraft
-  const trigger = useRef<HTMLButtonElement>(null)
-  const disclosure = useRef<HTMLDivElement>(null)
-  const field = useRef<HTMLTextAreaElement>(null)
-  const [expired, expire] = useState(false)
-  const changed = !!review && (!current || checkpoint !== review.checkpoint ||
-    !pick || typeof pick !== 'object' || Array.isArray(pick) || pick.checkpoint !== checkpoint ||
-    pick.key !== review.key || pick.route !== review.route)
-  const open = review && !expired && !changed
-  useLayoutEffect(() => {
-    if (changed) expire(true)
-  }, [changed])
-  const editing = proposal !== undefined
-  const restore = useRef(false)
-  useLayoutEffect(() => {
-    if (open) {
-      restore.current = true
-      if (editing) field.current?.select()
-      else disclosure.current?.focus()
-    } else if (!review && restore.current && !action.pending) {
-      restore.current = false
-      trigger.current?.focus()
-    }
-  }, [open, editing, action.pending, review])
-  function dismiss() {
-    expire(false)
-    setReview(undefined)
-    setProposal(undefined)
-  }
-  async function inspect() {
-    if (!current) return
-    setNotice('')
-    dismiss()
-    const result = await action.run(ctx => edit!.reviewSelection(ctx))
-    if (result.kind === 'done') setReview(result.value)
-  }
-  async function correct() {
-    const result = await action.run(ctx => edit!.beginCorrection(review!, ctx))
-    if (result.kind !== 'done') return dismiss()
-    setReview(result.value)
-    setProposal(result.value.original)
-  }
-  async function save() {
-    const result = await action.run(ctx => edit!.saveCorrection({ selection: review!, proposal: proposal! }, ctx))
-    dismiss()
-    if (result.kind === 'done') {
-      setNotice([result.value.edit?.problem, result.value.previewProblem && 'Checkpoint saved. Reopen Preview to refresh.'].filter(Boolean).join(' '))
-      refreshWebsites()
-    }
-  }
-  async function send() {
-    await action.run(ctx => edit!.sendSelection(review!, ctx))
-    dismiss()
-  }
-  if (!edit) return null
-  return <>
-    {notice && <span role="status">{notice}</span>}
-    {review ? <div style={{ overflowWrap: 'anywhere' }} onKeyDown={event => {
-      if (event.key !== 'Escape' || action.pending || event.nativeEvent.isComposing) return
-      event.stopPropagation()
-      event.preventDefault()
-      dismiss()
-    }}>
-      {/* Keep the focused node and Escape handler mounted on untrusted pick changes. */}
-      {!open && <span role="status">{action.pending ? 'Checking…' : 'Selection changed. Review again.'} </span>}
-      {editing ? <>
-        <div><strong>Session draft only</strong> · {review.route} · {review.label}</div>
-        Replace <bdi>{review.original}</bdi> (no chat message)
-        <label style={{display:'block'}}>Correction
-          <textarea ref={field} rows={2} style={{display:'block',width:'100%',boxSizing:'border-box',font:'inherit'}}
-            value={proposal} readOnly={!open} maxLength={review.limit} disabled={action.pending}
-            onChange={event => setProposal(event.target.value)} />
-        </label>
-        <button disabled={action.pending || !proposal.trim() || proposal === review.original} aria-disabled={!open || undefined} onClick={open ? save : undefined}>
-          {action.pending ? 'Saving…' : 'Save correction'}
-        </button>{' '}
-      </> : <>
-        <strong>Verified context</strong> · Shared pick, visible to this session if sent to Pi:
-        <div className={styles.message} ref={disclosure} tabIndex={-1}>{review.message}</div>
-        <button disabled={action.pending} aria-disabled={!open || undefined} onClick={open ? send : undefined}>Send selection to Pi</button>{' '}
-        {review.limit > 0 && <button disabled={action.pending} aria-disabled={!open || undefined} onClick={open ? correct : undefined}>Correct text</button>}{' '}
-      </>}
-      <button disabled={action.pending} onClick={dismiss}>Cancel</button>
-    </div> : <>
-      <button ref={trigger} aria-disabled={!current} disabled={action.pending} onClick={inspect}>Review selection</button>
-      {!current && <small>Snapshot not current · Open Preview to see the current draft.</small>}
-    </>}{' '}
-    <ErrorLine text={action.error} />
-  </>
-}

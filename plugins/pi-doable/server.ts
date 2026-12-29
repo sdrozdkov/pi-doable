@@ -733,7 +733,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         const matches = pages[0].nodes.flatMap(node => node.tag !== 'text' && node.block?.key === key ? [node.block] : [])
         const block = resolveBlock(input, route, key)
         if (matches.length !== 1 || !block || matches[0].label !== block.label) throw denied()
-        return { ...scope, label: block.label }
+        return { ...scope, label: block.label, original: undefined, limit: undefined }
       }
       function actionPerson(ctx: Parameters<typeof sessions.update>[1]) {
         if (caller.kind !== 'person' || ctx.principal?.kind !== 'person' || caller.person !== ctx.principal.person)
