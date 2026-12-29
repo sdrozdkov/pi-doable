@@ -2,7 +2,7 @@ import { createElement, Fragment, useEffect, useLayoutEffect, useRef, useState }
 import type { CSSProperties, KeyboardEvent as KeyEvent, MouseEvent as ClickEvent, ReactNode } from 'react'
 import { PluginError, type Static } from '@earendil-works/pi-roam/v1'
 import { createPortal, ErrorLine, useAction, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
-import { EDIT_CLASSES, EDIT_INERT_ROLES, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS,
+import { EDIT_CLASSES, EDIT_INERT_ROLES, EDIT_SCENE_READ_RETRY, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS,
   type Catalog, type EditIdentity, type EditScene } from './contract.ts'
 import styles from './contextual-edit.module.css'
 import { layoutEditPage, placeEditControl } from './edit-layout.ts'
@@ -113,7 +113,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
     void read.overlap(async ctx => {
       try { return {scene:await api.editScene(identity, ctx)} }
       catch (error) {
-        if (error instanceof PluginError && error.code === 'doable.sites.edit-scene-retry') return {retry:true}
+        if (error instanceof PluginError && error.code === EDIT_SCENE_READ_RETRY) return {retry:true}
         throw error
       }
     }).then(result => {

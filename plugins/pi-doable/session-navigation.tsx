@@ -181,7 +181,7 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
   if (!pane.held.can.read || !widget) return <>Edit unavailable. Check the sidebar for Preview.</>
   const identity = projected && latest.kind === 'ready' && edit?.version === latest.held.data.newest.version && info.checkpoint ?
     {pane:pane.thing, widget, version:edit.version, checkpoint:info.checkpoint} : undefined
-  const acknowledged = edit?.version
+  const acknowledged = edit?.snapshotVersion ?? edit?.version
   const knownVersion = latest.kind === 'ready' && latest.held.data.newest.version === acknowledged ? acknowledged : undefined
   const native = (historyRoute: boolean) => <HostedView target={{kind:'thing', workspace, thing:widget}} view={WidgetView}
     piece={prefix ? route.inner.slice(1) : route.inner} onPiece={(piece, how) => {
