@@ -4,7 +4,7 @@
 
 ## Requirements by feature
 
-[#14 completed the investigation](../../evidence/14/README.md); it did not pass the original gate. Under [ADR-0003](../adr/0003-session-visible-drafts.md), #18 may proceed after #17 without proving a private Widget lifetime. Materialize only content intended for the session. Explain before opening that other readers and agents can see retained versions, writers may replace them, and access can outlast membership changes. Never include Personal drafts, credentials, Preview tickets or protected diagnostics. Widget authorship, content and state are not trusted.
+[#14 completed the investigation](../../evidence/14/README.md); it did not pass the original gate. Under [ADR-0003](../adr/0003-session-visible-drafts.md), #18 may proceed after #17 without proving a private Widget lifetime. Materialize only content intended for the session. Indicate in the session UI before opening that other readers and agents can see retained versions, writers may replace them, and access can outlast membership changes. Never include Personal drafts, credentials, Preview tickets or protected diagnostics. Widget authorship, content and state are not trusted.
 
 Use the installed Pi Roam version, disposable identities and synthetic websites. Record host version, commands, roles, timings, payload sizes, visual differences and outcomes. Keep unsupported behavior disabled and report gaps; keep chat, existing controls and authenticated Preview available independently.
 

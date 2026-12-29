@@ -4,7 +4,7 @@
 
 ## Session disclosure
 
-Before input, explain: “This draft is visible in this session, not in the shared catalog. Current and future session readers and agents may see prompts, attachments, tool inputs, generated content and retained versions. Don’t include secrets or private material.” Use native session and tool controls; do not depend on confidential arguments. Sharing the session can widen this audience without changing the Shared revision.
+Before input, show the notice in the session UI, not as a routine agent message: “This draft is visible in this session, not in the shared catalog. Current and future session readers and agents may see prompts, attachments, tool inputs, generated content and retained versions. Don’t include secrets or private material.” Use native session and tool controls; do not depend on confidential arguments. Sharing the session can widen this audience without changing the Shared revision.
 
 ## Session-only creation
 

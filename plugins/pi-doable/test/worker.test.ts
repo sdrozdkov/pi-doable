@@ -48,6 +48,7 @@ it('agents discover session generation and suggestions but no sharing or Preview
     assert.match(choice, /ambiguous/i)
     assert.match(choice, /explicit pin/i)
     const policy = await discover('return await describeNamespace("doable__sites__catalog")')
+    assert.match(policy, /Leave routine visibility and retention notices to the UI/)
     assert.match(policy, /call frontend_design/)
     const skill = await discover('return (await tools.doable__sites__catalog__frontend_design({})).skill')
     assert.ok(skill.includes(readFileSync('skills/frontend-design/SKILL.md', 'utf8').trim()))

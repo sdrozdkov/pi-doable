@@ -6,6 +6,8 @@ pi-doable adds website creation, editing, preview, and publishing to a shared Pi
 
 ### Website generation and editing
 
+For trusted-team website work, go straight to the task. Leave routine session visibility and Widget retention notices to the UI. Explain them in chat only when asked or when a specific action risks exposing sensitive information.
+
 1. Before generating a website or editing an existing one (including copy-only changes), read and apply [Anthropic's frontend-design skill](.pi/skills/frontend-design/SKILL.md). Honor the brief and pinned design system. Preserve unrelated design choices and content.
 2. Create `DESIGN.md` at the root of each website when generating it. Before every edit, read that website’s `DESIGN.md`; if missing, create it from the existing design. Record the visual direction, colors, typography, spacing, responsive layout, components and interaction states. Keep it in sync with the implementation in the same draft whenever design decisions change.
 3. If the website has an attached design system, load its pinned version’s guidance and use it as the baseline for both `DESIGN.md` and the UI. Record the system ID and version, relevant tokens and component rules, and any approved website-specific exceptions. Reconcile the document and UI when the system is attached, changed or removed.
