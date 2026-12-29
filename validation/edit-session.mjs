@@ -1,4 +1,4 @@
-import { options } from './session-options.mjs'
+import { checkDisclosure, options } from './session-options.mjs'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
@@ -226,14 +226,13 @@ export async function limits({
   await invoke('generateSession', { ...river, home: sections, pages })
   const result = await edit()
   assert.equal(result.widget, undefined)
+  assert.equal(result.retryEdit, true)
   assert.match(result.problem, /too large.*retry.*preview/i)
   console.log('PASS 1600 illustrations and escaped copy refused')
   for (const device of [editorPage,page]) {
     await device.goto(urlFor(session))
     await device.getByRole('textbox').waitFor()
-    const disclosure = device.getByText(/Current and future session readers and agents/)
-    assert.ok(await disclosure.isVisible())
-    assert.equal(await disclosure.locator('..').getByRole('button').count(),0)
+    await checkDisclosure(device)
     const rail = await options(device)
     assert.equal(await rail.getByRole('button',{name:'Show Edit'}).count(),0)
     await rail.getByRole('button',{name:'Share first draft'}).waitFor()
@@ -281,7 +280,10 @@ export async function limits({
   const capped = await edit(last.checkpoint)
   assert.match(capped.problem, /limit.*preview/i)
   assert.equal(capped.retryEdit, false)
-  await pane.getByText(/Snapshot not current/).waitFor()
+  const guidance = pane.getByText(/Snapshot not current/)
+  await guidance.waitFor()
+  assert.match(await guidance.innerText(), /Preview/)
+  assert.doesNotMatch(await guidance.innerText(), /retry/i)
   assert.equal(await pane.getByRole('button',{name:'Review selection'}).isEnabled(),false)
   assert.equal(await pane.getByRole('button',{name:'Preview session draft'}).isEnabled(),true)
   await frame.getByText('Winner').waitFor()

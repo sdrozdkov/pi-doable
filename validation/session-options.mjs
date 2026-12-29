@@ -17,3 +17,12 @@ export async function options(page) {
   assert.equal(await rail.getByRole('button',{name:'Review selection'}).count(),0)
   return rail
 }
+
+// Check the entire native below-input slot, including sibling contributions.
+export async function checkDisclosure(page) {
+  const below = page.locator('[data-composer-below]')
+  await below.getByText(/Current and future session readers and agents/).waitFor({timeout:5000})
+  await below.getByText(/writers may replace.*membership changes/i).waitFor({timeout:5000})
+  assert.equal(await below.getByRole('button').or(below.getByRole('link')).count(), 0,
+    'Unexpected action below chat')
+}

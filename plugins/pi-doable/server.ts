@@ -1144,7 +1144,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             id: reviewed.id, base: reviewed.checkpoint, request: uuidv7(),
             input, summary: `Corrected ${reviewed.route} ${reviewed.key}`,
           }, ctx, authorize)
-          const edit = await render(saved.checkpoint, ctx, true).catch(() => ({ problem: 'Checkpoint saved. Retry Edit or open Preview.' }))
+          const edit = await render(saved.checkpoint, ctx, true).catch(() => ({ problem: 'Checkpoint saved. Open Preview to see the current draft.' }))
           return { ...saved, edit }
         },
         reviseSession: revise,

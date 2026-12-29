@@ -437,27 +437,29 @@ function SelectionReview({ held, checkpoint, workspace, widget, version }: {
       event.preventDefault()
       dismiss()
     }}>
-      {!open ? <span role="status">{action.pending ? 'Checking…' : 'Selection changed. Review again.'} </span> : editing ? <>
+      {/* Keep the focused node and Escape handler mounted on untrusted pick changes. */}
+      {!open && <span role="status">{action.pending ? 'Checking…' : 'Selection changed. Review again.'} </span>}
+      {editing ? <>
         <div><strong>Session draft only</strong> · {review.route} · {review.label}</div>
         Replace <bdi>{review.original}</bdi> (no chat message)
         <label style={{display:'block'}}>Correction
           <textarea ref={field} rows={2} style={{display:'block',width:'100%',boxSizing:'border-box',font:'inherit'}}
-            value={proposal} maxLength={review.limit} disabled={action.pending}
+            value={proposal} readOnly={!open} maxLength={review.limit} disabled={action.pending}
             onChange={event => setProposal(event.target.value)} />
         </label>
-        <button disabled={action.pending || !proposal.trim() || proposal === review.original} onClick={save}>
+        <button disabled={action.pending || !proposal.trim() || proposal === review.original} aria-disabled={!open || undefined} onClick={open ? save : undefined}>
           {action.pending ? 'Saving…' : 'Save correction'}
         </button>{' '}
       </> : <>
         <strong>Verified context</strong> · Shared pick, visible to this session if sent to Pi:
         <div className={styles.message} ref={disclosure} tabIndex={-1}>{review.message}</div>
-        <button disabled={action.pending} onClick={send}>Send selection to Pi</button>{' '}
-        {review.limit > 0 && <button disabled={action.pending} onClick={correct}>Correct text</button>}{' '}
+        <button disabled={action.pending} aria-disabled={!open || undefined} onClick={open ? send : undefined}>Send selection to Pi</button>{' '}
+        {review.limit > 0 && <button disabled={action.pending} aria-disabled={!open || undefined} onClick={open ? correct : undefined}>Correct text</button>}{' '}
       </>}
       <button disabled={action.pending} onClick={dismiss}>Cancel</button>
     </div> : <>
       <button ref={trigger} aria-disabled={!current} disabled={action.pending} onClick={inspect}>Review selection</button>
-      {!current && <small>Snapshot not current · Check Preview or ask Pi about Retry Edit.</small>}
+      {!current && <small>Snapshot not current · Open Preview to see the current draft.</small>}
     </>}{' '}
     <ErrorLine text={action.error} />
   </>
