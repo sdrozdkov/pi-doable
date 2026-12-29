@@ -21,8 +21,13 @@ export async function options(page) {
 // Check the entire native below-input slot, including sibling contributions.
 export async function checkDisclosure(page) {
   const below = page.locator('[data-composer-below]')
-  await below.getByText(/Current and future session readers and agents/).waitFor({timeout:5000})
-  await below.getByText(/writers may replace.*membership changes/i).waitFor({timeout:5000})
+  // Sample both at input availability; never wait for a late disclosure.
+  const [visibility, retention] = await Promise.all([
+    below.getByText(/Current and future session readers and agents/).isVisible(),
+    below.getByText(/writers may replace.*membership changes/i).isVisible(),
+  ])
+  assert.ok(visibility, 'Session visibility warning missing')
+  assert.ok(retention, 'Retained history warning missing')
   assert.equal(await below.getByRole('button').or(below.getByRole('link')).count(), 0,
     'Unexpected action below chat')
 }
