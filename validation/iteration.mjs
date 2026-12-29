@@ -31,6 +31,19 @@ export async function iterate({
   assert.deepEqual(state.history.map(row => row.checkpoint), [original.checkpoint])
   console.log('PASS worker resumes exact session composition')
   await page.getByRole('textbox').fill('Change the heading to River Week, stack the hero and add a Visit page with a bus FAQ. Keep the tracks and agenda.')
+  const reconnect = process.env.GENERATION === 'reconnect'
+  // Recovery can finish before the chat turn. Sample every frame so a short
+  // visible status isn't missed, and stop on the new heading: a later idle
+  // disconnect must never count as recovery from the edit.
+  const notice = reconnect && tab.waitForFunction(() => {
+    if (document.body?.innerText.includes('Reconnecting to Preview…')) return 'observed'
+    if (document.querySelector('h1')?.innerText.includes('River Week')) return 'missed'
+  }, undefined, { timeout: 72000 }).then(handle => handle.jsonValue()).catch(() => 'unavailable')
+  const failedDocuments = []
+  if (reconnect) tab.on('response', response => {
+    if (response.request().resourceType() === 'document' && response.status() >= 400)
+      failedDocuments.push(response.status())
+  })
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await page.getByText('Travel edit checked.').waitFor({ timeout: 60000 })
   const edited = await current()
@@ -48,11 +61,12 @@ export async function iterate({
       throw error
     }
   }
-  if (process.env.GENERATION === 'reconnect') {
-    await tab.getByText('Reconnecting to Preview…').waitFor({ timeout: 12000 })
+  await expectHeading('River Week')
+  if (reconnect) {
+    assert.deepEqual(failedDocuments, [], 'Preview must not navigate to an error document during recovery')
+    assert.equal(await notice, 'observed', 'Preview shows recovery status before heading changes')
     console.log('PASS observed Session renderer interruption during native route edit')
   }
-  await expectHeading('River Week')
   await tab.getByText('Compare coastal habitats.').waitFor()
   // Vite sends independent copy, route and stylesheet updates.
   await tab.waitForFunction(() => {
