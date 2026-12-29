@@ -1,7 +1,7 @@
 import { type RailModel, RailRowView } from '@earendil-works/pi-roam/v1/web/coding'
 import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
-import { idOf, type WorkspaceId } from '@earendil-works/pi-roam/v1'
+import { idOf, isChordError, type WorkspaceId } from '@earendil-works/pi-roam/v1'
 import { WidgetKind, WidgetView, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { HostedView, useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -59,41 +59,60 @@ export function SessionDisclosure() {
 }
 
 type CatalogSession = Omit<ThingViewProps<typeof Catalog>, 'route'>
-type SessionData = CatalogSession & { info: Static<typeof SessionInfo> }
+type SessionData = CatalogSession & { info: Static<typeof SessionInfo>; lookup: 'ready' | 'checking' | 'retry'; retryLookup: () => void }
 type SessionSlot = {
   fallback?: React.ReactNode
+  keepEditInput?: boolean
   children: (session: SessionData) => React.ReactNode
 }
 
-function SessionLookup({ workspace, fallback, children }: SessionSlot & { workspace: WorkspaceId }) {
+function SessionLookup({ workspace, fallback, keepEditInput, children }: SessionSlot & { workspace: WorkspaceId }) {
   const list = useThings(workspace, { kind: Catalog })
   const row = list.kind === 'ready' ? list.rows.at(-1) : undefined
   const thing = row && idOf(Catalog, row)
   const hold = useThing(Catalog, workspace, thing, [])
   if (list.kind === 'ready' && !row) return null
   return hold.kind === 'ready' && thing ? (
-    <SessionDetails key={workspace} held={hold.held} workspace={workspace} thing={thing} fallback={fallback}>
+    <SessionDetails key={workspace} held={hold.held} workspace={workspace} thing={thing} fallback={fallback} keepEditInput={keepEditInput}>
       {children}
     </SessionDetails>
   ) : fallback
 }
 
-function SessionDetails({ held, workspace, thing, fallback, children }: CatalogSession & SessionSlot) {
+function SessionDetails({ held, workspace, thing, fallback, keepEditInput, children }: CatalogSession & SessionSlot) {
   const action = useAction(held)
-  const checkpoint = useWatch(held.can.browse?.draftVersion)
+  const draftVersion = useWatch(held.can.browse?.draftVersion)
   const ready = useWatch(held.can.browse?.privateReady)
   const bound = useWatch(held.can.browse?.bound)
   const version = useRevision()
-  const [info, setInfo] = useState<Static<typeof SessionInfo>>()
+  const [attempt, setAttempt] = useState(0)
+  const stamp = JSON.stringify([draftVersion,ready,bound,version,attempt])
+  const [resolved, setResolved] = useState<{stamp:string;info:Static<typeof SessionInfo>}>()
+  const [failed, setFailed] = useState<string>()
+  const browse = held.can.browse
   useEffect(() => {
-    if (!held.can.browse) return
+    if (!browse) { setResolved(undefined); return }
     let current = true
-    void action.overlap((ctx) => held.can.browse!.sessionInfo(ctx)).then((result) => {
-      if (current) setInfo(result.kind === 'done' ? result.value : undefined)
+    void action.overlap(async ctx => {
+      try { return {info:await browse.sessionInfo(ctx)} }
+      catch (error) {
+        // Keep only the local editor through an inconclusive read. A refusal,
+        // real scope loss or disappearance must drop its old binding entirely.
+        if (keepEditInput && (!isChordError(error) || isChordError(error,'unavailable') ||
+            isChordError(error,'not_ready') || isChordError(error,'aborted'))) return {retry:true}
+        throw error
+      }
+    }).then(result => {
+      if (!current) return
+      if (result.kind === 'done' && result.value.info) {
+        setResolved({stamp,info:result.value.info}); setFailed(undefined)
+      } else if (result.kind === 'done' && result.value.retry) setFailed(stamp)
+      else { setResolved(undefined); setFailed(undefined) }
     })
     return () => { current = false }
-  }, [!!held.can.browse, bound, ready, version, checkpoint])
-  return info && held.can.browse ? children({ held, workspace, thing, info }) : fallback
+  }, [!!browse,stamp,keepEditInput,action.overlap])
+  const lookup = resolved?.stamp === stamp ? 'ready' : failed === stamp ? 'retry' : 'checking'
+  return resolved && browse ? children({held,workspace,thing,info:resolved.info,lookup,retryLookup:()=>setAttempt(n=>n+1)}) : fallback
 }
 
 export function SessionHint({ workspace }: { workspace: WorkspaceId }) {
@@ -143,6 +162,10 @@ function SessionSidebar(session: SessionData) {
       <summary>{info.sessionDraft ? 'Session' : 'Personal'} draft · Preview{!info.sharedBase && ' & share'}</summary>
       <div className={styles.draftOptions}>
         {info.edit?.pane && <button onClick={() => open({kind:'thing',workspace,thing:info.edit!.pane!})}>Show Edit</button>}
+        {session.lookup === 'ready' && !info.edit?.pane && info.edit?.problem && <div role="status">
+          <ErrorLine text={info.edit.problem} />
+          {info.edit.retryEdit && <small>Ask Pi to Retry Edit for this saved Checkpoint.</small>}
+        </div>}
         <DraftPreview held={held} id={info.id!} sessionDraft={info.sessionDraft} />
         <FirstDraft held={held} id={info.id!} info={info} />
       </div>
@@ -162,13 +185,13 @@ function locationFor(id: string) {
   return location
 }
 export function SessionEdit(pane: Pane) {
-  return <SessionLookup workspace={pane.workspace} fallback={<SessionDisclosure />}>
+  return <SessionLookup workspace={pane.workspace} fallback={<SessionDisclosure />} keepEditInput>
     {session => <EditSurface session={session} pane={pane} />}
   </SessionLookup>
 }
 
 function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
-  const { workspace, held, info } = session
+  const { workspace, held, info, lookup, retryLookup } = session
   const { route } = pane
   const paneRoot = useRef<HTMLElement>(null)
   const edit = info.edit
@@ -178,8 +201,9 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
   const projected = !!(info.sessionDraft && info.checkpoint && held.can.editDraft)
   const history = route.inner.length > 0
   const prefix = route.inner[0] === 'history'
-  if (!pane.held.can.read || !widget) return <>Edit unavailable. Check the sidebar for Preview.</>
-  const identity = projected && latest.kind === 'ready' && edit?.version === latest.held.data.newest.version && info.checkpoint ?
+  if (!pane.held.can.read || !widget || (latest.kind === 'ready' && !latest.held.can.read) ||
+      (latest.kind !== 'ready' && latest.kind !== 'loading')) return <>Edit unavailable. Check the sidebar for Preview.</>
+  const identity = lookup === 'ready' && projected && latest.kind === 'ready' && edit?.version === latest.held.data.newest.version && info.checkpoint ?
     {pane:pane.thing, widget, version:edit.version, checkpoint:info.checkpoint} : undefined
   const acknowledged = edit?.snapshotVersion ?? edit?.version
   const knownVersion = latest.kind === 'ready' && latest.held.data.newest.version === acknowledged ? acknowledged : undefined
@@ -190,15 +214,16 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
       else route.replace('',next)
     }} />
   return <section aria-label="Website Edit" tabIndex={-1} ref={paneRoot} className={styles.editPane}>
-    {history ? <>
+    {history || !held.can.editDraft ? <>
       <div className={editStyles.tools}>
         <small>{projected ? 'History · read-only' : 'Read-only snapshot'}</small>
         {projected && <button type="button" className={editStyles.history} onClick={() => route.go('',[])}>Current Edit</button>}
       </div>
       {native(history)}
     </> : <ContextualEdit key={widget} held={held} identity={identity} location={location} projected={projected}
+      lookup={lookup} retryLookup={retryLookup}
       checking={projected && !!edit?.version && latest.kind === 'loading'} checkpoint={info.checkpoint} snapshotVersion={knownVersion}
-      problem={knownVersion && projected ? edit?.problem : undefined} retryEdit={edit?.retryEdit}
+      problem={lookup === 'ready' && knownVersion && projected ? edit?.problem : undefined} retryEdit={edit?.retryEdit}
       history={() => route.go('',['history'])} refreshed={refreshWebsites} fallback={native(false)}
       focusFallback={() => paneRoot.current?.focus({preventScroll:true})} />}
   </section>

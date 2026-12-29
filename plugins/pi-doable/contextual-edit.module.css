@@ -42,3 +42,6 @@
 }
 .context { font-size:11px; margin-top:6px; color:var(--semantic-color-text-secondary); }
 .context > div { white-space:pre-wrap; overflow-wrap:anywhere; margin-top:3px; }
+
+.retryLookup { display:block; margin:4px 0; }
+.prompt .retryLookup, .inlineActions .retryLookup { padding:5px 7px; font:inherit; min-width:0; }

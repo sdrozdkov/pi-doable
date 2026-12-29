@@ -75,8 +75,8 @@ function runHit(el: HTMLElement, x: number, y: number) {
 }
 
 let fontID = 0
-export function ContextualEdit({ held, identity, location, projected, checking, checkpoint, snapshotVersion, problem, retryEdit, history, fallback, focusFallback, refreshed }: {
-  held: Hold; identity?: Identity; location: Location; projected: boolean; checking: boolean; checkpoint?: string; snapshotVersion?: number; problem?: string; retryEdit?: boolean; focusFallback: () => void; history: () => void; fallback: ReactNode; refreshed: () => void
+export function ContextualEdit({ held, identity, location, projected, checking, lookup, retryLookup, checkpoint, snapshotVersion, problem, retryEdit, history, fallback, focusFallback, refreshed }: {
+  held: Hold; identity?: Identity; location: Location; projected: boolean; checking: boolean; lookup: 'ready' | 'checking' | 'retry'; retryLookup: () => void; checkpoint?: string; snapshotVersion?: number; problem?: string; retryEdit?: boolean; focusFallback: () => void; history: () => void; fallback: ReactNode; refreshed: () => void
 }) {
   const read = useAction(held)
   const act = useAction(held)
@@ -87,6 +87,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
   const [active, setActive] = useState<Active>()
   const activeRef = useRef<Active>(undefined)
   const [ready, setReady] = useState<Ready>()
+  const [frozen, freeze] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -136,7 +137,11 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
   // invalid. Everyone else sees the native, authorized read-only Widget.
   const showPage = !!page && (!!active || verified)
   const loading = projected && (checking || (!!identity && !verified && !readFailure))
-  const canAct = verified && !active
+  const actionable = verified && !frozen && lookup === 'ready'
+  const canAct = actionable && !active
+  useLayoutEffect(() => {
+    if (active && lookup !== 'ready') { freeze(true); setReady(undefined) }
+  }, [active,lookup])
 
   useLayoutEffect(() => {
     if (!showPage || !site.current) { setShadow(undefined); return }
@@ -234,7 +239,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
     if (submitting.current) return
     previousFocus.current = restore ? activeRef.current?.anchor : undefined
     activeRef.current = undefined
-    setActive(undefined); setReady(undefined); setDraft(''); setError('')
+    setActive(undefined); setReady(undefined); freeze(false); setDraft(''); setError('')
   }
   function begin(mode: Mode, target: Target, where: Anchor, browserField?: Active['browserField']) {
     if (!api || !canAct || !shown || !page || activeRef.current) return
@@ -250,7 +255,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
   async function submit(event: {isTrusted:boolean}) {
     if (!event.isTrusted) return
     const opened = activeRef.current
-    if (!opened || !api || !verified || !ready || !draft.trim() || draft === opened.browserField?.value || submitting.current) return
+    if (!opened || !api || !actionable || !ready || !draft.trim() || draft === opened.browserField?.value || submitting.current) return
     submitting.current = true; setPending(true); setError('')
     if (opened.mode === 'text') {
       const result = await act.run(ctx => api.commitEditText({receipt:ready.receipt,proposal:draft},ctx))
@@ -338,7 +343,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
         onPointerUp={stopTap} onPointerCancel={stopTap}>
         {editing ? <textarea data-inline-copy ref={input} aria-label={`Edit ${field.label}`} rows={active.browserField!.rows}
           style={{width:active.browserField!.width}} value={draft} onChange={event => setDraft(event.target.value)}
-          maxLength={active.browserField!.limit} readOnly={!verified || pending} spellCheck={false} /> : node.text}
+          maxLength={active.browserField!.limit} readOnly={!actionable || pending} spellCheck={false} /> : node.text}
       </span>
     }
     if (!tags.has(node.tag)) return null
@@ -375,11 +380,19 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
       attrs.onClick = (event: ClickEvent<HTMLElement>) => event.stopPropagation()
     return createElement(node.tag,attrs,node.children.map(child => render(child,node.block ?? block)))
   }
-  const stale = !verified && !!shown
-  const locked = !ready || !verified || pending || !draft.trim() || draft === active?.browserField?.value
+  const stale = !actionable && !!shown
+  const locked = !ready || !actionable || pending || !draft.trim() || draft === active?.browserField?.value
   const repair = problem ? {problem,retry:retryEdit === true} :
     recovery?.checkpoint === checkpoint && recovery?.version === snapshotVersion ? recovery : undefined
-  const staleInput = stale && active ? 'Draft changed. Cancel to see the current version.' : undefined
+  const staleInput = stale && active ? lookup === 'checking' ? 'Checking the changed draft. Your input is read-only.' :
+    lookup === 'retry' ? 'Could not verify the changed draft. Your input is read-only.' :
+      'Draft changed. Cancel to see the current version.' : undefined
+  const recheck = lookup === 'retry' ? <button className={styles.retryLookup} type="button" onClick={event=>{
+    if (!event.isTrusted) return
+    if (input.current) input.current.focus({preventScroll:true})
+    else focusFallback()
+    retryLookup()
+  }}>Retry checking Edit</button> : null
   return <>
     <div className={styles.tools}>
       {showPage && <>
@@ -401,7 +414,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
     </div>}
     {!showPage ? loading ? <small role="status">Opening Edit…</small> : <>
       {projected && <div className={styles.recovery} role="status">
-        {readFailure?.retry ? <>
+        {lookup !== 'ready' ? <><small>{lookup === 'checking' ? 'Checking the changed draft…' : 'Could not verify the changed draft.'}</small>{recheck}</> : readFailure?.retry ? <>
           <ErrorLine text="Could not load the current Edit scene. Preview is still available from the sidebar." />
           <button type="button" onClick={event=>{
             if (!event.isTrusted || !same(readFailure.identity,identity)) return
@@ -437,10 +450,12 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
               <div>{ready.context}</div>
             </details>}
             {staleInput && <small role="status">{staleInput}</small>}
+            {recheck}
             <ErrorLine text={error || undefined} />
           </div> :
           <div className={styles.inlineActions} ref={controls} onKeyDown={keys}>
             {staleInput && <small role="status">{staleInput}</small>}
+            {recheck}
             <ErrorLine text={error || undefined} />
             <button type="button" aria-label="Cancel text edit" title="Cancel (Esc)" onClick={() => dismiss()} disabled={pending}>×</button>
             <button type="button" aria-label="Save text edit" title="Save (Enter)" onClick={event => void submit(event)} disabled={locked}>✓</button>

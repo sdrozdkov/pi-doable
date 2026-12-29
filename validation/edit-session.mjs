@@ -241,6 +241,8 @@ export async function limits({
     await checkDisclosure(device)
     const rail = await options(device)
     assert.equal(await rail.getByRole('button',{name:'Show Edit'}).count(),0)
+    await rail.getByText(/Edit (?:snapshot|scene) too large.*Retry Edit/i).waitFor()
+    await rail.getByText(/Ask Pi to Retry Edit for this saved Checkpoint/).waitFor()
     const share = rail.getByRole('button',{name:'Share first draft'})
     let confirmation
     device.once('dialog',async dialog=>{confirmation=dialog.message(); await dialog.dismiss()})

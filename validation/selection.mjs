@@ -33,6 +33,22 @@ async function withUnsupportedEditCss(test) {
     rmSync(dir,{recursive:true,force:true})
   }
 }
+async function withCatalogReadFailure(test) {
+  const path = process.env.PATH, bin = mkdtempSync(join(tmpdir(),'catalog-read-gate-'))
+  const release = join(bin,'release')
+  try {
+    writeFileSync(join(bin,'git'),`#!/bin/sh
+PATH=\${PATH#*:}
+if [ "$3:$4:$5:$7" = 'ls-tree:-r:--name-only:sites/' ]; then
+  for try in $(seq 1 100); do [ -f ${JSON.stringify(release)} ] && break; sleep .1; done
+  exit 17
+fi
+exec git "$@"
+`,{mode:0o700})
+    process.env.PATH = `${bin}:${path}`
+    return await test(()=>writeFileSync(release,''))
+  } finally { process.env.PATH = path; rmSync(bin,{recursive:true,force:true}) }
+}
 const focused = async locator => assert.ok(await locator.evaluate(el=>el.matches(':focus')),`Expected focus: ${locator}`)
 
 export async function selection(fixture) {
@@ -188,6 +204,14 @@ export async function selection(fixture) {
   await phoneField.fill('Phone unsaved copy')
   await phone.getByRole('button',{name:'Cancel text edit',exact:true}).tap()
   await phoneField.waitFor({state:'hidden'})
+  await phoneHeading.tap()
+  await phoneField.fill('Discard this when access is revoked')
+  await changeRole('viewer')
+  await phoneField.waitFor({state:'hidden'})
+  assert.equal(await phone.getByText('Discard this when access is revoked',{exact:true}).count(),0)
+  await changeRole('participant')
+  await page.goto(urlFor(session))
+  await (await options(page)).getByRole('button',{name:'Show Edit'}).tap()
   assert.equal((await current()).checkpoint,v2.checkpoint)
   await phone.getByRole('combobox',{name:'Route'}).selectOption('/agenda')
   const scheduleText = phone.getByText('Restoring the delta',{exact:true})
@@ -362,8 +386,19 @@ export async function selection(fixture) {
   await field.fill('Unsaved through refresh')
   const next = structuredClone(edited.input)
   next.description = 'A revised guide to the watershed conference.'
-  const change = await call(session,'reviseSession',{id:before.id,base:v4.checkpoint,request:'parallel-copy',
-    summary:'Updated the conference description.',input:next},worker(session))
+  const change = await withCatalogReadFailure(async release=>{
+    const saved = call(session,'reviseSession',{id:before.id,base:v4.checkpoint,request:'parallel-copy',
+      summary:'Updated the conference description.',input:next},worker(session))
+    await pane.getByText('Checking the changed draft. Your input is read-only.',{exact:true}).waitFor()
+    assert.equal(await field.isEditable(),false,'A Checkpoint watch must freeze the old action before Catalog answers')
+    release()
+    await pane.getByRole('button',{name:'Retry checking Edit',exact:true}).waitFor()
+    assert.equal(await field.inputValue(),'Unsaved through refresh')
+    assert.equal(await field.isEditable(),false)
+    await focused(field)
+    return saved
+  })
+  await pane.getByRole('button',{name:'Retry checking Edit',exact:true}).click()
   await pane.getByText('Draft changed. Cancel to see the current version.',{exact:true}).waitFor()
   assert.equal(await field.inputValue(),'Unsaved through refresh')
   assert.equal(await field.isEditable(),false)
@@ -373,7 +408,7 @@ export async function selection(fixture) {
   await pane.getByText(next.description,{exact:true}).waitFor()
   assert.deepEqual(await transcript(),endTranscript)
   assert.equal((await identity()).version,5)
-  console.log('PASS concurrent completion makes the open edit read-only until explicit dismissal')
+  console.log('PASS Checkpoint watch freezes the editor; transient Catalog failure preserves it through a deliberate recheck')
 
   const cappedPreview = pane.locator('[data-html-widgets-view="5"] iframe')
   const textToRecover = 'A copy change saved despite Edit failure.'
