@@ -306,6 +306,7 @@ export async function selection(fixture) {
   await phone.locator('[data-html-widgets-view="2"]').waitFor()
   assert.equal(await obsolete.count(),0)
   await widgetVersions({...fixture,widget:v1.widget},4)
+  await card.getByText(agentCopy,{exact:true}).scrollIntoViewIfNeeded()
   await capture(tab,'agent-applied')
   console.log('PASS exact once to native main chat, Faux applied only the intended card in the same Edit')
 

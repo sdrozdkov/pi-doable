@@ -751,8 +751,8 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             const version = target ? await target.writeVersion!({ html }, ctx) : 1
             const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit snapshot', input: { html } }, ctx)).thing
             // Record the acknowledged Widget before attempting scene storage.
-            // This is bookkeeping for an already-authorized native write even
-            // if the caller disconnects. Never advertise a pending scene.
+            // This is bookkeeping for an acknowledged native write. Never
+            // advertise a pending scene or infer one from mutable Widget HTML.
             await sessions.update(rows => {
               const r = rows.find(r => r.session === workspace)
               if (!r || r.id !== id || r.checkpoint !== row.checkpoint || r.pane !== pane || r.project !== project) throw denied()
@@ -762,7 +762,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               if (scene) r.scenePending = true
               else delete r.scenePending
               return rows
-            }, BACKGROUND_CONTEXT)
+            }, ctx)
             if (scene) return saveProjection({ pane, widget: saved, version, checkpoint }, scene, !widget)
             await gateway.clearScene({ pane }, ctx).catch(() => undefined)
             return { widget: saved, created: !widget, pane, version }

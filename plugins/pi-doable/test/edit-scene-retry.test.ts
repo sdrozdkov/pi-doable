@@ -5,6 +5,7 @@ import { it } from 'node:test'
 import { BACKGROUND_CONTEXT as bg, sessionOf, type PiRoamPrincipal } from '@earendil-works/pi-roam/v1'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { owner, testServer, thingsStore } from '@earendil-works/pi-roam/v1/testing'
+import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { Catalog } from '../contract.ts'
 import { serverWith } from '../server.ts'
 
@@ -40,7 +41,7 @@ for (const replaced of [false, true]) it(replaced
   const person = await owner(server, bg)
   const by = { kind: 'person' as const, person: person.person }
   const things = await thingsStore(server.host, bg)
-  const project = await things.makeWorkspace({ workspace: things.pi, kind: 'pi.coding.project', name: 'Team',
+  const project = await things.makeWorkspace({ workspace: things.pi, kind: Project.name, name: 'Team',
     input: { folder: server.home }, by }, bg)
   repo = join(server.home, 'sites.git')
   execFileSync('git', ['init', '--bare', '-q', repo])
