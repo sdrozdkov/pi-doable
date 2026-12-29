@@ -413,7 +413,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
       {repair.retry && <small>Ask Pi to Retry Edit for the saved Checkpoint. Do not repeat the edit.</small>}
     </div>}
     {!showPage ? loading ? <small role="status">Opening Edit…</small> : <>
-      {projected && <div className={styles.recovery} role="status">
+      {projected && !repair && <div className={styles.recovery} role="status">
         {lookup !== 'ready' ? <><small>{lookup === 'checking' ? 'Checking the changed draft…' : 'Could not verify the changed draft.'}</small>{recheck}</> : readFailure?.retry ? <>
           <ErrorLine text="Could not load the current Edit scene. Preview is still available from the sidebar." />
           <button type="button" onClick={event=>{

@@ -294,7 +294,7 @@ export async function limits({
   const capped = await edit(last.checkpoint)
   assert.match(capped.problem, /limit.*preview/i)
   assert.equal(capped.retryEdit, false)
-  const guidance = pane.getByText(/Edit is not current/)
+  const guidance = pane.getByText(/Edit history limit reached.*Preview/i)
   await guidance.waitFor()
   await pane.locator('[data-html-widgets-view="2"] iframe').waitFor()
   assert.match(await guidance.innerText(), /Preview/)
