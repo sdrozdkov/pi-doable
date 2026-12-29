@@ -233,7 +233,7 @@ async function rename(page, phone, url, split) {
     await button(tab, 'Website: Studio · city').waitFor({ state: 'hidden', timeout: 3000 })
     await button(tab, 'Website: Downtown · city').waitFor()
     await lifecycleShot(tab, 'renamed')
-    console.log('PASS rename updates mounted composer beside Catalog')
+    console.log('PASS rename updates the session Website link in the sidebar beside Catalog')
     await stale.getByRole('button', { name: 'Actions for Studio · city' }).click()
     stale.once('dialog', dialog => dialog.accept())
     await stale.getByRole('menuitem', { name: 'Archive website' }).click()

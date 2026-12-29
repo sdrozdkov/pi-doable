@@ -1,3 +1,4 @@
+import { options } from './session-options.mjs'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { expectForbidden } from './navigation.mjs'
@@ -11,6 +12,7 @@ async function capture(page, name) {
 export async function iterate({
   server, ctx, session, call, current, worker, workerAccess, changeRole, original, river, page, tab, info, start, workspace, maker, restart, editorPage, urlFor,
 }) {
+  await page.keyboard.press('Escape')
   // Record only categories, never URLs, cookies, console text or application data.
   const events = { navigations: 0, vite: 0, errors: 0 }
   tab.on('framenavigated', () => events.navigations++)
@@ -58,6 +60,7 @@ export async function iterate({
     return header && getComputedStyle(header).display === 'block'
   }, undefined, { timeout: 12000 })
   await tab.getByRole('link', { name: 'Visit', exact: true }).waitFor()
+  await options(page)
   await page.getByText(`Checkpoint ${edited.checkpoint.slice(0, 10)}`, { exact: true }).waitFor()
   await capture(tab, 'edited')
   await capture(page, 'conversation')
@@ -158,7 +161,7 @@ export async function iterate({
   await page.goto('about:blank')
   await restart()
   await editorPage.goto(urlFor(session))
-  await editorPage.getByText(/Session draft by Pi:/).waitFor()
+  await options(editorPage)
   const restore = { id, request: 'bring-back', base: winner.checkpoint, restore: original.checkpoint }
   const restoreFirst = () => call(session, 'restoreSession', restore, worker(session))
   await editorPage.getByRole('textbox').fill('Restore the first checkpoint in this session. Keep the later versions. Do not share.')
@@ -290,6 +293,7 @@ export async function iterate({
   await assert.rejects(call(session, 'connections', { id, sessionDraft: true }))
   await changeRole('participant')
   console.log('PASS Viewer retains shared navigation without Session details or bindings')
+  await options(editorPage)
   await editorPage.getByRole('button', { name: 'Preview session draft', exact: true }).waitFor()
   await editorPage.getByRole('button', { name: `Website: Water Forum · ${id}` }).click()
   await editorPage.getByRole('button', { name: 'Edit personal draft', exact: true }).waitFor()

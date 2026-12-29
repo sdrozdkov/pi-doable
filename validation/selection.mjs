@@ -1,3 +1,4 @@
+import { options } from './session-options.mjs'
 import { widgetVersions } from './edit-session.mjs'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
@@ -7,11 +8,11 @@ const { AgentConversation, ROOT_MAIN } = await import(
 )
 
 async function capture(page, name) {
-  if (process.env.REDESIGN_EVIDENCE !== '19') return
-  await page.screenshot({path:`../evidence/19/${name}.png`,animations:'disabled'})
+  if (!['19','28'].includes(process.env.REDESIGN_EVIDENCE)) return
+  await page.screenshot({path:`../evidence/${process.env.REDESIGN_EVIDENCE}/${name}.png`,animations:'disabled'})
 }
 
-export async function selection({ editorPage: tab, current, call, session, maker, page, worker, widgetURL, changeRole, server, ctx }) {
+export async function selection({ editorPage: tab, current, call, session, maker, page, worker, widgetURL, urlFor, changeRole, server, ctx }) {
   const transcript = () => server().host.root(async c => {
     const chat = await c.get(AgentConversation,{session:worker(session).session, conversation:ROOT_MAIN})
     const {items, more} = await chat.entries({limit:100},c)
@@ -20,6 +21,11 @@ export async function selection({ editorPage: tab, current, call, session, maker
     assert.ok(!entries.includes('pi.html-widgets.send'))
     return entries
   },ctx,{principal:maker})
+  const pane = tab.getByRole('region', {name:'Website Edit'})
+  await pane.locator('[data-html-widgets-view] iframe').waitFor({timeout:5000})
+  console.log('PASS generation opened integrated Edit')
+  await pane.getByRole('button',{name:'Review selection'}).waitFor({timeout:3000})
+  assert.equal(await tab.getByText(/Current and future session readers and agents/).locator('..').getByRole('button').count(),0)
   const frame = tab.frameLocator('[data-html-widgets-view] iframe')
   const heading = frame.getByRole('heading', { name: 'River Assembly' })
   await heading.click({ timeout: 5000 })
@@ -27,6 +33,20 @@ export async function selection({ editorPage: tab, current, call, session, maker
   console.log('PASS pointer selects semantic heading in native Edit')
   const button = name => tab.getByRole('button', { name, exact: true })
   const disclose = 'Selection only (no change requested): / · Hero · Heading'
+  const local = name => frame.getByRole('button', {name, exact:true})
+  await local('Context').press('Enter',{timeout:2500})
+  await frame.getByText('Unverified · / · Hero · Heading', {exact:true}).waitFor()
+  await local('Text target').click()
+  await frame.getByText('Unverified target · “River Assembly”', {exact:true}).waitFor({timeout:3000})
+  await capture(tab,'split')
+  await local('Text target').press('Escape')
+  assert.ok(await heading.evaluate(el=>el.matches(':focus')))
+  assert.equal(await frame.getByRole('button',{name:/Save|Send|Review/}).count(),0)
+  await local('Clear highlight').click()
+  assert.equal(await heading.getAttribute('aria-current'),null)
+  assert.equal(await button('Correct text').count(),0)
+  await heading.press('Space')
+  await frame.getByText('/ · Hero · Heading', {exact:true}).waitFor()
   await button('Review selection').click({ timeout: 3000 })
   await tab.getByText(disclose, { exact: true }).waitFor({ timeout: 4000 })
   assert.equal(await tab.getByText('Selection received.').count(), 0)
@@ -58,11 +78,39 @@ export async function selection({ editorPage: tab, current, call, session, maker
   await assert.rejects(send(participant))
   await changeRole('participant')
   const {widget} = await call(session,'editSession',{},worker(session))
-  await page.goto(widgetURL(session,widget))
+  // Any reader may set state. It cannot open review or supply a message.
+  const {WidgetKind} = await import(pathToFileURL(join(process.env.ROAM_ROOT,'dist/plugins/html-widgets/contract.js')))
+  await review.focus()
+  await server().host.root(async c=>{
+    const ref = await c.get(WidgetKind.contract,{workspace:session,thing:widget})
+    const checkpoint=before.checkpoint
+    const pick={checkpoint,route:'/',key:'unknown',message:'Untrusted label',review:true,send:true,save:true}
+    await ref.changeState({ops:[['s',[`pick:${checkpoint}`],pick]]},c)
+  },ctx,{principal:maker})
+  await assert.rejects(call(session,'reviewSelection'))
+  await focused(review)
+  assert.equal(await button('Send selection to Pi').count(),0)
+  assert.equal(await pane.getByText('Untrusted label').count(),0)
+  assert.equal((await current()).checkpoint,before.checkpoint)
+  console.log('PASS malformed shared pick neither acts nor takes focus')
+  await page.goto(urlFor(session))
+  await page.getByText('Conference draft checked.').waitFor()
+  const rail = await options(page)
+  await capture(page,'drawer')
+  await rail.getByRole('button',{name:'Show Edit'}).tap()
+  const phone = page.getByRole('region',{name:'Website Edit'})
+  await phone.locator('[data-html-widgets-view] iframe').waitFor({timeout:5000})
   const touch = page.frameLocator('[data-html-widgets-view] iframe')
   await touch.getByText('Field tracks').tap()
   await touch.getByText('/ · tracks · Heading',{exact:true}).waitFor()
   await capture(page,'touch')
+  await phone.getByRole('button',{name:'Review selection'}).tap()
+  await phone.getByRole('button',{name:'Correct text'}).tap()
+  await phone.getByRole('textbox',{name:'Correction',exact:true}).fill('Unsaved on phone',{timeout:3000})
+  await capture(page,'mobile-cancel')
+  await phone.getByRole('button',{name:'Cancel'}).tap()
+  assert.equal((await current()).checkpoint,before.checkpoint)
+  console.log('PASS phone sidebar reopen and cancel without save')
   await assert.rejects(call(session,'sendSelection',reviewed,maker))
   const begin = async who => call(session,'beginCorrection',await call(session,'reviewSelection',undefined,who),who)
   const shared = await begin()
@@ -76,9 +124,11 @@ export async function selection({ editorPage: tab, current, call, session, maker
   await review.click()
   await touch.getByRole('heading',{name:'River Assembly'}).tap()
   await touch.getByText('/ · Hero · Heading',{exact:true}).waitFor()
-  await button('Correct text').click()
   await tab.getByText('Selection changed. Review again.',{exact:false}).waitFor({timeout:3000})
   assert.equal(await field.isVisible(),false)
+  assert.equal(await button('Correct text').count(),0)
+  assert.equal(await button('Send selection to Pi').count(),0)
+  await button('Cancel').click()
   await focused(review)
   const paragraph = frame.getByText('Compare coastal habitats.',{exact:true}).nth(1)
   for (const attempt of ['First attempt','Second attempt']) {
@@ -86,7 +136,7 @@ export async function selection({ editorPage: tab, current, call, session, maker
     const edge = (await paragraph.boundingBox()).y
     await paragraph.dblclick()
     await frame.getByText('/ · tracks · sources · Text',{exact:true}).waitFor({timeout:3000})
-    await frame.getByText('Review selection beside chat → Correct text',{exact:true}).waitFor({timeout:3000})
+    await frame.getByText('Unverified target · “Compare coastal habitats.”',{exact:true}).waitFor({timeout:3000})
     assert.equal((await paragraph.boundingBox()).y,edge)
     await review.click()
     await button('Correct text').click()
@@ -138,6 +188,8 @@ export async function selection({ editorPage: tab, current, call, session, maker
   await assert.rejects(save(old,literal,maker))
   await page.locator('[data-html-widgets-view="2"]').waitFor()
   await page.locator('[data-html-widgets-older]').tap()
+  await phone.getByText('History · read-only').waitFor()
+  assert.equal(await phone.getByRole('button',{name:'Review selection'}).count(),0)
   const pinned = touch.getByRole('heading',{name:'River Assembly'})
   await pinned.waitFor()
   await touch.getByRole('button',{name:'390'}).tap()
