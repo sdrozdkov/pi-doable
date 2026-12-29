@@ -18,7 +18,7 @@ import { connections, configureHook, previewIntegrations } from './integrations.
 import { draftLocation, editDraft, firstRequest, withDraftLock } from './drafts.ts'
 import { thumbnails, draftPreviews, previewLinkMs, sharedPreviews, PreviewCapacity, PageFailure } from './shared.ts'
 import { theme, designSource, designs, publishDesign } from './designs.ts'
-import type { Context, Static } from '@earendil-works/pi-roam/v1'
+import type { Context, ParamsOf, Static } from '@earendil-works/pi-roam/v1'
 import { DesignFailure, adoptDesign, independentDesign, label, listWebsites, sharedCardRevision } from './catalog.ts'
 import {
   BACKGROUND_CONTEXT,
@@ -43,19 +43,19 @@ import {
   WorkspaceId,
   Workspace,
 } from '@earendil-works/pi-roam/v1'
-import { AgentConversation, ROOT_MAIN, SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
+import { AgentConversation, AgentKind, SessionWorkspace, type AgentThingId } from '@earendil-works/pi-roam/v1/sessions'
 import { Confirmations } from './confirmations.ts'
-import { resolveField, restoredDisplay } from './selection.ts'
+import { resolveBlock, resolveField, restoredDisplay } from './selection.ts'
 import { snapshot, EditFailure } from './edit.ts'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
-import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
+import { People, SessionAccess, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
   Catalog, EditPane, EditIdentity, EditScene,
   Generation,
   RevisionInput,
   Checkpoint,
   FailedEdit,
-  type Selection,
+  type EditTarget,
   type Revision,
   type Restoration,
   type CopyPatch,
@@ -157,8 +157,13 @@ function denied() {
 }
 
 export const serverWith = (resolve: Resolve = localProvider) => defineFacet((host) => {
-  type ReviewPurpose = 'context' | 'correction'
-  const reviews = new Confirmations<{ selection: Static<typeof Selection>; purpose: ReviewPurpose }>()
+  type Target = Static<typeof EditTarget>
+  type Destination = { agentThing: AgentThingId; conversation: ParamsOf<typeof AgentConversation>['conversation'] }
+  type EditAction = {
+    catalog: ThingId; person: PersonId; session: WorkspaceId; project: WorkspaceId; id: string;
+    target: Target; label: string; original?: string; limit?: number; destination?: Destination;
+  }
+  const editActions = new Confirmations<EditAction>()
   host.serve(Gateway, (_, self) => {
     const things = self.get(Things, {})
     const scenes = self.table(EditScenes)
@@ -701,57 +706,80 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           })
         })
       }
-      // Shared state supplies only a candidate. Derive the disclosure and
-      // editable field again from this session's current saved composition.
-      async function selection(ctx: Parameters<typeof sessions.update>[1]) {
-        if (caller.kind !== 'person' || ctx.principal?.kind !== 'person') throw denied()
-        await access('editDraft')
+      // Browser selection names a target, never an actor, binding or source
+      // path. Require a unique occurrence in the exact stored scene and the
+      // canonical mapping from this Session draft's saved composition.
+      async function editTarget(target: Target, ctx: Parameters<typeof sessions.update>[1]) {
+        const { identity, route, key, purpose } = target
+        const scene = await readEditScene(identity, ctx)
         const row = association()
-        if (!row?.widget || !row.pane || !row.sessionDraft || !row.id || !row.project || row.project !== process.env.PI_DOABLE_PROJECT ||
-            !row.checkpoint || row.checkpoint !== row.rendered) throw denied()
-        const callerKey = callerKeyOf(caller)
-        const member = await things.answerOf({ workspace, thing: workspace, callerKey }, ctx)
-        const surface = await things.answerOf({ workspace, thing: row.widget, callerKey }, ctx)
-        const pane = await things.answerOf({ workspace, thing: row.pane, callerKey }, ctx)
-        if (pane?.depth !== 0 || pane.kind !== EditPane.name || !pane.ticks.includes('read')) throw denied()
-        if (!projectRole(member, 'participant') || surface?.depth !== 0 || !surface.ticks.includes('read')) throw denied()
-        const ref = await ctx.get(WidgetKind.contract, { workspace, thing: row.widget as WidgetId })
-        const pick = ref.widgetState?.value.value[`pick:${row.checkpoint}`]
-        if (association()?.checkpoint !== row.checkpoint || ref.newest?.value.version !== row.editVersion ||
-            !pick || typeof pick !== 'object' || Array.isArray(pick) ||
-            pick.checkpoint !== row.checkpoint || typeof pick.route !== 'string' || typeof pick.key !== 'string')
-          throw forbidden('Select again in the newest Edit.')
-        const input = row.revisions?.at(-1)?.input
-        const field = input && resolveField(input, pick.route, pick.key)
-        if (!field) throw denied()
-        return {
-          person: caller.person, project: row.project, session: workspace, id: row.id, checkpoint: row.checkpoint,
-          route: pick.route, key: pick.key, label: field.label, original: field.value, limit: field.limit,
-          message: `Selection only (no change requested): ${pick.route} · ${field.label}`,
+        const revision = row?.revisions?.at(-1)
+        if (!row?.id || !row.sessionDraft || !row.project || row.project !== process.env.PI_DOABLE_PROJECT ||
+            row.checkpoint !== identity.checkpoint || row.rendered !== identity.checkpoint ||
+            row.pane !== identity.pane || row.widget !== identity.widget || row.editVersion !== identity.version ||
+            revision?.record.checkpoint !== identity.checkpoint) throw denied()
+        const pages = scene.pages.filter(page => page.route === route)
+        if (pages.length !== 1) throw denied()
+        const input = revision.input
+        const scope = { id: row.id, project: row.project, input }
+        if (purpose === 'text') {
+          const matches = pages[0].nodes.flatMap(node => node.tag === 'text' && node.field?.key === key
+            ? [{ field: node.field, text: node.text }] : [])
+          const field = resolveField(input, route, key)
+          if (matches.length !== 1 || !field?.change || !field.limit || matches[0].field.limit !== field.limit ||
+              matches[0].field.label !== field.label || matches[0].text !== field.value) throw denied()
+          return { ...scope, label: field.label, original: field.value, limit: field.limit }
         }
+        const matches = pages[0].nodes.flatMap(node => node.tag !== 'text' && node.block?.key === key ? [node.block] : [])
+        const block = resolveBlock(input, route, key)
+        if (matches.length !== 1 || !block || matches[0].label !== block.label) throw denied()
+        return { ...scope, label: block.label }
       }
-      async function requireCurrent(reviewed: Static<typeof Selection>, ctx: Parameters<typeof sessions.update>[1]) {
-        const current = await selection(ctx)
-        if (!isDeepStrictEqual({ ...current, review: reviewed.review }, reviewed))
-          throw forbidden('Selection changed. Review again.')
+      function actionPerson(ctx: Parameters<typeof sessions.update>[1]) {
+        if (caller.kind !== 'person' || ctx.principal?.kind !== 'person' || caller.person !== ctx.principal.person)
+          throw denied()
+        return caller.person
+      }
+      function takeAction(receipt: string, purpose: Target['purpose'], ctx: Parameters<typeof sessions.update>[1]) {
+        const person = actionPerson(ctx)
+        const action = editActions.get(receipt)
+        if (!action || action.expired() || action.target.purpose !== purpose || action.catalog !== thing ||
+            action.person !== person || action.session !== workspace) throw forbidden('Open the target again in current Edit.')
+        editActions.delete(receipt)
+        return action
+      }
+      async function currentTarget(action: EditAction & { expired: () => boolean }, ctx: Parameters<typeof sessions.update>[1]) {
+        if (actionPerson(ctx) !== action.person || action.expired()) throw denied()
+        const current = await editTarget(action.target, ctx)
+        if (current.id !== action.id || current.project !== action.project || current.label !== action.label ||
+            current.original !== action.original || current.limit !== action.limit)
+          throw forbidden('The target changed. Open it again in current Edit.')
         return current
       }
-      function issueReview(current: Omit<Static<typeof Selection>, 'review'>, purpose: ReviewPurpose) {
-        const result = { ...current, review: uuidv7() }
-        reviews.set(result.review, { selection: result, purpose })
-        return result
+      async function mainChat(ctx: Parameters<typeof sessions.update>[1]) {
+        actionPerson(ctx)
+        const session = sessionOf(workspace)
+        const { answer } = await ctx.get(SessionAccess, { session, callerKey: callerKeyOf(caller) })
+        const current = answer.value
+        if (!current?.ticks.includes('send')) throw forbidden('You cannot send to this Website session.')
+        const agentThing = current.agentThing as AgentThingId
+        const agent = await ctx.get(AgentKind.contract, { workspace, thing: agentThing })
+        const conversation = agent.main?.value
+        const stillCurrent = () => {
+          const latest = answer.value
+          return latest?.agentThing === agentThing && latest.ticks.includes('send') && agent.main?.value === conversation
+        }
+        if (!conversation || !stillCurrent()) throw forbidden('The main chat is unavailable.')
+        const destination: Destination = { agentThing, conversation }
+        return { session, destination, stillCurrent }
       }
-      function consume(reviewed: Static<typeof Selection>, purpose: ReviewPurpose) {
-        const receipt = reviews.get(reviewed.review)
-        if (!receipt || receipt.expired() || receipt.purpose !== purpose || !isDeepStrictEqual(receipt.selection, reviewed) ||
-            caller.kind !== 'person' || caller.person !== reviewed.person || workspace !== reviewed.session)
-          throw forbidden('Review this selection again.')
-        reviews.delete(reviewed.review)
+      function promptContext(action: EditAction) {
+        const { route, key, identity } = action.target
+        return `Website Edit target: ${action.label}\nWebsite: ${action.id}\nCheckpoint: ${identity.checkpoint}\nRoute: ${route}\nElement key: ${key}\nInstruction:`
       }
       async function revise(change: Static<typeof Revision> | Static<typeof Restoration>, ctx: Parameters<typeof sessions.update>[1], correction?: () => Promise<void>) {
         const { id, base, request } = change
-        if (correction) await correction()
-        else if (caller.kind !== 'agent' || caller.session !== workspace) throw denied()
+        if (!correction && (caller.kind !== 'agent' || caller.session !== workspace)) throw denied()
         const tick = correction ? 'editDraft' : 'propose'
         const repo = await access(tick)
         return withDraftLock(repo, async () => {
@@ -805,10 +833,13 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             }, ctx)
           }
           const sourceFailure = async (message: string): Promise<never> => {
+            // A rejected literal correction is not a shareable worker repair attempt.
+            if (correction) throw invalid('args', message)
             const failure = transitions.sourceFailure(input, message, Number(process.env.PI_DOABLE_REPAIRS ?? 1))
             await persist(failure.apply)
             throw invalid('args', failure.problem)
           }
+          await correction?.()
           const staging = target
             ? restoreSite(repo, id, base, target.record.checkpoint)
             : recompose(repo, id, base, input)
@@ -1187,23 +1218,22 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         },
         editScene: readEditScene,
         editSession: ({ checkpoint }, ctx) => render(checkpoint, ctx),
-        saveCorrection: async ({ selection: reviewed, proposal }, ctx) => {
-          consume(reviewed, 'correction')
-          const authorize = async () => { await requireCurrent(reviewed, ctx) }
-          await authorize()
-          const input = structuredClone(association()?.revisions?.at(-1)?.input)
-          if (!input) throw denied()
-          const field = resolveField(input, reviewed.route, reviewed.key)
-          if (!field?.change || field.value !== reviewed.original) throw denied()
+        commitEditText: async ({ receipt, proposal }, ctx) => {
+          const action = takeAction(receipt, 'text', ctx)
+          const { target: { route, key, identity }, id } = action
+          const { input: previous } = await currentTarget(action, ctx)
+          const input = structuredClone(previous)
+          const field = resolveField(input, route, key)
+          if (!field?.change || field.value !== action.original) throw denied()
           if (!proposal.trim() || proposal.length > field.limit || proposal === field.value || secret.test(proposal) ||
               /[\p{Bidi_Control}\p{Cs}\u0000-\u0008\u000b-\u001f\u007f]/u.test(proposal))
             throw invalid('args', 'Select editable text and enter different copy.')
           field.change(proposal)
           if (checkValue(RevisionInput, input)) throw invalid('args', 'Unsupported correction.')
           const saved = await revise({
-            id: reviewed.id, base: reviewed.checkpoint, request: uuidv7(),
-            input, summary: `Corrected ${reviewed.route} ${reviewed.key}`,
-          }, ctx, authorize)
+            id, base: identity.checkpoint, request: receipt,
+            input, summary: `Corrected ${route} ${key}`,
+          }, ctx, async () => { await currentTarget(action, ctx) })
           const edit = await render(saved.checkpoint, ctx, true).catch(() => ({ problem: 'Checkpoint saved. Open Preview to see the current draft.' }))
           return { ...saved, edit }
         },
@@ -1269,20 +1299,35 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && draftBelongsToSessionOrPerson(row, caller.person))),
         bound: () => self.derive([sessions.value], ([rows]) =>
           rows.some((row) => row.session === workspace && hasSharedWebsite(row))),
-        reviewSelection: async ctx => issueReview(await selection(ctx), 'context'),
-        beginCorrection: async (reviewed, ctx) => {
-          consume(reviewed, 'context')
-          const current = await requireCurrent(reviewed, ctx)
-          if (!current.limit) throw denied()
-          return issueReview(current, 'correction')
+        openEditTarget: async (target, ctx) => {
+          const person = actionPerson(ctx)
+          const { id, project, label, original, limit } = await editTarget(target, ctx)
+          const prompt = target.purpose === 'prompt'
+          const destination = prompt ? (await mainChat(ctx)).destination : undefined
+          const action = { person, project, session: workspace, catalog: thing, id, target, label, original, limit, destination }
+          const receipt = randomBytes(24).toString('base64url')
+          editActions.set(receipt, action)
+          return { receipt, route: target.route, label,
+            recipient: prompt ? 'Pi · this Website session’s main chat' : 'This Session draft',
+            ...(prompt ? { context: promptContext(action) } : { original, limit }),
+          }
         },
-        sendSelection: async (reviewed, ctx) => {
-          consume(reviewed, 'context')
-          const conversation = await ctx.get(AgentConversation, { session: sessionOf(workspace), conversation: ROOT_MAIN })
-          const current = await requireCurrent(reviewed, ctx)
-          if (!conversation.submit) throw denied()
-          await conversation.submit({ parts: [current.message], to: 'agent', whenBusy: 'followUp', requestId: reviewed.review }, ctx)
-          return null
+        submitEditPrompt: async ({ receipt, instruction }, ctx) => {
+          const action = takeAction(receipt, 'prompt', ctx)
+          const request = instruction.trim()
+          if (!request || secret.test(request) || /[\p{Bidi_Control}\p{Cs}\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(request))
+            throw invalid('args', 'Enter a plain-text instruction without credentials.')
+          const main = await mainChat(ctx)
+          if (!isDeepStrictEqual(main.destination, action.destination)) throw forbidden('The main chat changed. Open the target again.')
+          const feed = await ctx.get(AgentConversation, { session: main.session, conversation: main.destination.conversation })
+          const repo = await access('editDraft')
+          return withDraftLock(repo, async () => {
+            await currentTarget(action, ctx)
+            if (!feed.submit || !main.stillCurrent()) throw forbidden('The main chat changed or is unavailable.')
+            ctx.abortSignal?.throwIfAborted()
+            await feed.submit({ parts: [`${promptContext(action)}\n\n${request}`], to: 'agent', whenBusy: 'followUp', requestId: receipt }, ctx)
+            return null
+          })
         },
         sessionInfo: async (ctx) => {
           const repo = await access('browse')
