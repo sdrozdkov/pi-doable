@@ -1,8 +1,11 @@
 import { matchesWebsite } from './search.ts'
 import { WebsiteSummary } from './discovery.tsx'
 import { CodingRailSections } from '@earendil-works/pi-roam/v1/web/coding'
-import { composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
-import { refreshWebsites, useDesignReturn, WebsiteRail, SessionDisclosure, SessionEdit, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
+import type { ModelChoice } from '@earendil-works/pi-roam/v1/harness'
+import { firstOffered, ModelPicker, useSessionModels } from '@earendil-works/pi-roam/v1/web/providers'
+import { useNearestDefaults } from '@earendil-works/pi-roam/v1/web/sessions'
+import { Composer, composerPart } from '@earendil-works/pi-roam/v1/web/transcript'
+import { useGuardedLink, refreshWebsites, useDesignReturn, WebsiteRail, SessionDisclosure, SessionEdit, SessionHint, useWebsiteSessions, SessionButtons } from './session-navigation.tsx'
 import { DeploymentLink } from './publish-ui.tsx'
 import { ReviewPanel } from './review-panel.tsx'
 import { PreviewLink, startPreviewRequest, type PreparedPreview } from './preview-link.tsx'
@@ -10,8 +13,8 @@ import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, Adoption } from './design-ui.tsx'
 import { EditPane, EditView, Catalog, CatalogView, type SessionInfo, type Card, type Design } from './contract.ts'
 import styles from './catalog.module.css'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
+import { useEffect, useId, useMemo, useLayoutEffect, useRef, useState } from 'react'
+import { sessionOf, defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
 import {
   AddIcon,
   Menu,
@@ -19,7 +22,7 @@ import {
   ErrorLine,
   thingPage,
   type ThingViewProps, type RouteShape,
-  useAction,
+  useAction, useLinks,
   useMessages,
 } from '@earendil-works/pi-roam/v1/web'
 import { messages, Preview, PreviewView } from './contract.ts'
@@ -28,7 +31,7 @@ const editRoute: RouteShape<string> = { parse: inner => ({ value: '', inner }), 
 const libraryRoute: RouteShape<string> = {
   parse: ([page, visit, ...rest]) => {
     if (!page) return { value: '', inner: [] }
-    if (page !== 'grid' && page !== 'designs' && !/^site-[a-z][a-z0-9-]{0,47}$/.test(page)) return
+    if (page !== 'new' && page !== 'grid' && page !== 'designs' && !/^site-[a-z][a-z0-9-]{0,47}$/.test(page)) return
     if (!visit || !/^[a-f0-9-]{36}$/.test(visit) || rest.length) return
     return { value: `${page}/${visit}`, inner: [] }
   },
@@ -60,7 +63,7 @@ export default defineFacet((_, self) => {
         area: 'main',
         route: libraryRoute,
         component: (props: ThingViewProps<typeof Catalog, readonly [], string>) =>
-          <Library key={props.route.value} {...props} />,
+          props.route.value.startsWith('new/') ? <WebsiteStart {...props} /> : <Library key={props.route.value} {...props} />,
         read: [],
       },
     ],
@@ -107,7 +110,39 @@ function Screen({ held }: ThingViewProps<typeof Preview, []>) {
   )
 }
 
-function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, readonly [], string>) {
+// Composer owns device/person-local drafts and pending attachments. Bind
+// the session before handing off the first send so the worker sees creating.
+function WebsiteStart({ held, workspace, thing }: ThingViewProps<typeof Catalog, readonly [], string>) {
+  const links = useLinks()
+  const create = held.can.createSite
+  const offered = useSessionModels(workspace, 'new')
+  const defaults = useNearestDefaults(workspace)
+  const models = offered.kind === 'ready' ? offered.rows : undefined
+  const [choice, choose] = useState<ModelChoice | null>()
+  const model = choice === undefined ? (defaults.kind === 'ready' ? defaults.defaults?.model : null) ?? firstOffered(models) : choice
+  const footer = useMemo(() => <ModelPicker addProvidersAt={workspace} models={models} onChange={choose} value={model} variant="ghost" />, [workspace, models, model])
+  const sending = useRef(false)
+  const mounted = useRef(true)
+  const where = useMemo(() => ({ workspace }), [workspace])
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  if (!create) return <p>Website creation unavailable.</p>
+  return <section className={styles.websiteStart} aria-label="New website">
+    <h1>What website would you like to build?</h1>
+    <Composer footer={footer} draft={`website/${workspace}/${thing}`} where={where} placeholder="Describe your website…"
+      send={async (_parts, _how, ctx, handOver) => {
+        if (!model) throw Error('Choose a model before sending.')
+        if (!handOver || sending.current) throw Error('A website session is already starting.')
+        sending.current = true
+        try {
+          const session = await create.startSession({ model }, ctx)
+          handOver(sessionOf(session))
+          if (mounted.current) links.open({ kind: 'workspace', workspace: session })
+        } finally { sending.current = false }
+      }} />
+  </section>
+}
+
+function Library({ held, workspace, thing, route }: ThingViewProps<typeof Catalog, readonly [], string>) {
   const action = useAction(held)
   const browse = held.can.browse
   const library = route.value.startsWith('designs/')
@@ -116,6 +151,8 @@ function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, read
   const [session, setSession] = useState<Static<typeof SessionInfo>>()
   const project = session?.project
   const navigation = useWebsiteSessions(held, project)
+  const visitWebsite = useGuardedLink()
+  const start = () => project && visitWebsite({ kind: 'thing', workspace: project, thing }, 'new')
   // Search preserves local draft fields but reopens reviews against a fresh snapshot.
   const [pins, setPins] = useState(new Map<string, string>())
   const [launch, setLaunch] = useState<{ id: string; ticket: PreparedPreview }>()
@@ -228,6 +265,8 @@ function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, read
   const selected = cards.find((s) => !s.archived && s.id === session?.selected)
   const visible = cards.filter(site => !!site.archived === archived)
   const filtered = visible.filter(matchesWebsite(query))
+  const total = visible.length + (archived ? 0 : navigation.drafts.length)
+  const drafts = archived ? [] : navigation.drafts.filter(row => matchesWebsite(query)({ id: row.id, name: row.draftName!, brand: '' }))
   const alternatives = [...new Set([...recent, ...cards.map(site => site.id)])]
     .filter(id => id !== current && cards.some(site => site.id === id && !site.archived)).slice(0, 6)
   return (
@@ -235,7 +274,7 @@ function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, read
       <div className={styles.row}>
         <h1>Websites</h1>
         {navigation.canStart && (
-          <button className={styles.primary} disabled={navigation.pending} onClick={() => navigation.start()}>
+          <button className={styles.primary} disabled={navigation.pending} onClick={start}>
             {navigation.pending ? 'Opening…' : 'New'}
           </button>
         )}
@@ -282,7 +321,7 @@ function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, read
                   return site && <Menu.Item key={id} onClick={() => openWebsite(id)}>{site.name} · {id}</Menu.Item>
                 })}
                 <Menu.Item onClick={() => { returning.current = 'search'; showArchived(false); select(''); search('') }}>Search websites</Menu.Item>
-                {navigation.canStart && <Menu.Item disabled={navigation.pending} onClick={() => navigation.start()}>New</Menu.Item>}
+                {navigation.canStart && <Menu.Item disabled={navigation.pending} onClick={start}>New</Menu.Item>}
                 <Menu.Item onClick={showResults}>All websites</Menu.Item>
               </Menu.Popup></Menu.Positioner></Menu.Portal>
             </Menu.Root>
@@ -290,8 +329,8 @@ function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, read
           </div> : <>
             <div className={styles.row}>
               <span role="status">
-                {state !== 'ready' ? null : filtered.length
-                  ? `${filtered.length} of ${visible.length} ${visible.length === 1 ? 'website' : 'websites'}`
+                {state !== 'ready' ? null : filtered.length + drafts.length
+                  ? `${filtered.length + drafts.length} of ${total} ${total === 1 ? 'website' : 'websites'}`
                   : query ? 'No matching websites.'
                   : archived ? 'No archived websites.'
                   : cards.length ? 'No active websites. See Archived websites.'
@@ -323,6 +362,8 @@ function Library({ held, workspace, route }: ThingViewProps<typeof Catalog, read
               <button type="button" onClick={() => { rename(undefined); searchBox.current?.focus() }}>Cancel</button>
             </form>}
             <div className={list ? styles.list : styles.grid}>
+              {drafts.map(row => <button key={row.workspace} className={styles.tile}
+                onClick={() => navigation.resume(row.id, row.workspace)}>{row.draftName} · Draft</button>)}
               {filtered.map(site => (
                 <div key={site.id} className={styles.entry}>
                   <button className={styles.tile}

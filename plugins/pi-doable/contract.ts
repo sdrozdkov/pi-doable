@@ -1,3 +1,4 @@
+import { ModelChoice } from '@earendil-works/pi-roam/v1/harness'
 import { uploadLimits } from './design-upload.ts'
 import {
   arr,
@@ -170,7 +171,7 @@ export const Review = obj({
   comments: arr(Feedback),
 })
 const ConnectionList = obj({ available: arr(str()), bound: arr(str()), inactive: arr(str()) })
-export const WebsiteSession = obj({ session: WorkspaceId, id: str() })
+export const WebsiteSession = obj({ session: WorkspaceId, id: str(), draftName: opt(str()) })
 const title = str({ min: 1, max: 80, pattern: '\\S' })
 const paragraph = str({ min: 1, max: 320, pattern: '\\S' })
 const Section = obj({
@@ -282,7 +283,7 @@ export const Catalog = websites.thing('catalog', {
     commitEditText: method(obj({ receipt: EditActionReceipt, proposal: str({ max: 500 }) }), Checkpoint),
     submitEditPrompt: method(obj({ receipt: EditActionReceipt, instruction: str({ max: 2000 }) })),
     sessionInfo: method(undefined, SessionInfo),
-    startSession: method(obj({ id: opt(str({ min: 1 })) }), WorkspaceId),
+    startSession: method(obj({ id: opt(str({ min: 1 })), model: opt(ModelChoice) }), WorkspaceId),
     focus: method(undefined, str()),
     prepare: method(obj({ id: str() }), Ticket),
     thumbnail: method(obj({ id: str(), revision: str() }), obj({ image: opt(str()), icon: opt(str()) })),

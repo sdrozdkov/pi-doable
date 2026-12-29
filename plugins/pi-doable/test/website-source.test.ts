@@ -53,8 +53,10 @@ it('discovers nested DOM, makes ambiguous runs prompt-only and excludes active c
 
 it('edits a DOM-discovered copy key in a single-page Session draft and resumes the source', async t => {
   const pages = [page]
-  const { workspace, catalog, person, worker, call, edit, info } = await sceneFixture(t, { input, pages })
+  const { project, workspace, catalog, person, worker, call, edit, info } = await sceneFixture(t, { input, pages })
   const original = await info()
+  const listed = () => call(person, async ctx => (await ctx.get(Catalog.contract, { workspace: project, thing: catalog })).websiteSessions!(ctx))
+  assert.deepEqual(await listed(), [{ session: workspace, id: original.id, draftName: 'Ridge' }])
   const { pane, widget, version } = await edit()
   assert.ok(pane && widget && version && original.checkpoint && original.id)
   const identity = { pane, widget, version, checkpoint: original.checkpoint }
@@ -73,5 +75,6 @@ it('edits a DOM-discovered copy key in a single-page Session draft and resumes t
     .resumeSession!({ id: original.id!, base: saved.checkpoint }, ctx))
   assert.equal(JSON.parse(resumed.input.source!.copy).hours, 'By appointment')
   assert.equal(resumed.input.source!.app, input.source.app)
+  assert.equal((await listed()).length, 1)
   await assert.rejects(target())
 })

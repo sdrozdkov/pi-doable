@@ -74,8 +74,8 @@ function runHit(el: HTMLElement, x: number, y: number) {
 }
 
 let fontID = 0
-export function ContextualEdit({ held, identity, location, projected, checking, lookup, retryLookup, checkpoint, snapshotVersion, problem, retryEdit, history, fallback, focusFallback, refreshed }: {
-  held: Hold; identity?: Identity; location: Location; projected: boolean; checking: boolean; lookup: 'ready' | 'checking' | 'retry'; retryLookup: () => void; checkpoint?: string; snapshotVersion?: number; problem?: string; retryEdit?: boolean; focusFallback: () => void; history: () => void; fallback: ReactNode; refreshed: () => void
+export function ContextualEdit({ live, held, identity, location, projected, checking, lookup, retryLookup, checkpoint, snapshotVersion, problem, retryEdit, history, fallback, focusFallback, refreshed }: {
+  live: ReactNode; held: Hold; identity?: Identity; location: Location; projected: boolean; checking: boolean; lookup: 'ready' | 'checking' | 'retry'; retryLookup: () => void; checkpoint?: string; snapshotVersion?: number; problem?: string; retryEdit?: boolean; focusFallback: () => void; history: () => void; fallback: ReactNode; refreshed: () => void
 }) {
   const read = useAction(held)
   const act = useAction(held)
@@ -357,7 +357,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
     if (node.block) {
       const target = node.block
       attrs['data-edit-block'] = target.key
-      attrs['aria-label'] = target.label
+      if (!/^h[1-6]$/.test(node.tag)) attrs['aria-label'] = target.label
       if (active?.mode === 'prompt' && active.target.key === target.key) attrs['data-edit-selected'] = ''
       if (canAct) {
         attrs.tabIndex = 0
@@ -404,6 +404,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
             onClick={() => { location.width = width; setSize(width) }}>{width}</button>)}
         </div>
       </>}
+      {!active && live}
       {(showPage || projected) && <button type="button" className={styles.history} onClick={history} disabled={!!active}>History</button>}
       {!projected && !active && <small>Read-only snapshot</small>}
     </div>

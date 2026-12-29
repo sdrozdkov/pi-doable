@@ -28,7 +28,7 @@ const root = process.argv[2],
 const attachments = ['attachments', 'design-session'].includes(process.env.GENERATION) && process.env.CATALOG === '1'
 const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
 const designUpgrade = ['design-upgrade', 'padding-upgrade'].includes(process.env.GENERATION) && process.env.CATALOG === '1'
-const generation = attachments || designUpgrade || ((iteration || ['1', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+const generation = attachments || designUpgrade || ((iteration || ['source','1', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
 if (attachments) {
   assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
   assert.equal(homedir(), process.env.HOME)
@@ -102,7 +102,7 @@ scenario: try {
   const previous = designUpgrade ? (await import('./upgrade.mjs')).previousVersion(dir, process.env.GENERATION) : upgrade?.previousVersion(dir)
   server = await testServer(
     {
-      plugins: [previous?.plugin ?? resolve('../plugins/pi-doable'), ...(generation ? [TEST_MODEL_PROVIDER] : [])],
+      plugins: [previous?.plugin ?? resolve('../plugins/pi-doable'), ...(generation || process.env.WEBSITE_SESSIONS === 'rail' ? [TEST_MODEL_PROVIDER] : [])],
       facets: [
         {
           name: 'test.admission',
@@ -325,6 +325,35 @@ scenario: try {
     }
     if (websiteSessions) {
       const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
+      if (process.env.GENERATION === 'source') {
+        const input = { heading:'North Studio', description:'Weekend workshops', cta:'Visit', assumptions:'Synthetic fixture', pages:[],
+          source:{ app:`import hero from './hero.en.json'
+            import copy from './content.en.json'
+            export default function App(){return <main><h1>{hero.heading}</h1><aside>{copy.hours}</aside></main>}`,
+            css:'main{padding:24px;background:#173549;color:white}', copy:'{"hours":"Open daily"}', design:'Navy and white' } }
+        await testModelProvider(server, { workspace, name:'Faux', by, script:[
+          callAnswer('codemode', { code:`return await tools.doable__sites__catalog__generate(${JSON.stringify({catalog:thing,input})})` }),
+          'Website request complete.',
+        ] }, ctx)
+        await page.goto(url)
+        const rail = page.getByRole('navigation', { name:'Websites in Team' })
+        await rail.getByRole('button', {name:'New website'}).click()
+        const composer = page.getByRole('region',{name:'New website'})
+        await composer.getByRole('textbox').fill('Build a website for North Studio')
+        await composer.getByRole('button',{name:'Send',exact:true}).click()
+        await page.getByText('Website request complete.',{exact:true}).waitFor({timeout:120000})
+        await rail.getByText('Websites',{exact:true}).click()
+        await rail.getByRole('button',{name:'North Studio · Draft'}).waitFor({timeout:8000})
+        await rail.getByText('North Studio',{exact:true}).click()
+        await rail.getByRole('button',{name:'Open website'}).click()
+        const surface = page.getByRole('region',{name:'Website Edit'})
+        await surface.getByRole('heading',{name:'North Studio'}).waitFor({timeout:8000})
+        if (process.env.CAPTURE) await page.screenshot({path:`${process.env.CAPTURE}/studio.png`})
+        await surface.getByRole('button',{name:'Run live'}).waitFor()
+        assert.equal(await rail.getByRole('button',{name:/Show Edit|Preview session draft/}).count(),0)
+        console.log('PASS + → first message → generated draft → one website entry with editing and live access')
+        break
+      }
       if (generation) {
         if (role === 'editor') { editorPage = page; continue }
         const editor = (await store.persons(ctx)).find(p => p.name === 'editor')
@@ -435,6 +464,10 @@ scenario: try {
         break
       }
       if (process.env.WEBSITE_SESSIONS === 'rail') {
+        if (role === 'editor') await testModelProvider(server, { workspace, name: 'Faux', by, script: [
+          callAnswer('codemode', { code: `const state = await tools.doable__sites__catalog__current({catalog:${JSON.stringify(thing)}}); if (!state.creating) throw Error('Expected creation session'); return state.creating` }),
+          'Workshop request received.',
+        ] }, ctx)
         await (await import('./rail.mjs')).railFlow({ seedCove, page, url, role, member, server, ctx, workspace, thing, store, by,
           visibility: async (session, shown) => server.host.root(async c => {
             const place = await c.get(Workspace, { workspace: session })

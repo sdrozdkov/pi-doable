@@ -8,7 +8,7 @@ Before input, show the notice in the session UI, not as a routine agent message:
 
 ## Session-only creation
 
-**Websites → Show more → New** opens an empty native creation session as the signed-in person after checking project creation and native session permissions. Show the disclosure above before typing or attaching anything. Wait for an explicit request. No Website, reservation, generated message or automatic turn on open. A general Pi session is not a creation session; guide its user to **New** rather than silently converting it. **New session** under an existing Website starts bound to that Website and cannot create another.
+**Websites +** and **New** open the same native composer. Preserve unsent text per person, device, project and catalog. Create the native Website session on Send, then hand off the message and attachments. A failed request before handoff leaves the prompt available. No Website, reservation, generated message or automatic turn on open. A general Pi session is not a creation session; guide its user to **New** rather than silently converting it. **New session** under an existing Website starts bound to that Website and cannot create another.
 
 The first successful checked, persisted Checkpoint binds the session once. Until **Share first draft** is explicitly confirmed by an authorized person, the Session draft is not discoverable as shared work. Preserve the native worker exception and the separate person-only checks below. No Personal draft in chat, Edit or shared discovery. Preview, sharing and deployment remain distinct authorized actions.
 

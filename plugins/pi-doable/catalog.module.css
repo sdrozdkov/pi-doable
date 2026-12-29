@@ -253,7 +253,6 @@
 .rail > button, .rail details > button { display: block; width: 100%; }
 .rail details > :not(summary) { padding-inline-start: 12px; }
 .rail > button { padding-inline-start: 16px; }
-.rail > details > details > div { padding-inline-start: 18px; }
 .rail :is(details, nav) > button:hover, .rail summary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 .grid {
   display: grid;
@@ -324,3 +323,15 @@
   border-radius: 8px; min-height: 36px; padding: 6px 9px; margin-block: 2px;
 }
 .draftOptions button:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+.websitesGroup { position: relative; }
+.websitesGroup > details > summary { padding-inline-end: 36px; }
+.websitesGroup > details > details > div { padding-inline-start: 18px; }
+.newWebsite {
+  position: absolute; inset-block-start: 0; inset-inline-end: 0;
+  display: grid; place-items: center; width: 32px; height: 32px;
+  border: none; border-radius: 7px; color: inherit; background: transparent; cursor: pointer;
+}
+.newWebsite:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.newWebsite svg { width: 18px; height: 18px; }
+.websiteStart { box-sizing: border-box; width: min(100%, 760px); margin: auto; padding: 24px; }
+.websiteStart h1 { text-align: center; font-size: clamp(21px, 4vw, 30px); letter-spacing: -.03em; margin: 0 0 24px; }

@@ -5,14 +5,15 @@ import { seedWebsite } from '../plugins/pi-doable/test/seed.ts'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 
 async function shot(page, name) {
+  if (process.env.CAPTURE && name.includes('creation')) await page.screenshot({path:`${process.env.CAPTURE}/${name}.png`})
   if (process.env.REDESIGN_EVIDENCE === '26')
     await page.screenshot({ path: `../evidence/26/${name}.png`, animations: 'disabled' })
 }
 const button = (scope, name) => scope.getByRole('button', { name, exact:true })
 
 async function expectEmptyCreationSession(page) {
-  await page.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
-  await page.getByText('Start of conversation', { exact:true }).waitFor()
+  await page.getByRole('heading', { name:'What website would you like to build?' }).waitFor()
+  await page.getByRole('region', { name:'New website' }).getByRole('textbox').waitFor()
   assert.equal(await page.getByLabel('Website name').count(), 0)
   assert.equal(await page.getByText('Create from brief').count(),0)
 }
@@ -31,6 +32,7 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
   const principal = { kind:'person', person:member.person, name:member.name }
   const call = (fn) => server.host.root(async c => fn(await c.get(Catalog.contract, {workspace, thing}), c), ctx, {principal})
   if (role === 'viewer') {
+    assert.equal(await button(rail, 'New website').count(), 0)
     const library = async () => {
       await button(page, 'Projects and sessions').tap()
       await button(rail, 'Design System').tap()
@@ -71,20 +73,24 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
   await more.press('Enter', { timeout:5000 })
   const create = button(page, 'New')
   await create.waitFor()
-  const repo = process.env.PI_DOABLE_REPO
-  try {
-    delete process.env.PI_DOABLE_REPO
-    await create.press('Enter')
-    await page.getByText(/Could not start a session/).waitFor({ timeout:3500 })
-    assert(await create.isEnabled())
-  } finally {
-    process.env.PI_DOABLE_REPO = repo
-  }
+  const plus = button(rail, 'New website')
   await create.press('Enter')
   await expectEmptyCreationSession(page)
+  const prompt = page.getByRole('region',{ name:'New website' }).getByRole('textbox')
+  await prompt.fill('Make a website for our workshop')
+  await button(rail,'Design System').press('Enter')
+  await page.getByRole('heading',{name:'Design System',exact:true}).waitFor()
+  await plus.press('Enter')
+  await expectEmptyCreationSession(page)
+  await prompt.filter({hasText:'Make a website for our workshop'}).waitFor({timeout:4500})
+  await page.reload()
+  await expectEmptyCreationSession(page)
+  await prompt.filter({hasText:'Make a website for our workshop'}).waitFor({timeout:4500})
+  console.log('PASS Websites + restores native draft after navigation and reload')
   await shot(page,'creation')
   await rail.locator('summary').filter({hasText:/^Sessions$/}).press('Enter', {timeout:4500})
   await rail.getByRole('link',{name:'Review',exact:true}).waitFor()
+  assert.equal(await rail.getByRole('link',{ name:'Website idea' }).count(), 0)
   await rail.locator('summary').filter({hasText:/^Sessions$/}).press('Enter')
   await button(rail,'Design System').press('Enter')
   await page.getByRole('heading',{name:'Design System',exact:true}).waitFor()
@@ -94,7 +100,7 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
   await page.getByLabel('Original files').waitFor()
   await shot(page,'library')
   console.log('PASS Sessions and project design library')
-  console.log('PASS keyboard Show more → New → empty session')
+  console.log('PASS keyboard Show more → New → temporary composer')
   assert.deepEqual(await call((ref,c) => ref.recent(c)), [])
   const seed = (id,name) => seedWebsite(process.env.PI_DOABLE_REPO, member.person, {id,name,goal:'Local events'})
   if (!await more.isVisible()) await expand.press('Enter')
@@ -191,10 +197,23 @@ export async function railFlow({ seedCove, page, url, role, member, server, ctx,
   if (!await more.isVisible()) await expand.tap()
   await more.tap()
   await button(page, 'Open Workshop · west').waitFor()
-  await create.tap()
+  await drawer.tap()
+  await plus.tap()
   await expectEmptyCreationSession(page)
+  await prompt.filter({hasText:'Make a website for our workshop'}).waitFor()
   assert(!page.url().includes(session))
+  await rail.waitFor({state:'hidden'})
   await shot(page, 'phone-creation')
+  await button(page, 'Send').tap()
+  await page.getByText('Workshop request received.', {exact:true}).waitFor({timeout:15000})
+  await page.getByText('Make a website for our workshop',{exact:true}).first().waitFor()
+  assert.deepEqual((await call((ref,c) => ref.websiteSessions(c))).map(row => row.id), ['west'])
+  await drawer.tap()
+  await plus.tap()
+  await expectEmptyCreationSession(page)
+  assert.equal((await prompt.innerText()).trim(), '')
+  await rail.waitFor({state:'hidden'})
+  console.log('PASS native handover on Send, no Website before generation, fresh composer on next +')
   await drawer.tap()
   await expand.waitFor()
   if (!await more.isVisible()) await expand.tap()

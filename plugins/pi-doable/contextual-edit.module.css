@@ -1,4 +1,4 @@
-.tools { display:flex; flex:none; align-items:center; gap:8px; min-width:0; padding:4px 6px; border-bottom:1px solid var(--semantic-color-border-secondary); }
+.tools { display:flex; flex-wrap:wrap; flex:none; align-items:center; gap:8px; min-width:0; padding:4px 6px; border-bottom:1px solid var(--semantic-color-border-secondary); }
 .tools button, .tools select { font:inherit; color:inherit; background:transparent; border:0; border-radius:7px; min-height:34px; padding:4px 8px; }
 .tools select { max-width:40%; }
 .tools button { cursor:pointer; }

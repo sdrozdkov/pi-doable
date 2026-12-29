@@ -1431,14 +1431,24 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           await access('browse')
           const callerKey = callerKeyOf(caller)
           const visible = []
+          const canSeeDrafts = await access('createSite').catch(() => undefined)
           for (const row of sessions.value.value) {
             const { session, id } = row
-            if (!id || !hasSharedWebsite(row) || (row.project && row.project !== process.env.PI_DOABLE_PROJECT)) continue
+            if (!id || (row.project && row.project !== process.env.PI_DOABLE_PROJECT)) continue
+            // A checked first draft is a Website for this session, not a
+            // Shared revision. Keep it out of shared search and recent().
+            const draft = !hasSharedWebsite(row)
+            if (draft && (!canSeeDrafts || !row.sessionDraft || !row.checkpoint)) continue
             const child = await things.answerOf({ workspace: session, thing: session, callerKey }, ctx)
             if (!child?.ticks.includes('present') ||
               !child.above?.some((id) => id === process.env.PI_DOABLE_PROJECT)) continue
             const catalog = await things.answerOf({ workspace: session, thing, callerKey }, ctx)
-            if (catalog?.depth === 1 && catalog.ticks.includes('browse')) visible.push({ session, id })
+            if (catalog?.depth !== 1 || !catalog.ticks.includes('browse')) continue
+            if (!draft) visible.push({ session, id })
+            else if (catalog.ticks.includes('createSite')) {
+              const first = row.revisions?.[0]?.input
+              visible.push({ session, id, draftName: first?.name ?? first?.heading ?? id })
+            }
           }
           return visible
         },
@@ -1545,7 +1555,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             ...(row?.id && { id: row.id, name: card ? card.name : row.id }),
           }
         },
-        startSession: async ({ id }, ctx) => {
+        startSession: async ({ id, model }, ctx) => {
           if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')
           const site = id ? (await catalogCards(repo)).find((s) => s.id === id) : undefined
@@ -1556,7 +1566,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           const { workspace: session } = await place.makeWorkspace({
             kind: SessionWorkspace.name,
             name: site?.name ?? 'Website idea',
-            input: { nameFromFirstMessage: true },
+            input: { nameFromFirstMessage: true, ...(model && { model }) },
           }, ctx)
           await sessions.update((rows) => [...rows, { session, project: process.env.PI_DOABLE_PROJECT as WorkspaceId, ...(id ? { id } : { creating: true }) }], ctx)
           return session
