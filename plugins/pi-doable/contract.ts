@@ -19,7 +19,7 @@ import {
 import { websites } from './plugin.ts'
 import { EditIdentity, EditScene } from './edit-scene-contract.ts'
 export {
-  EDIT_CLASSES, EDIT_HTML_TAGS, EDIT_INERT_ROLES, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS,
+  EDIT_CLASSES, EDIT_HTML_TAGS, EDIT_INERT_ROLES, EDIT_SCENE_READ_RETRY, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS,
   EditBlock, EditClass, EditIdentity, EditInertRole, EditNode, EditScene, EditSvg, EditTag,
 } from './edit-scene-contract.ts'
 
@@ -195,7 +195,7 @@ export const Restoration = obj(restoreFields)
 export const revisionFields = { id: title, base: title, request: title, summary: paragraph, input: RevisionInput }
 export const Revision = obj(revisionFields)
 export const SessionBase = obj({ id: title, base: title })
-export const EditResult = obj({ pane: opt(ThingId), version: opt(num()), widget: opt(ThingId), problem: opt(str()), retryEdit: opt(bool()), created: opt(bool()) })
+export const EditResult = obj({ pane: opt(ThingId), version: opt(num()), snapshotVersion: opt(num()), widget: opt(ThingId), problem: opt(str()), retryEdit: opt(bool()), created: opt(bool()) })
 export const Checkpoint = obj({ superseded: opt(bool()), previewProblem: opt(str()), retryPreview: opt(bool()), edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: union([WorkspaceId, lit('person')]), summary: str() })
 export const FailedEdit = obj({ input: RevisionInput, request: title, attempts: num(), remaining: num() })
 export const Composition = obj({ failed: opt(FailedEdit), input: RevisionInput, history: arr(Checkpoint) })

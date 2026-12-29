@@ -38,6 +38,7 @@ import {
   invalid,
   obj,
   PersonId,
+  PluginError,
   PI_WORKSPACE,
   ThingId,
   WorkspaceId,
@@ -50,7 +51,7 @@ import { snapshot, EditFailure } from './edit.ts'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { People, SessionAccess, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
-  Catalog, EditPane, EditIdentity, EditScene,
+  Catalog, EditPane, EditIdentity, EditScene, EDIT_SCENE_READ_RETRY,
   Generation,
   RevisionInput,
   Checkpoint,
@@ -81,11 +82,17 @@ const AppliedModels = websites.thingValue(Catalog, 'applied-models', {
   version: 1, schema: arr(obj({ id: str(), tree: str(), input: RevisionInput })), empty: [],
 })
 
+// At most one safe recovery status per Session draft. No SSR output, source
+// text, or protected diagnostics; an older binding cannot inherit advice.
+const RenderProblem = obj({
+  checkpoint: str(), pane: opt(ThingId), widget: opt(ThingId), version: opt(num()),
+  problem: str({ max: 320 }), retryEdit: bool(), stamp: str(),
+})
 const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
   schema: arr(obj({
     pane: opt(ThingId), widget: opt(ThingId), editWrites: opt(num()), editVersion: opt(num()), rendered: opt(str()),
-    scenePending: opt(bool()),
+    scenePending: opt(bool()), renderProblem: opt(RenderProblem),
     session: WorkspaceId, project: opt(WorkspaceId), id: opt(str()), creating: opt(bool()),
     // A checkpoint belongs to the session OR a person, never both.
     sharedModel: opt(obj({ tree: str(), input: RevisionInput })), sharedBase: opt(str()),
@@ -164,6 +171,7 @@ type RenderedEdit = ReturnType<typeof snapshot>
 type EditIO = {
   validate?: (tree: string, paths: string[], render?: (pages: string[], css: string) => RenderedEdit) => Promise<RenderedEdit | undefined>
   persist?: (write: () => Promise<null>) => Promise<null>
+  read?: (read: () => Promise<{ scene?: Static<typeof EditScene> }>) => Promise<{ scene?: Static<typeof EditScene> }>
 }
 
 export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}) => defineFacet((host) => {
@@ -240,10 +248,13 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           return { failure: unavailable }
         }
       },
-      readScene: (binding, ctx) => self.tx(async tx => {
-        const row = await tx.get(scenes, { pane: binding.identity.pane })
-        return row && isDeepStrictEqual(row.binding, binding) ? { scene: row.scene } : {}
-      }, ctx),
+      readScene: (binding, ctx) => {
+        const read = () => self.tx(async tx => {
+          const row = await tx.get(scenes, { pane: binding.identity.pane })
+          return row && isDeepStrictEqual(row.binding, binding) ? { scene: row.scene } : {}
+        }, ctx)
+        return editIO.read ? editIO.read(read) : read()
+      },
       writeScene: ({ binding, scene }, ctx) => {
         const write = () => self.tx(tx => {
           tx.put(scenes, { pane: binding.identity.pane, binding, scene })
@@ -622,11 +633,19 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
         await checkAccess()
         const ref = await ctx.get(WidgetKind.contract, { workspace, thing: widget as WidgetId })
         if (ref.newest?.value.version !== version) throw denied()
-        const { scene } = await gateway.readScene(binding, ctx)
+        const checkStillCurrent = async () => {
+          await checkAccess()
+          if (ref.newest?.value.version !== version || !isDeepStrictEqual(bound(), binding)) throw denied()
+          ctx.abortSignal?.throwIfAborted()
+        }
+        const { scene } = await gateway.readScene(binding, ctx).catch(async () => {
+          // Unlike a missing/legacy scene, an I/O failure on the still-verified
+          // identity can be retried by reading again, without rendering or writing.
+          await checkStillCurrent()
+          throw new PluginError(EDIT_SCENE_READ_RETRY, 'Could not read the current Edit scene. Try reading it again.')
+        })
         if (!scene) throw denied()
-        await checkAccess()
-        if (ref.newest?.value.version !== version || !isDeepStrictEqual(bound(), binding)) throw denied()
-        ctx.abortSignal?.throwIfAborted()
+        await checkStillCurrent()
         return scene
       }
       async function render(requested: string | undefined, ctx: Parameters<typeof sessions.update>[1], correction = false) {
@@ -651,7 +670,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           if (!checkpoint || !input) throw denied()
           const current = async () => {
             const now = association()
-            if (now?.id !== id || now.checkpoint !== row.checkpoint || await access(tick) !== repo ||
+            if (now?.id !== id || now.project !== project || now.checkpoint !== row.checkpoint || await access(tick) !== repo ||
                 (shared && await sharedCardRevision(repo, id) !== shared.base)) throw denied()
           }
           const preview = shared ? 'shared Preview' : 'Preview session draft'
@@ -688,13 +707,29 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             if (widget && matches && !pending) return { widget, pane: await address() }
           })
           if (existing) return existing
+          async function reportProblem(problem: string, retryEdit: boolean) {
+            const advice = { problem: problem.slice(0, 320), retryEdit }
+            if (!row?.sessionDraft) return advice
+            return withDraftLock(repo, async () => {
+              await current()
+              if (await surface() === null) return replaced
+              await sessions.update(rows => {
+                const now = rows.find(r => r.session === workspace)
+                if (!now?.sessionDraft || now.id !== id || now.project !== project || now.checkpoint !== checkpoint ||
+                    now.pane !== row.pane || now.widget !== widget || now.editVersion !== row.editVersion) throw denied()
+                now.renderProblem = { ...advice, checkpoint, pane: now.pane, widget, version: now.editVersion, stamp: uuidv7() }
+                return rows
+              }, ctx)
+              return advice
+            })
+          }
           const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
           const limit = Number.isInteger(configured) && configured > 0 && configured <= 12 ? configured : 12
-          if (!pending && (row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: `Edit history limit reached. Open ${preview}.` }
+          if (!pending && (row.editWrites ?? 0) >= limit) return reportProblem(`Edit history limit reached. Open ${preview}.`, false)
           const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
           const paths = routePaths(input)
           const { html, scene, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design, shared: !!shared } }, ctx)
-          if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open ${preview}.` }
+          if (!html) return reportProblem(`${failure ?? 'Edit unavailable.'} Retry Edit or open ${preview}.`, true)
           async function saveProjection(identity: Static<typeof EditIdentity>, scene: Static<typeof EditScene>, created: boolean) {
             const { pane, widget, version } = identity
             const result = { pane, widget, version, created }
@@ -704,6 +739,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
                 const current = matchingEditRow(rows.find(r => r.session === workspace), identity, project)
                 if (!current?.row.scenePending || current.id !== id) throw denied()
                 delete current.row.scenePending
+                delete current.row.renderProblem
                 return rows
               }, ctx)
               return result
@@ -759,6 +795,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               r.widget = saved
               r.editVersion = version
               r.rendered = checkpoint
+              delete r.renderProblem
               if (scene) r.scenePending = true
               else delete r.scenePending
               return rows
@@ -1352,7 +1389,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
         draftVersion: () => self.derive([sessions.value], ([rows]) => {
           const row = rows.find(r => r.session === workspace)
           if (caller.kind !== 'person' || !row) return ''
-          return row.widget || row.sessionDraft ? `${row.revisions?.length}:${row.editVersion}:${!!row.pane}:${!!row.checkpoint}:${!!row.scenePending}` : ''
+          return row.widget || row.sessionDraft ? `${row.revisions?.length}:${row.editVersion}:${!!row.pane}:${!!row.checkpoint}:${!!row.scenePending}:${row.renderProblem?.stamp ?? ''}` : ''
         }),
         privateReady: () => self.derive([sessions.value], ([rows]) =>
           rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && draftBelongsToSessionOrPerson(row, caller.person))),
@@ -1394,22 +1431,30 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           const cards = hasSharedWebsite(row) ? await catalogCards(repo) : []
           const card = cards.find(s => s.id === row?.id)
           async function binding() {
-            if (caller.kind !== 'person' || !row?.widget || !row.pane) return
+            if (caller.kind !== 'person' || !row) return
+            const failure = row.renderProblem
+            const advice = row.sessionDraft && failure && row.checkpoint === failure.checkpoint &&
+              row.pane === failure.pane && row.widget === failure.widget && row.editVersion === failure.version
+              ? { problem: failure.problem, retryEdit: failure.retryEdit } : undefined
+            if (!row.widget || !row.pane) return advice && !row.widget ? { edit: advice } : undefined
             for (const thing of [row.widget, row.pane]) {
               const scope = await things.answerOf({ workspace, thing, callerKey: callerKeyOf(caller) }, ctx)
               if (scope?.depth !== 0 || scope.kind !== (thing === row.widget ? WidgetKind.name : EditPane.name) || !scope.ticks.includes('read')) return
             }
-            const surface = { widget: row.widget, pane: row.pane }
-            if (row.rendered !== row.checkpoint) return { edit: surface }
-            if (row.scenePending) {
+            const surface = { widget: row.widget, pane: row.pane, snapshotVersion: row.editVersion }
+            const recovery = advice ?? (row.scenePending && row.rendered === row.checkpoint
+              ? { problem: sceneProblem, retryEdit: true } : undefined)
+            if (recovery) {
               const widget = await ctx.get(WidgetKind.contract, { workspace, thing: row.widget as WidgetId }).catch(() => undefined)
               const newest = widget?.newest?.value.version
               if (newest === undefined) return
-              return { edit: { ...surface, ...(newest === row.editVersion
-                ? { problem: sceneProblem, retryEdit: true }
-                : replacedEdit('Preview session draft')) } }
+              const now = association()
+              if (now?.id !== row.id || now.project !== row.project || now.checkpoint !== row.checkpoint ||
+                  now.pane !== row.pane || now.widget !== row.widget || now.editVersion !== row.editVersion ||
+                  now.scenePending !== row.scenePending || now.renderProblem?.stamp !== failure?.stamp) return
+              return { edit: { ...surface, ...(newest === row.editVersion ? recovery : replacedEdit('Preview session draft')) } }
             }
-            return { edit: { ...surface, version: row.editVersion } }
+            return { edit: { ...surface, ...(row.rendered === row.checkpoint && { version: row.editVersion }) } }
           }
           if (row?.checkpoint) {
             const project = process.env.PI_DOABLE_PROJECT as WorkspaceId

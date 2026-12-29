@@ -4,6 +4,8 @@ export const EditIdentity = obj({
   pane: ThingId, widget: ThingId, version: int({ min: 1 }), checkpoint: str({ pattern: '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' }),
 })
 
+export const EDIT_SCENE_READ_RETRY = 'doable.sites.edit-scene-retry'
+
 // Browser-safe renderer vocabulary. Each renderer still checks it at use.
 export const EDIT_HTML_TAGS = [
   'main', 'nav', 'a', 'header', 'h1', 'h2', 'h3', 'p', 'div', 'article', 'section', 'ol', 'li', 'strong',
