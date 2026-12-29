@@ -26,3 +26,9 @@ export async function checkDisclosure(page) {
   assert.equal(await below.getByRole('button').or(below.getByRole('link')).count(), 0,
     'Unexpected action below chat')
 }
+
+export async function dismissSidebar(page) {
+  await page.keyboard.press('Escape')
+  // The phone drawer can still look visible on its way off screen.
+  await page.getByRole('navigation', { name:'Websites in Team' }).waitFor({state:'hidden', timeout:5000})
+}

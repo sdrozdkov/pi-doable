@@ -1,4 +1,4 @@
-import { options, sidebar } from './session-options.mjs'
+import { dismissSidebar, options, sidebar } from './session-options.mjs'
 import { checkExpiredMiddleClick, checkPreviewExpiry, expectForbidden, openWebsite } from './navigation.mjs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
@@ -225,7 +225,7 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
   await page.getByText('Conference draft checked.').waitFor()
   await options(page)
   await page.getByText('Session draft by Pi: River Assembly', { exact: false }).waitFor()
-  await page.keyboard.press('Escape')
+  await dismissSidebar(page)
   assert(await page.getByText(/Current and future session readers and agents/).isVisible(),
     'Missing Session draft disclosure for second sender on resume')
   await options(editorPage)
@@ -240,8 +240,12 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
     await call(session, 'bindPreview', binding)
     await call(session, 'shareFirst', { id, checkpoint })
     const personal = await call(session, 'bindPreview', binding)
-    await sidebar(page)
-    await page.getByRole('button', { name: `Website: River Assembly · ${id}` }).click()
+    const website = { name: `Website: River Assembly · ${id}`, exact: true }
+    const drawer = await sidebar(page)
+    await drawer.getByRole('button', website).waitFor()
+    await dismissSidebar(page)
+    const reopened = await sidebar(page)
+    await reopened.getByRole('button', website).tap()
     await (await import('./session-bindings.mjs')).removeSessionBinding(page)
     assert.deepEqual((await call(session, 'connections', { id, sessionDraft: true })).bound, [])
     assert.deepEqual(await call(session, 'connections', { id }), personal)
