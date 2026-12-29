@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { BACKGROUND_CONTEXT as bg, uuidv7, type ThingId } from '@earendil-works/pi-roam/v1'
+import { BACKGROUND_CONTEXT as bg, uuidv7 } from '@earendil-works/pi-roam/v1'
 import { ids, Place } from '@earendil-works/pi-roam/v1/testing'
 import { websiteFixture } from './website-fixture.ts'
 
@@ -11,7 +11,7 @@ it('refuses an Edit scene not bound to this Session draft, even for a Participan
     by: { kind: 'plugin', plugin: ids.plugin('test.maker') },
   }, bg)
   const identity = {
-    pane: uuidv7() as ThingId, widget: uuidv7() as ThingId, version: 1, checkpoint: 'a'.repeat(40),
+    pane: ids.thing(uuidv7()), widget: ids.thing(uuidv7()), version: 1, checkpoint: 'a'.repeat(40),
   }
   await k.holding(creator, session, thing, async (ref, ctx) => {
     assert.ok(ref.editScene, 'Participant can invoke the authenticated Edit scene read')

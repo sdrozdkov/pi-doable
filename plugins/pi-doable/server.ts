@@ -129,9 +129,10 @@ const Gateway = websites.local('gateway', {
   members: {
     validate: method(
       obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str(), shared: bool() })) }),
-      obj({ html: opt(str()), failure: opt(str()), pageFailed: opt(bool()) }),
+      obj({ html: opt(str()), scene: opt(EditScene), failure: opt(str()), pageFailed: opt(bool()) }),
     ),
     readScene: method(SceneBinding, obj({ scene: opt(EditScene) })),
+    writeScene: method(obj({ binding: SceneBinding, scene: EditScene })),
     clearScene: method(obj({ pane: ThingId })),
     issue: method(
       obj({
@@ -221,9 +222,8 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         const unavailable = 'Preview is unavailable. Ask the host administrator to check the runtime.'
         if (!drafts) return { failure: unavailable }
         try {
-          const html = await drafts.validate(tree, paths, edit && ((pages, css) =>
-            snapshot(edit.input, edit.checkpoint, pages, css, edit.design, edit.shared)))
-          return html ? { html } : {}
+          return await drafts.validate(tree, paths, edit && ((pages, css) =>
+            snapshot(edit.input, edit.checkpoint, pages, css, edit.design, edit.shared))) ?? {}
         } catch (error) {
           if (error instanceof PreviewCapacity) return { failure: 'Preview is at capacity. Try again later without changing the website.' }
           if (error instanceof EditFailure) return { failure: error.message }
@@ -234,6 +234,10 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
       readScene: (binding, ctx) => self.tx(async tx => {
         const row = await tx.get(scenes, { pane: binding.identity.pane })
         return row && isDeepStrictEqual(row.binding, binding) ? { scene: row.scene } : {}
+      }, ctx),
+      writeScene: ({ binding, scene }, ctx) => self.tx(tx => {
+        tx.put(scenes, { pane: binding.identity.pane, binding, scene })
+        return null
       }, ctx),
       clearScene: ({ pane }, ctx) => self.tx(tx => { tx.delete(scenes, { pane }); return null }, ctx),
       issue: async ({ person, workspace, thing, site, draft, sessionDraft, checkpoint, target }) => {
@@ -619,7 +623,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         return withDraftLock(`edit:${workspace}`, async () => {
           const row = association()
           if (!row?.project || !row.id || (row.checkpoint && !row.sessionDraft)) throw denied()
-          const { id, widget } = row
+          const { id, widget, project } = row
           // Only an explicit worker open can start from recognized shared source.
           // A completion must never fall through to shared after its draft changed.
           if (requested !== undefined && requested !== row.checkpoint) throw denied()
@@ -669,7 +673,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           if ((row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: `Edit history limit reached. Open ${preview}.` }
           const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
           const paths = routePaths(input)
-          const { html, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design, shared: !!shared } }, ctx)
+          const { html, scene, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design, shared: !!shared } }, ctx)
           if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open ${preview}.` }
           return withDraftLock(repo, async () => {
             await current()
@@ -691,18 +695,27 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
               const display = restoredDisplay(input, target.widgetState.value.value, row.rendered)
               await target.changeState({ ops: [['s', [`display:${checkpoint}`], display]] }, ctx)
             }
+            const pane = await address()
             await current()
             if (target && await surface() === null) return replaced
             const version = target ? await target.writeVersion!({ html }, ctx) : 1
             const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit snapshot', input: { html } }, ctx)).thing
+            // Prepared only after the Widget write. A read won't expose it until
+            // the exact binding commits; any interrupted write fails closed.
+            if (scene) await gateway.writeScene({
+              binding: { identity: { pane, widget: saved, version, checkpoint }, project, session: workspace, catalog: thing, site: id },
+              scene,
+            }, ctx)
+            else await gateway.clearScene({ pane }, ctx)
             await sessions.update(rows => {
-              const r = rows.find(r => r.session === workspace)!
+              const r = rows.find(r => r.session === workspace)
+              if (!r || r.id !== id || r.checkpoint !== row.checkpoint || r.pane !== pane || r.project !== project) throw denied()
               r.widget = saved
               r.editVersion = version
               r.rendered = checkpoint
               return rows
             }, ctx)
-            return { widget: saved, created: !widget, pane: await address() }
+            return { widget: saved, created: !widget, pane }
           })
         })
       }
