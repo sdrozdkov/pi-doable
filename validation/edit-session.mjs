@@ -293,6 +293,7 @@ export async function limits({
   assert.equal(capped.retryEdit, false)
   const guidance = pane.getByText(/Edit is not current/)
   await guidance.waitFor()
+  await pane.locator('[data-html-widgets-view="2"] iframe').waitFor()
   assert.match(await guidance.innerText(), /Preview/)
   assert.doesNotMatch(await guidance.innerText(), /retry/i)
   assert.equal(await pane.getByRole('textbox').count(),0)

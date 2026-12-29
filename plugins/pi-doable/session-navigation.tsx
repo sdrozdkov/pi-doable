@@ -178,7 +178,7 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
   const history = route.inner.length > 0
   const prefix = route.inner[0] === 'history'
   if (!pane.held.can.read || !widget) return <>Edit unavailable. Check the sidebar for Preview.</>
-  const identity = latest.kind === 'ready' && edit?.version === latest.held.data.newest.version && info.checkpoint ?
+  const identity = projected && latest.kind === 'ready' && edit?.version === latest.held.data.newest.version && info.checkpoint ?
     {pane:pane.thing, widget, version:edit.version, checkpoint:info.checkpoint} : undefined
   const native = (historyRoute: boolean) => <HostedView target={{kind:'thing', workspace, thing:widget}} view={WidgetView}
     piece={prefix ? route.inner.slice(1) : route.inner} onPiece={(piece, how) => {
@@ -187,17 +187,15 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
       else route.replace('',next)
     }} />
   return <section aria-label="Website Edit" className={styles.editPane}>
-    {!projected || history ? <>
+    {history ? <>
       <div className={editStyles.tools}>
         <small>{projected ? 'History · read-only' : 'Read-only snapshot'}</small>
         {projected && <button type="button" className={editStyles.history} onClick={() => route.go('',[])}>Current Edit</button>}
       </div>
       {native(history)}
-    </> : <ContextualEdit key={widget} held={held} identity={identity} location={location}
-      history={() => route.go('',['history'])} refreshed={refreshWebsites} fallback={<>
-        <small>Contextual Edit unavailable. Snapshot is read-only; check the sidebar for Preview.</small>
-        {native(false)}
-      </>} />}
+    </> : <ContextualEdit key={widget} held={held} identity={identity} location={location} projected={projected}
+      checking={projected && !!edit?.version && latest.kind === 'loading'} problem={edit?.problem} retryEdit={edit?.retryEdit}
+      history={() => route.go('',['history'])} refreshed={refreshWebsites} fallback={native(false)} />}
   </section>
 }
 

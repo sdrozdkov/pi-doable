@@ -1,7 +1,7 @@
 import { createElement, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as KeyEvent, MouseEvent as ClickEvent, ReactNode } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
-import { createPortal, useAction, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
+import { createPortal, ErrorLine, useAction, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
 import type { Catalog, EditIdentity, EditScene } from './contract.ts'
 import styles from './contextual-edit.module.css'
 
@@ -31,9 +31,9 @@ const plain = /^[0-9., MQTVHZ]+$|^(none|currentColor)$/
 const siteChrome = `
 [data-edit-field]{cursor:text;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 [data-edit-block]{cursor:pointer;-webkit-tap-highlight-color:transparent}
-[data-edit-field]:focus-visible,[data-edit-block]:focus-visible,[data-edit-selected]{outline:2px solid #3475e0;outline-offset:4px;border-radius:2px}
-textarea[data-inline-copy]{appearance:none;box-sizing:border-box;padding:0;border:0;border-radius:2px;outline:2px solid #3475e0;outline-offset:3px;
-  display:inline-block;vertical-align:top;max-inline-size:100%;background:#f9fbff;color:#142947;resize:none;overscroll-behavior:contain;
+[data-edit-field]:focus-visible,[data-edit-block]:focus-visible,[data-edit-selected]{outline:2px solid var(--semantic-color-focus-ring);outline-offset:4px;border-radius:2px}
+textarea[data-inline-copy]{appearance:none;box-sizing:border-box;padding:0;border:0;border-radius:2px;outline:2px solid var(--semantic-color-focus-ring);outline-offset:3px;
+  display:inline-block;vertical-align:top;max-inline-size:100%;background:var(--semantic-color-background-canvas);color:var(--semantic-color-text-primary);resize:none;overscroll-behavior:contain;
   font:inherit;font-size:max(16px,1em);line-height:inherit;letter-spacing:inherit;margin:0;}
 `
 
@@ -68,9 +68,15 @@ function anchor(el: HTMLElement, x?: number, y?: number): Anchor {
     dy:y === undefined ? rect.height : y-rect.top}
 }
 
+function runHit(el: HTMLElement, x: number, y: number) {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  return [...range.getClientRects()].some(rect=>x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom)
+}
+
 let fontID = 0
-export function ContextualEdit({ held, identity, location, history, fallback, refreshed }: {
-  held: Hold; identity?: Identity; location: Location; history: () => void; fallback: ReactNode; refreshed: () => void
+export function ContextualEdit({ held, identity, location, projected, checking, problem, retryEdit, history, fallback, refreshed }: {
+  held: Hold; identity?: Identity; location: Location; projected: boolean; checking: boolean; problem?: string; retryEdit?: boolean; history: () => void; fallback: ReactNode; refreshed: () => void
 }) {
   const read = useAction(held)
   const act = useAction(held)
@@ -83,6 +89,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [recovery, setRecovery] = useState<{problem:string; retry: boolean}>()
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
   const [route, setRoute] = useState(location.route)
@@ -103,7 +110,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
     let current = true
     void read.overlap(ctx => api.editScene(identity, ctx)).then(result => {
       if (!current) return
-      if (result.kind === 'done') { setLoaded({identity,scene:result.value}); setFailed(undefined) }
+      if (result.kind === 'done') { setLoaded({identity,scene:result.value}); setFailed(undefined); setRecovery(undefined) }
       else setFailed(identity)
     })
     return () => { current = false }
@@ -116,11 +123,14 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
   const shown = active?.snapshot ?? loaded
   const verified = !!shown && same(shown.identity,identity) && (!failed || !same(failed,identity)) && !!api
   const page = shown?.scene.pages.find(p => p.route === route) ?? shown?.scene.pages[0]
-  const showPage = !!page && (!!active || !failed || !same(failed,identity))
+  // Keep the old scene only to show an in-progress edit that has become
+  // invalid. Everyone else sees the native, authorized read-only Widget.
+  const showPage = !!page && (!!active || verified)
+  const loading = projected && (checking || (!!identity && !verified && !same(identity,failed)))
   const canAct = verified && !active
 
   useLayoutEffect(() => {
-    if (!showPage || !site.current) return
+    if (!showPage || !site.current) { setShadow(undefined); return }
     const el = site.current
     setShadow(el.shadowRoot ?? el.attachShadow({mode:'open'}))
   }, [showPage])
@@ -249,7 +259,8 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
       else setError('This target is no longer available. Cancel and select it again.')
     })
   }
-  async function submit() {
+  async function submit(event: {isTrusted:boolean}) {
+    if (!event.isTrusted) return
     const opened = activeRef.current
     if (!opened || !api || !verified || !ready || !draft.trim() || draft === opened.browserField?.value || submitting.current) return
     submitting.current = true; setPending(true); setError('')
@@ -259,7 +270,9 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
       if (activeRef.current !== opened) return
       if (result.kind === 'done') {
         dismiss()
-        setNotice(result.value.edit?.problem ?? (result.value.previewProblem ? 'Checkpoint saved. Reopen Preview to refresh.' : 'Text saved.'))
+        const problem = result.value.edit?.problem
+        if (problem) setRecovery({problem,retry:result.value.edit?.retryEdit === true})
+        setNotice(result.value.previewProblem ? 'Checkpoint saved. Reopen Preview to refresh.' : 'Text saved.')
         refreshed()
         return
       }
@@ -278,7 +291,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
     if (!event.isTrusted || event.nativeEvent.isComposing) return
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismiss() }
     else if (event.target === input.current && event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault(); event.stopPropagation(); void submit()
+      event.preventDefault(); event.stopPropagation(); void submit(event)
     }
   }
   function stopTap() { window.clearTimeout(tap.current?.timer); tap.current = undefined }
@@ -302,6 +315,7 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
         aria-keyshortcuts={canAct ? 'Enter Space Alt+Enter' : undefined}
         onClick={event => {
           if (!event.isTrusted) return
+          if (!editing && event.detail && !runHit(event.currentTarget,event.clientX,event.clientY)) return
           event.stopPropagation()
           if (!editing) open(event.currentTarget,event)
         }}
@@ -314,12 +328,14 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
           else open(event.currentTarget)
         }}
         onContextMenu={event => {
-          if (!event.isTrusted || !canAct || !block) return
-          event.preventDefault(); event.stopPropagation(); stopTap()
-          begin('prompt',block,anchor(event.currentTarget,event.clientX,event.clientY))
+          // Allow the normal desktop context menu. Suppress a browser touch
+          // callout only over a mapped run with our distinct long-press gesture.
+          if (event.isTrusted && (canAct || active?.mode === 'prompt') && block &&
+              'pointerType' in event.nativeEvent && event.nativeEvent.pointerType === 'touch') event.preventDefault()
         }}
         onPointerDown={event => {
-          if (!event.isTrusted || !canAct || !block || event.pointerType !== 'touch') return
+          if (!event.isTrusted || !canAct || !block || event.pointerType !== 'touch' ||
+              !runHit(event.currentTarget,event.clientX,event.clientY)) return
           stopTap()
           const el = event.currentTarget, x = event.clientX, y = event.clientY
           tap.current = {id:event.pointerId,x,y,timer:window.setTimeout(() => {
@@ -372,7 +388,8 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
   }
   const stale = !verified && !!shown
   const locked = !ready || !verified || pending || !draft.trim() || draft === active?.browserField?.value
-  const feedback = error || (stale && active ? 'Draft changed. Cancel to see the current version.' : '')
+  const repair = problem ? {problem,retry:retryEdit === true} : recovery
+  const staleInput = stale && active ? 'Draft changed. Cancel to see the current version.' : undefined
   return <>
     <div className={styles.tools}>
       {showPage && <>
@@ -385,9 +402,19 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
             onClick={() => { location.width = width; setSize(width) }}>{width}</button>)}
         </div>
       </>}
-      <button type="button" className={styles.history} onClick={history} disabled={!!active}>History</button>
+      {(showPage || projected) && <button type="button" className={styles.history} onClick={history} disabled={!!active}>History</button>}
+      {!projected && !active && <small>Read-only snapshot</small>}
     </div>
-    {!showPage ? identity && !failed ? <small role="status">Opening Edit…</small> : fallback :
+    {repair && <div className={styles.recovery} role="status">
+      <ErrorLine text={repair.problem} />
+      {repair.retry && <small>Ask Pi to Retry Edit for the saved Checkpoint. Do not repeat the edit.</small>}
+    </div>}
+    {!showPage ? loading ? <small role="status">Opening Edit…</small> : <>
+      {projected && <small className={styles.recovery} role="status">{failed && same(failed,identity) ?
+        'This snapshot has no accessible Edit scene. Open Preview from the sidebar.' :
+        'Edit is not current. Open Preview to see the current draft.'}</small>}
+      {fallback}
+    </> :
       <div className={styles.stage} ref={stage}>
         <div className={styles.scroll} ref={scroller} tabIndex={-1} aria-label="Page snapshot" onScroll={event => { location.top = event.currentTarget.scrollTop }}>
           <div className={styles.paper} ref={paper}>
@@ -405,22 +432,22 @@ export function ContextualEdit({ held, identity, location, history, fallback, re
             <div className={styles.promptInput}>
               <textarea rows={2} ref={input} aria-label="Instruction for Pi" placeholder="What should change?" value={draft}
                 onChange={event => setDraft(event.target.value)} maxLength={2000} readOnly={pending || stale} />
-              <button type="button" aria-label="Send instruction to Pi" onClick={() => void submit()} disabled={locked}>↑</button>
+              <button type="button" aria-label="Send instruction to Pi" onClick={event => void submit(event)} disabled={locked}>↑</button>
             </div>
             {ready?.context && <details className={styles.context}>
               <summary>Context sent with your instruction</summary>
               <div>{ready.context}</div>
             </details>}
-            {feedback && <small role="status">{feedback}</small>}
+            {staleInput && <small role="status">{staleInput}</small>}
+            <ErrorLine text={error || undefined} />
           </div> :
           <div className={styles.inlineActions} ref={controls} onKeyDown={keys}>
-            {feedback && <small role="status">{feedback}</small>}
+            {staleInput && <small role="status">{staleInput}</small>}
+            <ErrorLine text={error || undefined} />
             <button type="button" aria-label="Cancel text edit" title="Cancel (Esc)" onClick={() => dismiss()} disabled={pending}>×</button>
-            <button type="button" aria-label="Save text edit" title="Save (Enter)" onClick={() => void submit()} disabled={locked}>✓</button>
+            <button type="button" aria-label="Save text edit" title="Save (Enter)" onClick={event => void submit(event)} disabled={locked}>✓</button>
           </div>)}
-        <div className={stale && !active ? styles.stale : styles.visuallyHidden} role="status">
-          {stale && !active ? 'Edit is not current. Open Preview to see the current draft.' : notice}
-        </div>
+        <div className={styles.visuallyHidden} role="status">{notice}</div>
       </div>}
   </>
 }

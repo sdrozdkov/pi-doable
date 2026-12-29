@@ -1,4 +1,4 @@
-.tools { display:flex; flex:none; align-items:center; gap:8px; min-width:0; padding:4px 6px; border-bottom:1px solid var(--semantic-color-border); }
+.tools { display:flex; flex:none; align-items:center; gap:8px; min-width:0; padding:4px 6px; border-bottom:1px solid var(--semantic-color-border-secondary); }
 .tools button, .tools select { font:inherit; color:inherit; background:transparent; border:0; border-radius:7px; min-height:34px; padding:4px 8px; }
 .tools select { max-width:40%; }
 .tools button { cursor:pointer; }
@@ -11,32 +11,32 @@
 .paper { margin:auto; overflow:clip; }
 .site { transform-origin:top left; container-type:inline-size; color-scheme:light; display:block; }
 .prompt, .inlineActions {
-  position:absolute; z-index:1; color-scheme:light; background:#fff; color:#18233a; border:1px solid #c9d3e3;
-  border-radius:12px; box-shadow:0 6px 24px #11203937; box-sizing:border-box; overflow:auto;
+  position:absolute; z-index:1; background:var(--semantic-color-background-canvas); color:var(--semantic-color-text-primary); border:1px solid var(--semantic-color-border-secondary);
+  border-radius:12px; box-shadow:0 6px 24px var(--semantic-color-background-backdrop); box-sizing:border-box; overflow:auto;
   font:13px/1.35 system-ui,sans-serif;
 }
 .prompt { width:300px; padding:8px 9px 9px; }
 .promptTop, .promptInput { display:flex; align-items:center; gap:5px; }
 .promptTop strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .promptTop button { margin-inline-start:auto; }
-.prompt small { color:#48566f; font-size:12px; }
+.prompt small { color:var(--semantic-color-text-secondary); font-size:12px; }
 .promptInput { align-items:flex-end; margin-top:7px; }
 .promptInput textarea { flex:1; min-width:0; font:16px/1.25 system-ui,sans-serif; padding:7px 8px; color:inherit;
-  background:#f6f8fc; border:1px solid #bac8dd; border-radius:8px; resize:none; }
-.prompt button, .inlineActions button { border:0; border-radius:7px; background:#edf2fa; color:#152741; min-width:36px; min-height:36px;
+  background:var(--semantic-color-background-fill-secondary); border:1px solid var(--semantic-color-border-secondary); border-radius:8px; resize:none; }
+.prompt button, .inlineActions button { border:0; border-radius:7px; background:var(--semantic-color-background-fill-secondary); color:var(--semantic-color-text-primary); min-width:36px; min-height:36px;
   flex:none; font:600 20px/1 system-ui,sans-serif; cursor:pointer; }
 .promptTop button { min-height:28px; min-width:28px; background:transparent; }
-.promptInput button, .inlineActions button:last-child { color:#fff; background:#20498f; }
+.promptInput button, .inlineActions button:last-child { color:var(--semantic-color-text-on-primary-fill); background:var(--semantic-color-background-fill-primary); }
 .prompt button:disabled, .inlineActions button:disabled { cursor:default; opacity:.5; }
-.prompt :focus-visible, .inlineActions :focus-visible { outline:2px solid #3475e0; outline-offset:1px; }
+.prompt :focus-visible, .inlineActions :focus-visible { outline:2px solid var(--semantic-color-focus-ring); outline-offset:1px; }
 .inlineActions { display:flex; align-items:center; gap:4px; padding:3px; }
 .inlineActions small { max-width:18ch; padding:3px; }
-.stale { position:absolute; bottom:8px; left:8px; right:8px; padding:6px 8px; border-radius:7px; background:#fff4d8; color:#422d0b; }
+.recovery { display:block; flex:none; padding:4px 8px; color:var(--semantic-color-text-secondary); overflow-wrap:anywhere; }
 .visuallyHidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(100%); }
 @media (pointer:coarse) {
   .tools button, .tools select, .prompt button, .inlineActions button { min-height:44px; }
   .prompt button, .inlineActions button { min-width:44px; }
   .promptTop button { min-height:40px; min-width:40px; }
 }
-.context { font-size:11px; margin-top:6px; color:#48566f; }
+.context { font-size:11px; margin-top:6px; color:var(--semantic-color-text-secondary); }
 .context > div { white-space:pre-wrap; overflow-wrap:anywhere; margin-top:3px; }

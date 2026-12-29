@@ -3,6 +3,8 @@ import { widgetVersions } from './edit-session.mjs'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 const contract = name => import(pathToFileURL(join(process.env.ROAM_ROOT,'dist/plugins',name,'contract.js')))
 export const instruction = 'Make this card describe highland springs.'
 export const agentCopy = 'Trace highland springs with a field guide.'
@@ -14,6 +16,23 @@ async function capture(page, name) {
 const area = page => page.getByRole('region', {name:'Website Edit'})
 const ask = region => region.getByRole('dialog', {name:'Ask Pi',exact:true})
 const openField = (region,name) => region.getByRole('textbox',{name:`Edit ${name}`,exact:true})
+// Corrupt only this disposable relay's direct CSS response. The normal
+// revision validates and persists; the stricter Edit-render check must fail.
+async function withUnsupportedEditCss(test) {
+  const old = process.env.PI_DOABLE_STARTER
+  const dir = mkdtempSync(join(tmpdir(),'context-fallback-'))
+  try {
+    cpSync(old,dir,{recursive:true,filter:path=>!path.endsWith('/node_modules')})
+    const relay = readFileSync(join(dir,'relay.mjs'),'utf8').replace('.pipe(res)',
+      `;let body = ''; reply.setEncoding('utf8'); reply.on('data',chunk=>body+=chunk); reply.on('end',()=>res.end(req.url.endsWith('?direct') ? body + 'p { line-height: 3 }' : body))`)
+    writeFileSync(join(dir,'relay.mjs'),relay)
+    process.env.PI_DOABLE_STARTER = dir
+    await test()
+  } finally {
+    process.env.PI_DOABLE_STARTER = old
+    rmSync(dir,{recursive:true,force:true})
+  }
+}
 const focused = async locator => assert.ok(await locator.evaluate(el=>el.matches(':focus')),`Expected focus: ${locator}`)
 
 export async function selection(fixture) {
@@ -44,11 +63,17 @@ export async function selection(fixture) {
   const field = openField(pane,'Hero · Heading')
   const obsolete = pane.getByRole('button',{name:/Review selection|Correct text|Clear highlight|Send selection|Preview session draft|Share first draft/i})
   assert.equal(await obsolete.count(),0)
+  await original.getByText('River Assembly',{exact:true}).click({button:'right'})
+  assert.equal(await ask(pane).count(),0,'Desktop right-click is not an Ask Pi gesture')
   await original.getByText('River Assembly',{exact:true}).click({position:{x:9,y:18}})
   assert.equal(await field.inputValue(),'River Assembly')
   assert.ok(await field.evaluate(el=>el.matches(':focus') && el.selectionStart < 5),'Caret follows click on first word')
   assert.equal(await ask(pane).count(),0)
   await field.fill('Should not be saved')
+  const saveNow = pane.getByRole('button',{name:'Save text edit'}).and(pane.locator('button:enabled'))
+  await saveNow.waitFor()
+  await saveNow.dispatchEvent('click')
+  assert.ok(await field.isEditable(),'A synthetic Save click must not take the trusted commit path')
   await capture(tab,'inline-cancel')
   await field.press('Escape')
   await field.waitFor({state:'hidden'})
@@ -166,6 +191,16 @@ export async function selection(fixture) {
   assert.equal((await current()).checkpoint,v2.checkpoint)
   await phone.getByRole('combobox',{name:'Route'}).selectOption('/agenda')
   const scheduleText = phone.getByText('Restoring the delta',{exact:true})
+  const blank = await scheduleText.evaluate(el=>{
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const line = range.getBoundingClientRect(), cell = el.getBoundingClientRect()
+    return {x:cell.width-6,y:(line.top+line.bottom)/2-cell.top,space:cell.right-line.right}
+  })
+  assert.ok(blank.space>12,'Schedule grid item must have a real blank area to hit')
+  await scheduleText.tap({position:{x:blank.x,y:blank.y}})
+  await ask(phone).getByText('/agenda · morning · keynote',{exact:true}).waitFor()
+  await ask(phone).getByRole('button',{name:'Dismiss prompt'}).tap()
   await scheduleText.tap()
   const scheduleField = openField(phone,'morning · keynote · Text')
   assert.equal(await scheduleField.inputValue(),'Restoring the delta')
@@ -246,7 +281,12 @@ export async function selection(fixture) {
   assert.equal(await ask(phone).count(),0)
   assert.equal((await current()).checkpoint,v3.checkpoint)
   assert.deepEqual(await transcript(),initialTranscript,'Opening, typing, checking and dismissing do not send')
+  await submit.dispatchEvent('click')
+  assert.ok(await order.isEditable(),'A synthetic Send click must not take the trusted chat path')
+  assert.deepEqual(await transcript(),initialTranscript)
   await capture(tab,'prompt')
+  const lightPrompt = await prompt.evaluate(el=>getComputedStyle(el).backgroundColor)
+  const siteBefore = await pane.locator('main').evaluate(el=>getComputedStyle(el).backgroundColor)
   const context = `Website Edit target: tracks · sources\nWebsite: ${before.id}\nCheckpoint: ${v3.checkpoint}\nRoute: /\nElement key: section.tracks.item.sources\nInstruction:\n\n${instruction}`
   await order.press('Enter')
   await tab.getByText('Headwaters edit checked.',{exact:true}).waitFor({timeout:60000})
@@ -266,6 +306,23 @@ export async function selection(fixture) {
   await widgetVersions({...fixture,widget:v1.widget},4)
   await capture(tab,'agent-applied')
   console.log('PASS exact once to native main chat, Faux applied only the intended card in the same Edit')
+
+  const {MyPreferences} = await contract('preferences')
+  async function theme(version,value) {
+    await server().host.root(async c=>{
+      const ref=await c.get(MyPreferences,{key:'pi.chrome.theme'})
+      await ref.set({version,value},c)
+    },ctx,{principal:maker})
+    await tab.locator(`html[data-color-scheme="${value}"]`).waitFor()
+  }
+  await theme(1,'dark')
+  await cardTitle.press('Alt+Enter')
+  await prompt.waitFor()
+  assert.notEqual(await prompt.evaluate(el=>getComputedStyle(el).backgroundColor),lightPrompt)
+  assert.equal(await pane.locator('main').evaluate(el=>getComputedStyle(el).backgroundColor),siteBefore)
+  await capture(tab,'dark-prompt')
+  await order.press('Escape')
+  await theme(1,'light')
 
   const rail = await options(tab)
   await rail.getByRole('button',{name:'Preview session draft',exact:true}).click()
@@ -299,4 +356,44 @@ export async function selection(fixture) {
   assert.deepEqual(await transcript(),endTranscript)
   assert.equal((await identity()).version,5)
   console.log('PASS concurrent completion makes the open edit read-only until explicit dismissal')
+
+  const cappedPreview = pane.locator('[data-html-widgets-view="5"] iframe')
+  const textToRecover = 'A copy change saved despite Edit failure.'
+  await heading(literal).getByText(literal,{exact:true}).press('Enter')
+  await field.fill(textToRecover)
+  await pane.getByRole('button',{name:'Save text edit'}).and(pane.locator('button:enabled')).waitFor()
+  await withUnsupportedEditCss(async()=>{
+    await field.press('Enter')
+    await pane.getByText(/Unsupported layout or styles.*Retry Edit/).waitFor({timeout:60000})
+    await cappedPreview.waitFor()
+    await pane.getByText(/Ask Pi to Retry Edit for the saved Checkpoint/).waitFor()
+  })
+  const toRetry = await current()
+  assert.notEqual(toRetry.checkpoint,change.checkpoint)
+  const beforeRetry = (await resume()).history
+  await call(session,'editSession',{checkpoint:toRetry.checkpoint},worker(session))
+  await heading(textToRecover).waitFor({timeout:50000})
+  assert.deepEqual((await resume()).history,beforeRetry)
+  assert.deepEqual(await transcript(),endTranscript)
+  assert.equal((await identity()).version,6)
+  console.log('PASS failed Edit refresh reports reason, preserves checkpoint, and retries without another write')
+
+  await phone.getByRole('button',{name:'Current Edit',exact:true}).tap()
+  await phone.getByRole('heading',{name:textToRecover,exact:true}).getByText(textToRecover,{exact:true}).tap()
+  const unsent = openField(phone,'Hero · Heading')
+  await unsent.fill('Keep this unsent after sharing')
+  tab.once('dialog', dialog=>dialog.accept())
+  await rail.getByRole('button',{name:'Share first draft',exact:true}).click()
+  await phone.getByText('Draft changed. Cancel to see the current version.',{exact:true}).waitFor()
+  assert.equal(await unsent.inputValue(),'Keep this unsent after sharing')
+  assert.equal(await unsent.isEditable(),false)
+  await focused(unsent)
+  assert.ok(await phone.getByRole('button',{name:'Save text edit'}).isDisabled())
+  await phone.getByRole('button',{name:'Cancel text edit'}).tap()
+  await phone.locator('[data-html-widgets-view="6"] iframe').waitFor()
+  await phone.getByText('Read-only snapshot',{exact:true}).waitFor()
+  assert.equal(await phone.getByRole('textbox').count(),0)
+  assert.deepEqual(await transcript(),endTranscript)
+  assert.equal((await current()).checkpoint,undefined)
+  console.log('PASS first sharing invalidates another reader’s in-progress input without discarding it')
 }
