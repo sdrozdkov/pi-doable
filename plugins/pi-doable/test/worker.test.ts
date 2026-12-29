@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { readFileSync, copyFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/pi-roam/v1'
 import { type TestHarness, type TestServer, owner, thingsStore, TEST_MODEL_PROVIDER, testHarness, testServer } from '@earendil-works/pi-roam/v1/testing'
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-roam/v1/worker'
+import { afterSave, showEvidence } from '../worker.ts'
 import { Catalog } from '../contract.ts'
 
-async function withWorker(run: (server: TestServer, agent: TestHarness) => Promise<void>) {
-  const root = fileURLToPath(new URL('../', import.meta.url))
+async function withWorker(run: (server: TestServer, agent: TestHarness) => Promise<void>, root = fileURLToPath(new URL('../', import.meta.url))) {
   const server = await testServer({ plugins: [root, TEST_MODEL_PROVIDER] }, context)
   try {
     const agent = await testHarness(server, { plugins: [root] }, context)
@@ -53,6 +54,10 @@ it('agents discover session generation and suggestions but no sharing or Preview
     const policy = await discover('return await describeNamespace("doable__sites__catalog")')
     assert.match(policy, /Leave routine visibility and retention notices to the UI/)
     assert.match(policy, /call frontend_design/)
+    assert.match(policy, /image\(block\)/)
+    assert.match(policy, /passed covers automated browser checks ONLY/)
+    assert.match(policy, /initial result had edit\.created.*exactly once.*final repair/)
+    assert.match(await discover('return await api("verify")'), /tools\.doable__sites__catalog__verify\(/)
     const skill = await discover('return (await tools.doable__sites__catalog__frontend_design({})).skill')
     assert.ok(skill.includes(readFileSync('skills/frontend-design/SKILL.md', 'utf8').trim()))
     assert.match(policy, /truncated/i)
@@ -95,4 +100,81 @@ it('finds every version by Brand including @, preferring exact pins over Brand n
     const text = await query(agent, 'Find published versions.', code)
     assert.ok(text.includes('[["studio@1.0.0","studio@2.0.0"],["studio@1.0.0"]]'), text)
   })
+})
+
+const saved = { checkpoint: 'v2', request: 'change', actor: 'person' as const, base: 'v1', summary: 'Changed', time: 'now' }
+it('keeps the checkpoint and a failed verification when checks are unavailable, never verifies a superseded receipt', async () => {
+  let attempts = 0
+  const ref = {
+    editSession: async () => ({ created: true }),
+    verifySession: async () => { attempts++; throw Error('Private transport error') },
+  }
+  const historical = await afterSave(ref, { ...saved, superseded: true }, context)
+  assert.deepEqual(historical.structuredOutput, { ...saved, superseded: true })
+  assert.equal(attempts, 0)
+  const blocked = await afterSave(ref, saved, context)
+  assert.equal(attempts, 1)
+  assert.doesNotMatch(JSON.stringify(blocked), /Private transport/)
+  assert.deepEqual(blocked.structuredOutput, { ...saved, edit: { created: true }, verification: {
+    checkpoint: 'v2', passed: false, issues: ['Browser verification unavailable. Check current and retry verify on the same checkpoint.'], captures: [], visualReview: 'required',
+  } })
+})
+
+it('returns native image blocks without embedding pixels in the textual receipt, independently of Edit', async () => {
+  const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2Q=='
+  const captures = [1440, 390].map(width => ({ route: '/', width, images: [jpeg], checks: ['Clicked menu'] }))
+  const result = await afterSave({
+    editSession: async () => { throw Error('Edit unavailable') },
+    verifySession: async ({ checkpoint }) => ({ checkpoint, passed: true, issues: [], captures }),
+  }, saved, context)
+  assert.equal(result.output.filter(b => b.type === 'image').length, 2)
+  assert.doesNotMatch(JSON.stringify(result.output.filter(b => b.type === 'text')), /\/9j\//)
+})
+
+it('returns verified receipts for each saving tool and can retry verification without a write', async t => {
+  // Exercise production worker tools through Pi; fake only the RPC service so
+  // this harness needs neither an external project nor a running browser.
+  const root = mkdtempSync(join(tmpdir(), 'website-worker-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  for (const file of ['plugin.json', 'worker.ts', 'plugin.ts', 'contract.ts', 'design-upload.ts', 'edit-scene-contract.ts']) {
+    copyFileSync(file, join(root, file))
+  }
+  writeFileSync(join(root, 'server.ts'), `
+    import { defineFacet, memberNames, constant } from '@earendil-works/pi-roam/v1'
+    import { thingServer } from '@earendil-works/pi-roam/v1/server'
+    import { Catalog } from './contract.ts'
+    export default defineFacet(host => {
+      let version = 0
+      const save = () => ({ ...${JSON.stringify(saved)}, checkpoint: String(++version) })
+      thingServer(host, Catalog, { implement: ({workspace}) => ({
+        ...Object.fromEntries(memberNames(Catalog.contract).methods.map(name => [name, () => { throw Error(name) }])),
+        privateReady: () => constant(false), bound: () => constant(true), draftVersion: () => constant(''),
+        generateSession: () => { save(); return {} },
+        sessionInfo: () => ({ project:workspace, creating:false, checkpoint:String(version) }),
+        reviseSession: save, restoreSession: save,
+        editSession: () => ({}),
+        verifySession: ({checkpoint}) => ({
+          checkpoint, passed:checkpoint === String(version), issues:[],
+          // Synthetic payload near the verifier's 1.5 MB cap, not a pixel decoder test.
+          captures:[1440,390].map(width => ({ route:'/', width, images:['/9j/' + 'AAAA'.repeat(175000)], checks:['Clicked menu'] })),
+        }),
+      }) })
+    })`)
+  await withWorker(async (server, agent) => {
+    const by = { kind: 'person' as const, person: (await owner(server, context)).person }
+    const catalog = await (await thingsStore(server.host, context)).make({ workspace: agent.workspace, kind: Catalog.name, name: 'Websites', input: {}, by }, context)
+    const input = { heading:'Title', description:'Test', cta:'Visit', assumptions:'Demo', pages:[], source:{ app:'demo', css:'main{}', copy:'{}', design:'Demo' } }
+    const queries = [
+      ['generate', {catalog, input}],
+      ['revise', {catalog, input, id:'demo', request:'change', base:'1', summary:'Changed'}],
+      ['restore', {catalog, id:'demo', request:'restore', base:'2', restore:'1'}],
+      ['verify', {catalog, checkpoint:'3'}],
+    ] as const
+    for (const [index, [tool, args]] of queries.entries()) {
+      const text = await query(agent, tool, `const result = await tools.doable__sites__catalog__${tool}(${JSON.stringify(args)});\n${showEvidence}`)
+      assert.doesNotMatch(text, /\/9j\//)
+      assert.ok(text.includes(`"checkpoint":"${Math.min(index + 1, 3)}","passed":true,"issues":[],"visualReview":"required"`), text)
+      assert.match(text, /1440.*image\/jpeg.*390.*image\/jpeg/s)
+    }
+  }, root)
 })

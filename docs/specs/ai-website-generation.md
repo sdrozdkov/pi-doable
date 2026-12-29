@@ -6,6 +6,12 @@
 
 Before input, show the notice in the session UI, not as a routine agent message: “This draft is visible in this session, not in the shared catalog. Current and future session readers and agents may see prompts, attachments, tool inputs, generated content and retained versions. Don’t include secrets or private material.” Use native session and tool controls; do not depend on confidential arguments. Sharing the session can widen this audience without changing the Shared revision.
 
+## Browser verification in the implementation loop
+
+After a Session draft save, check the exact checkpoint before presenting it. Use an immutable runner authenticated through its private relay, not the mutable live tab, Edit projection or production. Check every route at 1440 and 390 CSS px in disposable, sandboxed Chromium contexts. Inspect actual pixels, scroll when possible, test local controls and links, sample motion and check for console errors, missing assets and overflow. Return labeled screenshots and safe diagnostics. Do not issue worker Preview credentials, forward arbitrary traffic, submit forms or invoke integrations. Recheck session access and head before disclosing evidence.
+
+Passing automation does not attest to visual quality or cover every possible interaction. The agent must inspect the images, cover changed behavior, repair defects within the follow-up budget and reassess the latest version. A missing screenshot, stale result, unresolved defect or unavailable browser blocks completion. Preserve the saved checkpoint for retry. Never silently modify an explicit restore, perform unrelated changes after an inline correction or automatically share or publish a result.
+
 ## Session-only creation
 
 **Websites +** and **New** open the same native composer. Preserve unsent text per person, device, project and catalog. Create the native Website session on Send, then hand off the message and attachments. A failed request before handoff leaves the prompt available. No Website, reservation, generated message or automatic turn on open. A general Pi session is not a creation session; guide its user to **New** rather than silently converting it. **New session** under an existing Website starts bound to that Website and cannot create another.

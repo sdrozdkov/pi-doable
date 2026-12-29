@@ -13,6 +13,7 @@
   "dependencies": {
     "@playwright/cli": "0.1.27",
     "@playwright/mcp": "0.0.88",
+    "playwright-core": "1.67.0-alpha-2026-12-17",
     "postcss": "8.5.35",
     "htmlparser2": "6.1.0"
   },

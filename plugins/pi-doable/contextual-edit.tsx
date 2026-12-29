@@ -3,7 +3,7 @@ import type { CSSProperties, KeyboardEvent as KeyEvent, MouseEvent as ClickEvent
 import { PluginError, type Static } from '@earendil-works/pi-roam/v1'
 import { createPortal, ErrorLine, useAction, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
 import { EDIT_INERT_ROLES, EDIT_SCENE_READ_RETRY, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS, validEditSvgProps,
-  type Catalog, type EditIdentity, type EditScene } from './contract.ts'
+  type Catalog, type Verification, type EditIdentity, type EditScene } from './contract.ts'
 import styles from './contextual-edit.module.css'
 import { layoutEditPage, placeEditControl } from './edit-layout.ts'
 
@@ -91,6 +91,7 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
   const [frozen, freeze] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
+  const [evidence, setEvidence] = useState<Static<typeof Verification>>()
   const [notice, setNotice] = useState('')
   const [recovery, setRecovery] = useState<{problem:string;retry:boolean;checkpoint:string;version:number}>()
   const [pending, setPending] = useState(false)
@@ -299,6 +300,7 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
       if (activeRef.current !== opened) return
       if (result.kind === 'done') {
         dismiss()
+        setEvidence(result.value.verification)
         const problem = result.value.edit?.problem
         if (problem) setRecovery({problem,retry:result.value.edit?.retryEdit === true,checkpoint:result.value.checkpoint,
           version:result.value.edit?.version ?? opened.snapshot.identity.version})
@@ -456,6 +458,15 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
       {(showPage || projected) && <button type="button" className={styles.history} onClick={history} disabled={!!active}>History</button>}
       {!projected && !active && <small>Read-only snapshot</small>}
     </div>
+    {pending && active?.mode === 'text' && <small role="status" className={styles.recovery}>Saving and checking desktop and phone layouts…</small>}
+    {!active && verified && evidence && evidence.checkpoint === identity?.checkpoint && <details className={styles.evidence}>
+      <summary>{evidence.passed ? 'Browser checks passed · View screenshots' : 'Browser checks incomplete · View details'}</summary>
+      {evidence.issues.map((issue,index) => <p key={index}>{issue}</p>)}
+      {evidence.captures.map(view => <figure key={`${view.route}:${view.width}`}>
+        <figcaption>{view.route} · {view.width}px · {view.checks.join(' · ')}</figcaption>
+        {view.images.map((image,index) => <img key={index} loading="lazy" alt={`${view.route} at ${view.width}px, capture ${index+1}`} src={`data:image/jpeg;base64,${image}`} />)}
+      </figure>)}
+    </details>}
     {repair && <div className={styles.recovery} role="status">
       <ErrorLine text={repair.problem} />
       {repair.retry && <small>Ask Pi to Retry Edit for the saved Checkpoint. Do not repeat the edit.</small>}

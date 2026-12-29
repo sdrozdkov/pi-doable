@@ -13,6 +13,21 @@ import { pathToFileURL } from 'node:url'
 const api = (file) =>
   import(pathToFileURL(join(process.env.ROAM_ROOT, 'dist/src/api/v1', file + '.js')))
 const { TEST_MODEL_PROVIDER, testModelProvider, callAnswer, testServer, thingsStore, owner, targetPath } = await api('testing')
+// Code Mode only shows images explicitly emitted by a script. Keep the same
+// evidence path in the scripted model as in a real Website session.
+const websiteTurn = code => callAnswer('codemode', { code: `// @options: {"timeout_ms": 240000}
+  function show({verification, ...receipt}) {
+    if (verification) {
+      const {captures, ...report} = verification
+      text(report)
+      for (const {images, ...view} of captures) {
+        text(view)
+        for (const block of images) image(block)
+      }
+    }
+    return receipt
+  }
+  ${code}` })
 const {
   BACKGROUND_CONTEXT: ctx,
   defineFacet,
@@ -128,6 +143,7 @@ scenario: try {
   )
   Object.assign(process.env, {
     PI_DOABLE_PROJECT: workspace,
+    ...(generation && process.env.CHROME_BIN && { PI_DOABLE_CHROME: process.env.CHROME_BIN }),
     ...(process.env.PUBLISH_FLOW === 'disabled' && { PI_DOABLE_STAGING: 'off' }),
     ...(['production', 'rollback'].includes(process.env.PUBLISH_FLOW) && {
       PI_DOABLE_PRODUCTION: 'local',
@@ -332,8 +348,8 @@ scenario: try {
             export default function App(){return <main><h1>{hero.heading}</h1><aside>{copy.hours}</aside></main>}`,
             css:'main{padding:24px;background:#173549;color:white}', copy:'{"hours":"Open daily"}', design:'Navy and white' } }
         await testModelProvider(server, { workspace, name:'Faux', by, script:[
-          callAnswer('codemode', { code:`return await tools.doable__sites__catalog__generate(${JSON.stringify({catalog:thing,input})})` }),
-          'Website request complete.',
+          websiteTurn(`return show(await tools.doable__sites__catalog__generate(${JSON.stringify({catalog:thing,input})}))`),
+          'Website request processed.',
         ] }, ctx)
         await page.goto(url)
         const rail = page.getByRole('navigation', { name:'Websites in Team' })
@@ -341,7 +357,7 @@ scenario: try {
         const composer = page.getByRole('region',{name:'New website'})
         await composer.getByRole('textbox').fill('Build a website for North Studio')
         await composer.getByRole('button',{name:'Send',exact:true}).click()
-        await page.getByText('Website request complete.',{exact:true}).waitFor({timeout:120000})
+        await page.getByText('Website request processed.',{exact:true}).waitFor({timeout:120000})
         await rail.getByText('Websites',{exact:true}).click()
         await rail.getByRole('button',{name:'North Studio · Draft'}).waitFor({timeout:8000})
         await rail.getByText('North Studio',{exact:true}).click()
@@ -359,56 +375,56 @@ scenario: try {
         const editor = (await store.persons(ctx)).find(p => p.name === 'editor')
         await (await import('./generation.mjs')).generateFlow({ widgetURL: (workspaceId,widget) => pi + targetPath([store.pi,workspace,workspaceId],{kind:'thing',workspace:workspaceId,thing:widget}), editor, editorPage, page, catalogUrl: url, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
           designTurn: (name, code, answer) => testModelProvider(server, { workspace, name, by,
-            script: [callAnswer('codemode', { code: `const catalog = ${JSON.stringify(thing)}; ${code}` }), answer],
+            script: [websiteTurn(`const catalog = ${JSON.stringify(thing)}; return show(await (async () => {${code}})())`), answer],
           }, ctx),
           script: (input, name = 'Faux') => testModelProvider(server, { workspace, name, by, script: [
             ...(input.designSystem ? [callAnswer('codemode', {
               code: `return tools.doable__sites__catalog__creation_guidance(${JSON.stringify({ catalog: thing, pin: input.designSystem })})`,
             })] : []),
             callAnswer('codemode', { code: `return tools.doable__sites__catalog__current(${JSON.stringify({ catalog: thing })})` }),
-            callAnswer('codemode', { code: `
+            websiteTurn(`
               const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
-              ${['edit','edit-selection'].includes(process.env.GENERATION) ? 'if(result.edit?.created) await tools.pi__things__workspace__open({thing:result.edit.pane})' : ''}
-              return result
-            ` }),
+              ${['edit','edit-selection'].includes(process.env.GENERATION) ? 'if(result.verification?.passed && result.edit?.created) await tools.pi__things__workspace__open({thing:result.edit.pane})' : ''}
+              return show(result)
+            `),
             input.designSystem ? 'Waitlist draft checked.' : 'Conference draft checked.',
-            ...(process.env.GENERATION === 'edit-selection' ? [callAnswer('codemode', {code:`
+            ...(process.env.GENERATION === 'edit-selection' ? [websiteTurn(`
               const catalog = ${JSON.stringify(thing)}
               const {id,checkpoint:base} = await tools.doable__sites__catalog__current({catalog})
               const {input} = await tools.doable__sites__catalog__resume({catalog,id,base})
               const card = input.home.find(section => section.id === 'tracks')?.items.find(item=>item.id === 'sources')
               if (!card) throw Error('Target no longer exists')
               card.text = 'Trace highland springs with a field guide.'
-              return tools.doable__sites__catalog__revise({catalog,id,base,input,request:'headwaters-card',summary:'Updated the Headwaters card.'})
-            `}), 'Headwaters edit checked.'] : process.env.GENERATION === 'edit' ? [] : [callAnswer('codemode', { code: `
+              return show(await tools.doable__sites__catalog__revise({catalog,id,base,input,request:'headwaters-card',summary:'Updated the Headwaters card.'}))
+            `), 'Headwaters edit checked.'] : process.env.GENERATION === 'edit' ? [] : [websiteTurn(`
               const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
-              return 'Retried checkpoint: ' + result.checkpoint
-            ` }),
+              return 'Retried checkpoint: ' + show(result).checkpoint
+            `),
             'Retry checked.']),
-            callAnswer('codemode', { code: `
+            websiteTurn(`
               const catalog = ${JSON.stringify(thing)}
               const {id, checkpoint: base} = await tools.doable__sites__catalog__current({catalog})
               const {input} = await tools.doable__sites__catalog__resume({catalog,id,base})
               input.heading = 'River Week'
               input.composition = 'stack'
               input.pages.push({slug:'visit',title:'Visit',sections:[{id:'arrival',kind:'faq',heading:'Getting here',items:[{id:'bus',title:'By bus',text:'Take the blue line.'}]}]})
-              return tools.doable__sites__catalog__revise({catalog,id,base,input,request:'visit-route',summary:'Added travel FAQ, stacked hero and changed headline.'})
-            ` }),
+              return show(await tools.doable__sites__catalog__revise({catalog,id,base,input,request:'visit-route',summary:'Added travel FAQ, stacked hero and changed headline.'}))
+            `),
             'Travel edit checked.',
-            callAnswer('codemode', { code: `
+            websiteTurn(`
               const catalog = ${JSON.stringify(thing)}
               const {id, checkpoint: base} = await tools.doable__sites__catalog__current({catalog})
               const {history} = await tools.doable__sites__catalog__resume({catalog,id,base})
               const restore = () => tools.doable__sites__catalog__restore({catalog,id,base,request:'bring-back',restore:history[0].checkpoint})
-              const saved = await restore()
+              const saved = show(await restore())
               ${process.env.GENERATION === 'edit' ? `
                 if (saved.retryPreview === true && saved.previewProblem && saved.edit?.widget) {
-                  const replay = await restore()
+                  const replay = show(await restore())
                   if (replay.retryPreview === true && replay.previewProblem === saved.previewProblem && replay.edit?.widget === saved.edit.widget && replay.checkpoint === saved.checkpoint)
                     return 'Independent Edit on both attempts: ' + saved.previewProblem
                 }` : ''}
               return saved
-            ` }),
+            `),
             'Restore checked.',
             ...(process.env.GENERATION === 'edit' ? [
               callAnswer('codemode', { code: `return tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})` }),
@@ -421,7 +437,7 @@ scenario: try {
                 const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
                 return tools.pi__things__workspace__open({thing:result.pane})
               `}), 'Shared open checked.'] : []),
-            callAnswer('codemode', { code: `
+            websiteTurn(`
               const catalog = ${JSON.stringify(thing)}
               const {id, sharedBase} = await tools.doable__sites__catalog__current({catalog})
               const {history} = await tools.doable__sites__catalog__resume({catalog,id,base:sharedBase})
@@ -430,8 +446,8 @@ scenario: try {
               const result = await tools.doable__sites__catalog__revise({catalog,id,base,request,summary,input})
               if (result.superseded && !result.edit && !result.retryPreview && !result.previewProblem)
                 return 'Shared replay refreshed: ' + result.checkpoint
-              return result
-            ` }),
+              return show(result)
+            `),
             'Recovery checked.',
           ] }, ctx),
           relocate: async (session, check) => {

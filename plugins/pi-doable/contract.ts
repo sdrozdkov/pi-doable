@@ -212,7 +212,17 @@ export const revisionFields = { id: title, base: title, request: title, summary:
 export const Revision = obj(revisionFields)
 export const SessionBase = obj({ id: title, base: title })
 export const EditResult = obj({ pane: opt(ThingId), version: opt(num()), snapshotVersion: opt(num()), widget: opt(ThingId), problem: opt(str()), retryEdit: opt(bool()), created: opt(bool()) })
-export const Checkpoint = obj({ superseded: opt(bool()), previewProblem: opt(str()), retryPreview: opt(bool()), edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: union([WorkspaceId, lit('person')]), summary: str() })
+const visualFields = {
+  passed: bool(), issues: arr(str({ max: 512 }), { max: 128 }),
+  captures: arr(obj({
+    route: str({ max: 81 }), width: num(), checks: arr(str({ max: 512 }), { max: 128 }),
+    images: arr(str({ max: 1500000, pattern: '^/9j/[a-zA-Z0-9+/]+=*$' }), { max: 10 }),
+  }), { max: 14 }),
+}
+export const VisualReport = obj(visualFields)
+export const Verification = obj({ checkpoint: str(), ...visualFields })
+export const checkpointFields = { superseded: opt(bool()), previewProblem: opt(str()), retryPreview: opt(bool()), edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: union([WorkspaceId, lit('person')]), summary: str() }
+export const Checkpoint = obj(checkpointFields)
 export const FailedEdit = obj({ input: RevisionInput, request: title, attempts: num(), remaining: num() })
 export const Composition = obj({ failed: opt(FailedEdit), input: RevisionInput, history: arr(Checkpoint) })
 export const EditTarget = obj({
@@ -226,11 +236,12 @@ export const EditTargetInfo = obj({
   receipt: EditActionReceipt, route: str(), label: str(), recipient: str(),
   context: opt(str()), original: opt(str()), limit: opt(num()),
 })
-export const SessionInfo = obj({
+export const sessionInfoFields = {
   edit: opt(EditResult),
   sharedBase: opt(str()), sessionDraft: opt(bool()), checkpoint: opt(str()), assumptions: opt(str()), designSystem: opt(str()), suggestedPins: opt(arr(str())),
   project: WorkspaceId, creating: bool(), confirmedOnly: opt(bool()), id: opt(str()), name: opt(str()), selected: opt(str()),
-})
+}
+export const SessionInfo = obj(sessionInfoFields)
 export const Catalog = websites.thing('catalog', {
   version: 1,
   make: { atLeast: admin, for: 'people' },
@@ -274,13 +285,14 @@ export const Catalog = websites.thing('catalog', {
     restoreSession: method(Restoration, Checkpoint),
     reviseSession: method(Revision, Checkpoint),
     editScene: method(EditIdentity, EditScene),
+    verifySession: method(obj({ checkpoint: str() }), Verification),
     editSession: method(obj({ checkpoint: opt(str()) }), EditResult),
     resumeSession: method(SessionBase, Composition),
     generateSession: method(Generation, obj({})),
     select: method(obj({ name: opt(str()), id: opt(str()) }), Card),
     websiteSessions: method(undefined, arr(WebsiteSession)),
     openEditTarget: method(EditTarget, EditTargetInfo),
-    commitEditText: method(obj({ receipt: EditActionReceipt, proposal: str({ max: 500 }) }), Checkpoint),
+    commitEditText: method(obj({ receipt: EditActionReceipt, proposal: str({ max: 500 }) }), obj({ ...checkpointFields, verification: Verification })),
     submitEditPrompt: method(obj({ receipt: EditActionReceipt, instruction: str({ max: 2000 }) })),
     sessionInfo: method(undefined, SessionInfo),
     startSession: method(obj({ id: opt(str({ min: 1 })), model: opt(ModelChoice) }), WorkspaceId),
@@ -349,7 +361,7 @@ export const Catalog = websites.thing('catalog', {
     },
     propose: {
       label: messages.message('catalog'),
-      gives: ['browse', 'creationGuidance', 'generateSession', 'editSession', 'resumeSession', 'reviseSession', 'restoreSession', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
+      gives: ['browse', 'creationGuidance', 'generateSession', 'verifySession', 'editSession', 'resumeSession', 'reviseSession', 'restoreSession', 'select', 'guidance', 'suggestEdit', 'suggestHook'],
       atLeast: participant,
     },
     createSite: {

@@ -30,10 +30,10 @@ const bundle = await build({
   stdin: { resolveDir:dir, loader:'tsx', contents:`
     import {createRoot} from 'react-dom/client'
     import {ContextualEdit} from './contextual-edit.tsx'
-    const api = { editScene:async()=>window.scene, openEditTarget:async({key})=>({label:key,original:'Ridge',receipt:'test'}) }
+    const api = {commitEditText:async()=>({verification:window.evidence}), editScene:async()=>window.scene, openEditTarget:async({key})=>({label:key,original:'Ridge',receipt:'test'}) }
     createRoot(document.body).render(<ContextualEdit held={{can:{editDraft:api}}}
       identity={{pane:'p',widget:'w',version:1,checkpoint:'${'a'.repeat(40)}'}}
-      location={{route:'/',width:'Fit',top:0}} lookup="ready" projected checking={false}/>)` },
+      location={{route:'/',width:'Fit',top:0}} lookup="ready" projected checking={false} refreshed={()=>{}}/>)` },
   bundle:true, jsx:'automatic', write:false, outfile:'edit.js',
   nodePaths:[dirname(dirname(host.resolve('react')))],
   plugins:[{name:'test-host',setup(b){
@@ -43,7 +43,7 @@ const bundle = await build({
       export {createPortal} from 'react-dom'
       export const ErrorLine=({text})=>text||null
       const overlap=async fn=>({kind:'done',value:await fn({})})
-      export const useAction=()=>({overlap})`}))
+      export const useAction=()=>({overlap,run:overlap})`}))
   }}],
 })
 const browser = await chromium.launch({executablePath:process.env.CHROME_BIN})
@@ -79,6 +79,16 @@ try {
     assert.deepEqual(await measure(),expected)
     if (mobile) await checkTouch(page,text,first)
     else await checkSelection(page,text,first,page.locator('section'))
+    const image = await page.screenshot({type:'jpeg'})
+    await page.evaluate(({width, data})=>{window.evidence={checkpoint:'a'.repeat(40),passed:true,issues:[],
+      captures:[{route:'/',width,checks:['Scrolled'],images:[data]}]}}, {width,data:image.toString('base64')})
+    await text.click()
+    const editor = page.locator('textarea[data-inline-copy]')
+    await editor.fill('Ridge test')
+    await editor.press('Enter')
+    await page.getByText('Browser checks passed · View screenshots').click()
+    await page.locator('figure img').evaluate(el=>el.decode())
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true)
     assert.deepEqual(errors,[])
     await page.close()
     console.log(`PASS SSR, Widget and native Edit at ${width}px`)

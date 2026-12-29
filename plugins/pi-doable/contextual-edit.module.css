@@ -45,3 +45,8 @@
 
 .retryLookup { display:block; margin:4px 0; }
 .prompt .retryLookup, .inlineActions .retryLookup { padding:5px 7px; font:inherit; min-width:0; }
+
+.evidence { flex:none; max-height:45%; overflow:auto; padding:6px 10px; font-size:13px; overflow-wrap:anywhere; }
+.evidence summary { cursor:pointer; }
+.evidence figure { margin:12px 0; }
+.evidence img { display:block; max-width:100%; height:auto; margin:6px auto; }

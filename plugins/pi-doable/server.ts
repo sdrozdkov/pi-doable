@@ -1,3 +1,4 @@
+import { blockedCheck, checkedReport } from './visual-check.ts'
 import { localProvider } from './staging.ts'
 import { discoveryRoute, enabled, identity, type Resolve } from './deployment.ts'
 import { applyChanges, heroAt, withHero } from './apply.ts'
@@ -51,7 +52,7 @@ import { snapshot, EditFailure } from './edit.ts'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { People, SessionAccess, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
-  Catalog, EditPane, EditIdentity, EditScene, EDIT_SCENE_READ_RETRY,
+  Catalog, VisualReport, EditPane, EditIdentity, EditScene, EDIT_SCENE_READ_RETRY,
   Generation,
   RevisionInput,
   Checkpoint,
@@ -145,6 +146,7 @@ const Gateway = websites.local('gateway', {
   version: 1,
   params: {},
   members: {
+    verify: method(obj({ tree: str(), paths: arr(str()) }), VisualReport),
     validate: method(
       obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str(), shared: bool() })) }),
       obj({ html: opt(str()), scene: opt(EditScene), sceneTooLarge: opt(bool()), failure: opt(str()), pageFailed: opt(bool()) }),
@@ -177,6 +179,7 @@ function denied() {
 
 type RenderedEdit = ReturnType<typeof snapshot>
 type EditIO = {
+  verify?: (tree: string, paths: string[]) => Promise<Static<typeof VisualReport>>
   validate?: (tree: string, paths: string[], render?: (pages: string[], css: string) => RenderedEdit) => Promise<RenderedEdit | undefined>
   persist?: (write: () => Promise<null>) => Promise<null>
   read?: (read: () => Promise<{ scene?: Static<typeof EditScene> }>) => Promise<{ scene?: Static<typeof EditScene> }>
@@ -242,6 +245,16 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
       },
     )
     return {
+      verify: async ({ tree, paths }, ctx) => {
+        try {
+          if (editIO.verify) return checkedReport(paths, await editIO.verify(tree, paths))
+          const drafts = listener.value?.drafts
+          if (drafts) return await drafts.verify(tree, paths, ctx.abortSignal)
+        } catch (error) {
+          if (error instanceof PreviewCapacity) return blockedCheck('Preview is at capacity. Retry verification later.')
+        }
+        return blockedCheck('Visual verification unavailable. Ask the host administrator to check Preview and sandboxed Chromium.')
+      },
       validate: async ({ tree, paths, edit }) => {
         const validate = editIO.validate ?? listener.value?.drafts?.validate
         const unavailable = 'Preview is unavailable. Ask the host administrator to check the runtime.'
@@ -661,6 +674,27 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
         if (!scene) throw denied()
         await checkStillCurrent()
         return scene
+      }
+      // Route names and source come only from this authorized session's
+      // exact saved revision. Never disclose a superseded capture on return.
+      async function verifySession(checkpoint: string, ctx: Context, inline = false) {
+        const tick = inline ? 'editDraft' : 'propose'
+        if (inline ? caller.kind !== 'person' : caller.kind !== 'agent' || caller.session !== workspace) throw denied()
+        const repo = await access(tick)
+        function current() {
+          const row = association()
+          const revision = row?.revisions?.at(-1)
+          if (!row?.sessionDraft || !row.project || !row.id || !checkpoint || row.checkpoint !== checkpoint ||
+              revision?.record.checkpoint !== checkpoint) throw denied()
+          return { id: row.id, project: row.project, input: revision.input }
+        }
+        const { id, project, input } = current()
+        const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
+        const report = await gateway.verify({ tree, paths: routePaths(input) }, ctx)
+        if (await access(tick) !== repo) throw denied()
+        const now = current()
+        if (now.id !== id || now.project !== project) throw denied()
+        return { checkpoint, ...report }
       }
       async function render(requested: string | undefined, ctx: Parameters<typeof sessions.update>[1], correction = false) {
         const tick = correction ? 'editDraft' : 'propose'
@@ -1376,6 +1410,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           if (caller.kind !== 'person') throw denied()
           return firstDraft(input, ctx, caller.person)
         },
+        verifySession: ({ checkpoint }, ctx) => verifySession(checkpoint, ctx),
         editScene: readEditScene,
         editSession: ({ checkpoint }, ctx) => render(checkpoint, ctx),
         commitEditText: async ({ receipt, proposal }, ctx) => {
@@ -1395,7 +1430,10 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             input, summary: `Corrected ${route} ${key}`,
           }, ctx, action)
           const edit = await render(saved.checkpoint, ctx, true).catch(() => ({ problem: 'Checkpoint saved. Open Preview to see the current draft.' }))
-          return { ...saved, edit }
+          const verification = await verifySession(saved.checkpoint, ctx, true).catch(() => ({
+            checkpoint: saved.checkpoint, ...blockedCheck('Saved checkpoint could not be verified.'),
+          }))
+          return { ...saved, edit, verification }
         },
         reviseSession: revise,
         restoreSession: revise,

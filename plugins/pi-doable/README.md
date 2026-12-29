@@ -4,6 +4,14 @@ Pi Roam 1.12.0 plugin for a [website catalog and session-visible chat generation
 
 The plugin ships [Anthropic’s frontend-design skill](skills/frontend-design/SKILL.md) and its [license](skills/frontend-design/LICENSE.txt). Websites agents load it through the read-only `frontend_design` tool before generation and editing, even without project file access. No separate skill installation or changes to the user’s global skills are needed.
 
+## Automatic browser checks
+
+The agent’s `generate`, `revise` and `restore` tools run `verify.mjs` on the saved Session draft before returning. `verify` repeats this without a write. Inline text saves also run the check and expose a screenshot disclosure in the current Edit pane. A failed run leaves the checkpoint recoverable, **not verified**. The agent reviews the desktop and phone screenshots, repairs problems and rechecks before presenting work. Personal drafts and unsaved suggestions are not exposed to the agent.
+
+Use the plugin installer below on the Pi server. The verifier needs sandbox-capable Chromium in the server account’s Playwright cache, or an owner-configured `PI_DOABLE_CHROME` executable. It uses the existing Draft Preview pool; keep a slot available. No signed-in browser, MCP launch link or `PI_DOABLE_CAPTURE` setup is needed. Do not disable the sandbox. If the host is unavailable or busy, fix the host or free capacity and retry `verify` on the same checkpoint.
+
+For the opt-in integration test from this directory, set `VERIFY_PORT` to an unused loopback port and optionally `CHROME_BIN` to a trusted Chromium binary, then run `node --import @earendil-works/pi-roam/v1/testing/register --test test/verification.test.ts` with Docker Compose running. It creates a disposable Pi server, detects a phone-only overflow, revises the source, tests the hydrated button and requires fresh screenshots. The default tests use synthetic fixtures.
+
 ## Generated source and Edit
 
 `generate` and `revise` take a complete `source`: a React 19 `app` default export accepting `{path: string}`, responsive `css`, an English `copy` JSON string and Markdown `design`. Home is implicit; `pages` contains up to six additional slug/title pairs. The host owns routing, pinned `design.css` and dependencies. Each checkpoint keeps `src/App.tsx`, `src/content.en.json`, `src/styles.css` and `DESIGN.md` together. Resume before revising. Migrate old structured drafts by supplying full source on their next chat edit.
