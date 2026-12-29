@@ -61,7 +61,7 @@ export async function sceneFixture(t: TestContext, options: {
     server.host.root(run, bg, { principal })
   await call(worker, async ctx => (await ctx.get(Catalog.contract, { workspace, thing: catalog })).generateSession!(input, ctx))
   return {
-    workspace, catalog, person, worker, call,
+    project, workspace, catalog, person, worker, call,
     unavailable: () => { unavailable = true },
     edit: () => call(worker, async ctx => (await ctx.get(Catalog.contract, { workspace, thing: catalog })).editSession!({}, ctx)),
     info: () => call(person, async ctx => (await ctx.get(Catalog.contract, { workspace, thing: catalog })).sessionInfo!(ctx)),

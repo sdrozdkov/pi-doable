@@ -253,8 +253,6 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
     pages: projected,
   }
   if (checkValue(EditScene, scene)) unsupported()
-  if (!shared && Buffer.byteLength(JSON.stringify(scene)) > WIDGET_BYTES_MAX)
-    throw new EditFailure('Edit scene too large (2 MiB maximum).')
   const document = `<!doctype html><meta charset="utf-8"><title>Edit</title>
 <style>${font}
 :root{color-scheme:light dark}body{font:14px system-ui;margin:0;display:flex;flex-direction:column;height:100dvh}
@@ -315,5 +313,9 @@ pi.state.get().catch(()=>({})).then(state=>{
 </script>`
   if (Buffer.byteLength(document) > WIDGET_BYTES_MAX)
     throw new EditFailure('Edit snapshot too large (2 MiB maximum).')
-  return { html: document, scene: shared ? undefined : scene }
+  // The Widget and contextual transport have independent budgets. Keep the
+  // complete verified Widget even when its richer scene cannot be transferred.
+  if (shared) return { html: document }
+  if (Buffer.byteLength(JSON.stringify(scene)) > WIDGET_BYTES_MAX) return { html: document, sceneTooLarge: true }
+  return { html: document, scene }
 }

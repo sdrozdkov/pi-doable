@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
+import { sessionOf } from '@earendil-works/pi-roam/v1'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { Catalog } from '../contract.ts'
 import { sceneFixture, smallDraft } from './edit-scene-fixture.ts'
@@ -101,7 +102,7 @@ it('can retry a transient scene read at the same authorized identity without ren
   assert.equal(after.checkpoint, identity.checkpoint)
 })
 
-it('keeps a valid read-only Shared snapshot when the unused native scene would exceed its budget', async t => {
+it('keeps current native Widget history when a Session scene is too large, including after sharing', async t => {
   const pages = Array.from({ length: 6 }, (_, page) => ({ slug: `page-${page}`, title: `Page ${page}`,
     sections: Array.from({ length: 20 }, (_, section) => ({ id: `section-${'s'.repeat(63)}-${section}`,
       kind: 'schedule', heading: `Schedule ${section}`, items: Array.from({ length: 20 }, (_, item) => ({
@@ -115,19 +116,75 @@ it('keeps a valid read-only Shared snapshot when the unused native scene would e
       `<section id="${section.id}"><h2>${section.heading}</h2><ol>${section.items.map(item =>
         `<li><strong>${item.title}</strong>${item.text}</li>`).join('')}</ol></section>`).join('')}</main>`),
   ]
-  const { workspace, catalog, person, call, edit, info } = await sceneFixture(t, { input, pages: ssr })
-  assert.match((await edit()).problem ?? '', /Edit scene too large/)
+  const { project, workspace, catalog, person, worker, call, edit, info } = await sceneFixture(t, { input, pages: ssr, limit: '2' })
+  const first = await edit()
+  assert.ok(first.pane && first.widget, 'the valid Widget must survive the scene transport cap')
+  assert.equal(first.created, true)
+  assert.equal(first.retryEdit, false)
+  assert.match(first.problem ?? '', /too large.*read-only/i)
+  const pane = first.pane, widget = first.widget
+  const history = (version: number) => call(worker, async ctx => (await ctx.get(WidgetKind.contract,
+    { workspace, thing: widget as WidgetId })).readVersion!({ version }, ctx))
+  const newest = () => call(person, async ctx => (await ctx.get(WidgetKind.contract,
+    { workspace, thing: widget as WidgetId })).newest!.value.version)
+  const checkReadOnly = async (checkpoint: string, version: number) => {
+    const { edit } = await info()
+    assert.equal(edit?.pane, pane)
+    assert.equal(edit?.widget, widget)
+    assert.equal(edit?.snapshotVersion, version)
+    assert.equal(edit?.version, undefined)
+    assert.equal(edit?.retryEdit, false)
+    assert.match(edit?.problem ?? '', /too large.*read-only/i)
+    const identity = { pane, widget, version, checkpoint }
+    await call(person, async ctx => {
+      const ref = await ctx.get(Catalog.contract, { workspace, thing: catalog })
+      await assert.rejects(ref.editScene!(identity, ctx), { code: 'forbidden' })
+      await assert.rejects(ref.openEditTarget!({ identity, route: '/', key: 'heading', purpose: 'text' }, ctx), { code: 'forbidden' })
+    })
+  }
   const before = await info()
   assert.ok(before.id && before.checkpoint)
+  assert.equal(await newest(), 1)
+  await checkReadOnly(before.checkpoint, 1)
+  assert.equal((await edit()).retryEdit, false)
+  assert.equal(await newest(), 1)
+
+  const description = 'Meet by the river'
+  ssr[0] = ssr[0].replace(smallDraft.description, description)
+  const revision = await call(worker, async ctx => (await ctx.get(Catalog.contract, { workspace, thing: catalog })).reviseSession!({
+    id: before.id!, base: before.checkpoint!, request: 'new-copy', summary: 'Changed description', input: { ...input, description },
+  }, ctx))
+  const updated = await edit()
+  assert.equal(updated.widget, widget)
+  assert.equal(updated.pane, pane)
+  assert.equal(updated.retryEdit, false)
+  assert.equal(await newest(), 2)
+  await checkReadOnly(revision.checkpoint, 2)
+  assert.match((await history(1)).html, /Learn from local rivers/)
+  assert.match((await history(2)).html, /Meet by the river/)
+  assert.equal((await edit()).snapshotVersion, 2)
+  assert.equal(await newest(), 2)
+
   await call(person, async ctx => (await ctx.get(Catalog.contract, { workspace, thing: catalog })).shareFirst!({
-    id: before.id!, checkpoint: before.checkpoint!,
+    id: before.id!, checkpoint: revision.checkpoint,
   }, ctx))
   const shared = await edit()
   assert.equal(shared.problem, undefined)
-  assert.ok(shared.pane && shared.widget)
+  assert.equal(shared.pane, pane)
+  assert.equal(shared.widget, widget)
+  assert.equal(await newest(), 2)
+
+  // A separate Website session with no retained widget must still be able to
+  // render directly from this Shared revision without a native scene.
+  const other = await call(person, async ctx => (await ctx.get(Catalog.contract, { workspace: project, thing: catalog }))
+    .startSession!({ id: before.id! }, ctx))
+  const readOnly = await call({ kind: 'worker', session: sessionOf(other) }, async ctx =>
+    (await ctx.get(Catalog.contract, { workspace: other, thing: catalog })).editSession!({}, ctx))
+  assert.equal(readOnly.problem, undefined)
+  assert.ok(readOnly.widget && readOnly.pane && readOnly.widget !== widget)
   assert.equal(await call(person, async ctx => (await ctx.get(WidgetKind.contract,
-    { workspace, thing: shared.widget as WidgetId })).newest!.value.version), 1)
-  await assert.rejects(call(person, async ctx => (await ctx.get(Catalog.contract, { workspace, thing: catalog })).editScene!({
-    pane: shared.pane!, widget: shared.widget!, version: 1, checkpoint: before.checkpoint!,
+    { workspace: other, thing: readOnly.widget as WidgetId })).newest!.value.version), 1)
+  await assert.rejects(call(person, async ctx => (await ctx.get(Catalog.contract, { workspace: other, thing: catalog })).editScene!({
+    widget: readOnly.widget!, pane: readOnly.pane!, version: 1, checkpoint: revision.checkpoint,
   }, ctx)), { code: 'forbidden' })
 })
