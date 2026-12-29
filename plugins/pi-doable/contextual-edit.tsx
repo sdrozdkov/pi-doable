@@ -28,12 +28,14 @@ const tags = new Set<string>(EDIT_TAGS)
 const roles = new Set<string>(EDIT_INERT_ROLES)
 const svgTags = new Set<string>(EDIT_SVG_SHAPES)
 const siteChrome = `
-[data-edit-field]{cursor:text;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-[data-edit-block]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+[data-edit-field]{user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+[data-edit-block]{-webkit-tap-highlight-color:transparent}
+[data-edit-hover]{cursor:pointer;outline:2px dashed var(--semantic-color-focus-ring);outline-offset:-2px}
+[data-edit-field][data-edit-hover]{cursor:text;outline-offset:2px}
 [data-edit-field]:focus-visible,[data-edit-block]:focus-visible,[data-edit-selected]{outline:2px solid var(--semantic-color-focus-ring);outline-offset:4px;border-radius:2px}
-textarea[data-inline-copy]{appearance:none;box-sizing:border-box;padding:0;border:0;border-radius:2px;outline:2px solid var(--semantic-color-focus-ring);outline-offset:3px;
+textarea[data-inline-copy]{all:revert;appearance:none;box-sizing:border-box;padding:0;border:0;border-radius:2px;outline:2px solid var(--semantic-color-focus-ring);outline-offset:3px;
   display:inline-block;vertical-align:top;max-inline-size:100%;background:var(--semantic-color-background-canvas);color:var(--semantic-color-text-primary);resize:none;overscroll-behavior:contain;
-  font:inherit;font-size:max(16px,1em);line-height:inherit;letter-spacing:inherit;margin:0;}
+  -webkit-text-fill-color:currentColor;font:inherit;font-size:max(16px,1em);line-height:inherit;letter-spacing:inherit;margin:0;}
 `
 
 function cursor(el: HTMLElement, event?: ClickEvent<HTMLElement>) {
@@ -103,6 +105,7 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
   const input = useRef<HTMLTextAreaElement>(null)
   const previousFocus = useRef<Anchor>(undefined)
   const tap = useRef<{id:number; x:number; y:number; timer:number}>(undefined)
+  const heldPress = useRef(false)
   const [shadow, setShadow] = useState<ShadowRoot>()
   const [fontFamily, setFont] = useState<string>()
 
@@ -138,6 +141,10 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
   const loading = projected && (checking || (!!identity && !verified && !readFailure))
   const actionable = verified && !frozen && lookup === 'ready'
   const canAct = actionable && !active
+  // Only a fresh gesture in this same scene may replace an open target.
+  // Never discard modified literal copy or switch away mid-commit.
+  const selectable = actionable && !pending &&
+    (active?.mode !== 'text' || draft === active.browserField?.value)
   useLayoutEffect(() => {
     if (active && lookup !== 'ready') { freeze(true); setReady(undefined) }
   }, [active,lookup])
@@ -149,7 +156,7 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
   }, [showPage])
   const css = shown?.scene.css
   useLayoutEffect(() => {
-    if (!shadow || !css) return
+    if (!shadow || css === undefined) return
     // Match Pi's text editor: inline <style> is forbidden by the host CSP.
     // Only the server’s inert CSS projection may reach this sheet.
     const sheet = new CSSStyleSheet()
@@ -204,8 +211,37 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
     field.style.height = `${Math.min(line * 8, Math.max(line, field.scrollHeight))}px`
   }, [active,draft])
   useLayoutEffect(() => {
-    if (!canAct) { window.clearTimeout(tap.current?.timer); tap.current = undefined }
-  }, [canAct])
+    if (!selectable) stopTap()
+  }, [selectable,active])
+  useLayoutEffect(() => {
+    if (!shadow || !selectable) return
+    // Only paint the deepest actual hit. A grid-stretched text span can
+    // include blank space where a click would select its containing block.
+    let hovered: Element | null = null
+    function highlight(next: Element | null) {
+      if (next === hovered) return
+      hovered?.removeAttribute('data-edit-hover')
+      hovered = next
+      hovered?.setAttribute('data-edit-hover','')
+    }
+    function move(event: Event) {
+      if (!(event instanceof PointerEvent) || event.pointerType === 'touch' || !(event.target instanceof Element)) return
+      let hit = event.target.closest('[data-edit-field],[data-edit-block],[data-edit-stop]')
+      if (hit instanceof HTMLElement && !hit.hasAttribute('data-edit-stop') && hit.hasAttribute('data-edit-field') && !runHit(hit,event.clientX,event.clientY))
+        hit = hit.parentElement?.closest('[data-edit-block],[data-edit-stop]') ?? null
+      highlight(hit?.hasAttribute('data-edit-stop') ? null : hit)
+    }
+    const clear = () => highlight(null)
+    shadow.addEventListener('pointerover',move)
+    shadow.addEventListener('pointermove',move)
+    shadow.addEventListener('pointerout',clear)
+    return () => {
+      shadow.removeEventListener('pointerover',move)
+      shadow.removeEventListener('pointermove',move)
+      shadow.removeEventListener('pointerout',clear)
+      clear()
+    }
+  }, [selectable,shadow,page,active])
   useLayoutEffect(() => {
     const base = stage.current, box = controls.current, view = scroller.current
     if (!active || !base || !box || !view) return
@@ -228,7 +264,8 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
   useEffect(() => {
     if (active?.mode !== 'prompt' || draft) return
     function outside(event: PointerEvent) {
-      if (event.isTrusted && !event.composedPath().includes(controls.current!)) dismiss()
+      const path = event.composedPath()
+      if (event.isTrusted && !path.includes(controls.current!) && !path.includes(scroller.current!)) dismiss(false)
     }
     document.addEventListener('pointerdown',outside)
     return () => document.removeEventListener('pointerdown',outside)
@@ -241,7 +278,7 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
     setActive(undefined); setReady(undefined); freeze(false); setDraft(''); setError('')
   }
   function begin(mode: Mode, target: Target, where: Anchor, browserField?: Active['browserField']) {
-    if (!api || !canAct || !shown || !page || activeRef.current) return
+    if (!api || !selectable || !shown || !page || activeRef.current || submitting.current) return
     const opened: Active = {mode, target, snapshot:shown, route:page.route, anchor:where,browserField}
     activeRef.current = opened
     setActive(opened); setDraft(browserField?.value ?? ''); setError(''); setNotice('')
@@ -294,7 +331,7 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
     if (!node) return null
     if (node.tag === 'text') {
       const field = node.field
-      if (!field || !field.limit) return block?.key.startsWith('dom.') ? node.text : <span key={index} onClick={event => event.stopPropagation()}>{node.text}</span>
+      if (!field || !field.limit) return block?.key.startsWith('dom.') ? node.text : <span key={index} data-edit-stop="" onClick={event => event.stopPropagation()}>{node.text}</span>
       const editing = active?.mode === 'text' && active.target.key === field.key
       function open(el: HTMLElement, event?: ClickEvent<HTMLElement>, f = field as TextTarget) {
         const scale = site.current ? site.current.getBoundingClientRect().width/site.current.offsetWidth : 1
@@ -304,7 +341,7 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
           width:Math.max(125,box.width/(scale||1)),rows:Math.min(8,Math.max(1,Math.round(box.height/(scale||1)/line)))
         })
       }
-      return <span key={`field:${field.key}`} tabIndex={canAct ? 0 : undefined} data-edit-field={field.key}
+      return <span key={`field:${field.key}`} tabIndex={canAct ? 0 : undefined} data-edit-field={field.key} data-edit-stop={editing ? '' : undefined}
         aria-keyshortcuts={canAct ? 'Enter Space Alt+Enter' : undefined}
         onClick={event => {
           if (!event.isTrusted) return
@@ -327,12 +364,14 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
               'pointerType' in event.nativeEvent && event.nativeEvent.pointerType === 'touch') event.preventDefault()
         }}
         onPointerDown={event => {
-          if (!event.isTrusted || !canAct || !block || event.pointerType !== 'touch' ||
+          if (!event.isTrusted || !selectable || editing || !block || event.pointerType !== 'touch' ||
               !runHit(event.currentTarget,event.clientX,event.clientY)) return
           stopTap()
           const el = event.currentTarget, x = event.clientX, y = event.clientY
           tap.current = {id:event.pointerId,x,y,timer:window.setTimeout(() => {
             tap.current = undefined
+            heldPress.current = true
+            if (activeRef.current) dismiss(false)
             begin('prompt',block,anchor(el,x,y))
           },500)}
         }}
@@ -349,8 +388,11 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
     const attrs: Record<string,unknown> = {key:node.block ? `block:${node.block.key}` : index}
     if (node.className && /^[a-zA-Z0-9_ -]{1,256}$/.test(node.className)) attrs.className = node.className
     if (node.node && roles.has(node.node)) attrs['data-node'] = node.node
-    if (node.tag === 'svg') { attrs.viewBox = '0 0 160 52'; attrs['aria-hidden'] = true }
-    if (svgTags.has(node.tag) && node.svg && validEditSvgProps(node.svg)) for (const key of EDIT_SVG_PROPS) {
+    if (node.tag === 'svg') {
+      if (!node.svg) attrs.viewBox = '0 0 160 52'
+      attrs['aria-hidden'] = true
+    }
+    if ((node.tag === 'svg' || svgTags.has(node.tag)) && node.svg && validEditSvgProps(node.svg)) for (const key of EDIT_SVG_PROPS) {
       const value = node.svg[key]
       if (value !== undefined) attrs[key] = value
     }
@@ -359,13 +401,15 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
       attrs['data-edit-block'] = target.key
       if (!/^h[1-6]$/.test(node.tag)) attrs['aria-label'] = target.label
       if (active?.mode === 'prompt' && active.target.key === target.key) attrs['data-edit-selected'] = ''
-      if (canAct) {
-        attrs.tabIndex = 0
+      if (selectable) {
         attrs.onClick = (event: ClickEvent<HTMLElement>) => {
           if (!event.isTrusted) return
           event.stopPropagation()
           begin('prompt',target,anchor(event.currentTarget,event.clientX,event.clientY))
         }
+      }
+      if (canAct) {
+        attrs.tabIndex = 0
         attrs.onKeyDown = (event: KeyEvent<HTMLElement>) => {
           if (!event.isTrusted || event.target !== event.currentTarget || !['Enter',' '].includes(event.key)) return
           event.preventDefault(); event.stopPropagation()
@@ -375,9 +419,13 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
     }
     // An item whose structure is known but whose identity is ambiguous is
     // not a shortcut to its parent. Pick the containing section separately.
-    if (!node.block && (node.tag === 'article' || node.tag === 'li' || node.node === 'details'))
+    if (!node.block && (node.tag === 'article' || node.tag === 'li' || node.node === 'details')) {
+      attrs['data-edit-stop'] = ''
       attrs.onClick = (event: ClickEvent<HTMLElement>) => event.stopPropagation()
-    return createElement(node.tag,attrs,node.children.map(child => render(child,node.block ?? block)))
+    }
+    const tag = node.tag
+    if (tag === 'br' || tag === 'hr') return createElement(tag,attrs)
+    return createElement(tag === 'svgText' ? 'text' : tag,attrs,node.children.map(child => render(child,node.block ?? block)))
   }
   const stale = !actionable && !!shown
   const locked = !ready || !actionable || pending || !draft.trim() || draft === active?.browserField?.value
@@ -427,7 +475,18 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
       {fallback}
     </> :
       <div className={styles.stage} ref={stage}>
-        <div className={styles.scroll} ref={scroller} tabIndex={-1} aria-label="Page snapshot" onScroll={event => { location.top = event.currentTarget.scrollTop }}>
+        <div className={styles.scroll} ref={scroller} tabIndex={-1} aria-label="Page snapshot" onScroll={event => { location.top = event.currentTarget.scrollTop }}
+          onPointerDownCapture={event => { if (event.isTrusted) heldPress.current = false }}
+          onClickCapture={event => {
+            if (!event.isTrusted) return
+            // A touch hold already chose the block. Ignore its trailing click.
+            if (heldPress.current && event.detail) { event.stopPropagation(); return }
+            // Wait for click, not pointerdown: scrolling isn't a selection and
+            // removing the inline editor early could move the intended hit.
+            if (!active || !selectable || submitting.current) return
+            if (active.mode === 'text' && event.nativeEvent.composedPath().includes(active.anchor.el)) return
+            dismiss(false)
+          }}>
           <div className={styles.paper} ref={paper}>
             <div className={styles.site} ref={site} style={fontFamily ? {'--edit-font':fontFamily} as CSSProperties : undefined}/>
             {shadow && createPortal(<Fragment key={page?.route}>{render(0)}</Fragment>,shadow)}

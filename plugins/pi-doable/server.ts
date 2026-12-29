@@ -88,11 +88,12 @@ const RenderProblem = obj({
   checkpoint: str(), pane: opt(ThingId), widget: opt(ThingId), version: opt(num()),
   problem: str({ max: 320 }), retryEdit: bool(), stamp: str(),
 })
+const DOM_RENDER_VERSION = 2
 const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
   schema: arr(obj({
     pane: opt(ThingId), widget: opt(ThingId), editWrites: opt(num()), editVersion: opt(num()), rendered: opt(str()),
-    scenePending: opt(bool()), renderProblem: opt(RenderProblem),
+    domRenderVersion: opt(num()), scenePending: opt(bool()), renderProblem: opt(RenderProblem),
     session: WorkspaceId, project: opt(WorkspaceId), id: opt(str()), creating: opt(bool()),
     // A checkpoint belongs to the session OR a person, never both.
     sharedModel: opt(obj({ tree: str(), input: RevisionInput })), sharedBase: opt(str()),
@@ -697,7 +698,12 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             if (ref.newest.value.version !== row.editVersion) return null
             return ref
           }
-          const pending = !shared && row.scenePending && row.pane && widget && row.editVersion && row.rendered === checkpoint
+          // Repack old DOM projections on the next authorized Edit render,
+          // never on a read. Backfilling a different renderer's pending scene
+          // would pair it with a Widget that contains different markup.
+          const dynamic = !!input.source && !input.pages.some(page => page.sections.length)
+          const compatible = !dynamic || row.domRenderVersion === DOM_RENDER_VERSION
+          const pending = compatible && !shared && row.scenePending && row.pane && widget && row.editVersion && row.rendered === checkpoint
             ? { pane: row.pane, widget, version: row.editVersion, checkpoint } : undefined
           const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
           // Initial sharing makes a merge commit but can preserve the exact
@@ -717,7 +723,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           const existing = await withDraftLock(repo, async () => {
             await current()
             if (await surface() === null) return replaced
-            if (widget && matches && !pending) {
+            if (widget && compatible && matches && !pending) {
               const advice = renderAdvice(row)
               return { widget, pane: await address(), ...(advice && { ...advice, snapshotVersion: row.editVersion }) }
             }
@@ -829,6 +835,8 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               r.widget = saved
               r.editVersion = version
               r.rendered = checkpoint
+              if (dynamic) r.domRenderVersion = DOM_RENDER_VERSION
+              else delete r.domRenderVersion
               if (sceneTooLarge) r.renderProblem = oversizeStatus({ checkpoint, pane, widget: saved, version })
               else delete r.renderProblem
               if (scene) r.scenePending = true

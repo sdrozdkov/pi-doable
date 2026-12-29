@@ -27,6 +27,10 @@ Keep one native Edit pane for generation and explicit reopen, without controls b
 
 The contextual gestures supersede the #28 review and correction forms. Do not read Widget state or presence to arm, focus, send or save. The Catalog reads a bounded current scene against the authenticated person, project/session/Website, direct pane/Widget, saved Checkpoint and native newest version. A target must occur uniquely in that exact route/scene and agree with the canonical source mapping. The type of action is fixed at opening, and the short-lived, single-use receipt is bound to the person, exact target and operation. Recheck the binding, revision, permission and target on commit; for prompts also recheck the bound session’s designated main conversation and native Send permission. No credentials, Preview tickets, Personal drafts or unsent copy in Widget state. Keep existing Widget version, render and size limits.
 
+In current Edit, hover outlines the text run or block a click would select. Clicking another target replaces the open prompt (discarding, never sending or transferring its instruction) or an unchanged inline editor. Modified inline copy must be saved or cancelled first. A pending write or stale scene cannot be retargeted.
+
+For generated source, pack the route SSR and Vite direct stylesheet together. Reconstruct only supported static styles and SVG primitives, not arbitrary scripts or external resources. A renderer change invalidates the cached DOM projection on the next authorized Edit render; reading a pane never writes a new version. Pinned history stays unchanged.
+
 ## Render and update contract
 
 1. Use the authorized worktree's isolated TanStack/Vite SSR for one route at one source version. Prefer a warm bounded worker; compare with static prerender. Collect compiled CSS and safe assets; no production build per keystroke. Keep credentials and canonical Git metadata out. The source, not rendered HTML, is authoritative.
