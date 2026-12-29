@@ -288,7 +288,7 @@ export async function draftPreviews(repo: string) {
   return {
     // One-shot generation gate: check the exact staged site, not a mutable
     // worktree. Use the same constrained pool and never issue a launch grant.
-    async validate(tree: string, paths: string[], render?: (pages: string[], css: string) => string) {
+    async validate<T>(tree: string, paths: string[], render?: (pages: string[], css: string) => T) {
       const pages: string[] = []
       let remaining = 8 * 1024 * 1024
       const dir = await mkdtemp(join(root, 'check-'))

@@ -11,7 +11,7 @@ it('refuses an Edit scene not bound to this Session draft, even for a Participan
     by: { kind: 'plugin', plugin: ids.plugin('test.maker') },
   }, bg)
   const identity = {
-    pane: uuidv7(), widget: uuidv7(), version: 1, checkpoint: 'a'.repeat(40),
+    pane: ids.thing(uuidv7()), widget: ids.thing(uuidv7()), version: 1, checkpoint: 'a'.repeat(40),
   }
   await k.holding(creator, session, thing, async (ref, ctx) => {
     assert.ok(ref.editScene, 'Participant can invoke the authenticated Edit scene read')

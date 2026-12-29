@@ -1,7 +1,7 @@
 import { arr, int, lit, obj, opt, str, ThingId, union, type Static } from '@earendil-works/pi-roam/v1'
 
 export const EditIdentity = obj({
-  pane: ThingId, widget: ThingId, version: int({ min: 1 }), checkpoint: str({ pattern: '^[a-f0-9]{40}$' }),
+  pane: ThingId, widget: ThingId, version: int({ min: 1 }), checkpoint: str({ pattern: '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' }),
 })
 
 export const EditTag = union([
