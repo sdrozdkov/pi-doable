@@ -90,6 +90,7 @@ export async function editSession({
   await current.getByText('Email',{exact:true}).waitFor()
   assert.equal(await current.locator('form,input,button[type=submit],a[href]').count(),0)
   assert.equal(await current.locator('main').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(244, 234, 219)')
+  await options(editorPage)
   await compare({ page: editorPage, frame:current, paths: ['/'], heading: 'River Assembly' })
   console.log('PASS branded touch snapshot and native Edit match Preview without activating forms or navigation')
 }
