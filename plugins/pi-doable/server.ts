@@ -85,6 +85,7 @@ const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
   schema: arr(obj({
     pane: opt(ThingId), widget: opt(ThingId), editWrites: opt(num()), editVersion: opt(num()), rendered: opt(str()),
+    scenePending: opt(bool()),
     session: WorkspaceId, project: opt(WorkspaceId), id: opt(str()), creating: opt(bool()),
     // A checkpoint belongs to the session OR a person, never both.
     sharedModel: opt(obj({ tree: str(), input: RevisionInput })), sharedBase: opt(str()),
@@ -116,6 +117,8 @@ function draftBelongsToSessionOrPerson(row: { sessionDraft?: boolean; owner?: Pe
 const SceneBinding = obj({
   identity: EditIdentity, project: WorkspaceId, session: WorkspaceId, catalog: ThingId, site: str(),
 })
+const sceneProblem = 'The Edit snapshot was saved, but its contextual controls are unavailable. Retry Edit or open Preview session draft.'
+const replacedEdit = (preview: string) => ({ retryEdit: false, problem: `Edit was replaced independently. Refresh stopped. Open ${preview}.` })
 const EditScenes = websites.table('edit-scenes', {
   version: 1,
   columns: { pane: ThingId, binding: json(SceneBinding, { version: 1 }), scene: json(EditScene, { version: 1 }) },
@@ -157,7 +160,13 @@ function denied() {
   return forbidden('Preview unavailable', { message: messages.message('denied') })
 }
 
-export const serverWith = (resolve: Resolve = localProvider) => defineFacet((host) => {
+type RenderedEdit = ReturnType<typeof snapshot>
+type EditIO = {
+  validate?: (tree: string, paths: string[], render?: (pages: string[], css: string) => RenderedEdit) => Promise<RenderedEdit | undefined>
+  persist?: (write: () => Promise<null>) => Promise<null>
+}
+
+export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}) => defineFacet((host) => {
   type Target = Static<typeof EditTarget>
   type Destination = { agentThing: AgentThingId; conversation: ParamsOf<typeof AgentConversation>['conversation'] }
   type EditAction = {
@@ -218,11 +227,11 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
     )
     return {
       validate: async ({ tree, paths, edit }) => {
-        const drafts = listener.value?.drafts
+        const validate = editIO.validate ?? listener.value?.drafts?.validate
         const unavailable = 'Preview is unavailable. Ask the host administrator to check the runtime.'
-        if (!drafts) return { failure: unavailable }
+        if (!validate) return { failure: unavailable }
         try {
-          return await drafts.validate(tree, paths, edit && ((pages, css) =>
+          return await validate(tree, paths, edit && ((pages, css) =>
             snapshot(edit.input, edit.checkpoint, pages, css, edit.design, edit.shared))) ?? {}
         } catch (error) {
           if (error instanceof PreviewCapacity) return { failure: 'Preview is at capacity. Try again later without changing the website.' }
@@ -235,10 +244,13 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         const row = await tx.get(scenes, { pane: binding.identity.pane })
         return row && isDeepStrictEqual(row.binding, binding) ? { scene: row.scene } : {}
       }, ctx),
-      writeScene: ({ binding, scene }, ctx) => self.tx(tx => {
-        tx.put(scenes, { pane: binding.identity.pane, binding, scene })
-        return null
-      }, ctx),
+      writeScene: ({ binding, scene }, ctx) => {
+        const write = () => self.tx(tx => {
+          tx.put(scenes, { pane: binding.identity.pane, binding, scene })
+          return null
+        }, ctx)
+        return editIO.persist ? editIO.persist(write) : write()
+      },
       clearScene: ({ pane }, ctx) => self.tx(tx => { tx.delete(scenes, { pane }); return null }, ctx),
       issue: async ({ person, workspace, thing, site, draft, sessionDraft, checkpoint, target }) => {
         const runtime = listener.value
@@ -576,18 +588,24 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         const input = await modelAt(repo, id, base)
         if (input) return { base, input }
       }
+      function matchingEditRow(row: ReturnType<typeof association>, identity: Static<typeof EditIdentity>, configuredProject: string | undefined) {
+        const revision = row?.revisions?.at(-1)
+        const { pane, widget, checkpoint, version } = identity
+        if (!row?.sessionDraft || !row.id || !row.project || row.project !== configuredProject ||
+            row.checkpoint !== checkpoint || row.rendered !== checkpoint || revision?.record.checkpoint !== checkpoint ||
+            row.pane !== pane || row.widget !== widget || row.editVersion !== version) return
+        return { row, revision, id: row.id, project: row.project }
+      }
       // This is also the server-local authority check for contextual actions.
       // Identity from the browser is only a condition, not proof of visibility or intent.
       async function readEditScene(identity: Static<typeof EditIdentity>, ctx: Parameters<typeof sessions.update>[1]): Promise<Static<typeof EditScene>> {
         if (caller.kind !== 'person' || ctx.principal?.kind !== 'person' || ctx.principal.person !== caller.person) throw denied()
-        const { pane, widget, checkpoint, version } = identity
+        const { pane, widget, version } = identity
         const callerKey = callerKeyOf(caller)
         function bound() {
-          const row = association()
-          if (!row?.sessionDraft || !row.id || !row.project || row.project !== process.env.PI_DOABLE_PROJECT ||
-              row.checkpoint !== checkpoint || row.rendered !== checkpoint || row.pane !== pane ||
-              row.widget !== widget || row.editVersion !== version) throw denied()
-          return { identity, project: row.project, session: workspace, catalog: thing, site: row.id }
+          const current = matchingEditRow(association(), identity, process.env.PI_DOABLE_PROJECT)
+          if (!current || current.row.scenePending) throw denied()
+          return { identity, project: current.project, session: workspace, catalog: thing, site: current.id }
         }
         const binding = bound()
         const checkAccess = async () => {
@@ -637,7 +655,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
                 (shared && await sharedCardRevision(repo, id) !== shared.base)) throw denied()
           }
           const preview = shared ? 'shared Preview' : 'Preview session draft'
-          const replaced = { retryEdit: false, problem: `Edit was replaced independently. Refresh stopped. Open ${preview}.` }
+          const replaced = replacedEdit(preview)
           const surface = async () => {
             if (!widget) return
             const answer = await things.answerOf({ workspace, thing: widget, callerKey: callerKeyOf(caller) }, ctx)
@@ -647,6 +665,8 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             if (ref.newest.value.version !== row.editVersion) return null
             return ref
           }
+          const pending = !shared && row.scenePending && row.pane && widget && row.editVersion && row.rendered === checkpoint
+            ? { pane: row.pane, widget, version: row.editVersion, checkpoint } : undefined
           const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
           // Initial sharing makes a merge commit but can preserve the exact
           // Website tree. Keep the snapshot's original checkpoint label.
@@ -665,18 +685,48 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           const existing = await withDraftLock(repo, async () => {
             await current()
             if (await surface() === null) return replaced
-            if (widget && matches) return { widget, pane: await address() }
+            if (widget && matches && !pending) return { widget, pane: await address() }
           })
           if (existing) return existing
           const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
           const limit = Number.isInteger(configured) && configured > 0 && configured <= 12 ? configured : 12
-          if ((row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: `Edit history limit reached. Open ${preview}.` }
+          if (!pending && (row.editWrites ?? 0) >= limit) return { retryEdit: false, problem: `Edit history limit reached. Open ${preview}.` }
           const design = input.designSystem ? (await theme(repo, input.designSystem)).css : ''
           const paths = routePaths(input)
           const { html, scene, failure } = await gateway.validate({ tree, paths, edit: { input, checkpoint, design, shared: !!shared } }, ctx)
           if (!html) return { retryEdit: true, problem: `${failure ?? 'Edit unavailable.'} Retry Edit or open ${preview}.` }
+          async function saveProjection(identity: Static<typeof EditIdentity>, scene: Static<typeof EditScene>, created: boolean) {
+            const { pane, widget, version } = identity
+            const result = { pane, widget, version, created }
+            try {
+              await gateway.writeScene({ binding: { identity, project, session: workspace, catalog: thing, site: id }, scene }, ctx)
+              await sessions.update(rows => {
+                const current = matchingEditRow(rows.find(r => r.session === workspace), identity, project)
+                if (!current?.row.scenePending || current.id !== id) throw denied()
+                delete current.row.scenePending
+                return rows
+              }, ctx)
+              return result
+            } catch {
+              ctx.abortSignal?.throwIfAborted()
+              return { ...result, problem: sceneProblem, retryEdit: true }
+            }
+          }
           return withDraftLock(repo, async () => {
             await current()
+            if (pending) {
+              // Backfill only the exact acknowledged, still-current Widget
+              // version, from verified source. Never read Widget HTML or write
+              // a Widget version here (including when history is at its cap).
+              const scope = await things.answerOf({ workspace, thing: pending.pane, callerKey: callerKeyOf(caller) }, ctx)
+              if (scope?.depth !== 0 || scope.kind !== EditPane.name || !scope.ticks.includes('read')) throw denied()
+              const current = matchingEditRow(association(), pending, process.env.PI_DOABLE_PROJECT)
+              if (!current?.row.scenePending || current.id !== id) throw denied()
+              if (await surface() === null) return replaced
+              if (!scene) return { pane: pending.pane, widget: pending.widget, problem: sceneProblem, retryEdit: true }
+              const result = await saveProjection(pending, scene, false)
+              return await surface() === null ? replaced : result
+            }
             // Charge before the external write. Cancellation or lost
             // acknowledgement must not give the budget back.
             await sessions.update(rows => {
@@ -700,22 +750,22 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             if (target && await surface() === null) return replaced
             const version = target ? await target.writeVersion!({ html }, ctx) : 1
             const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit snapshot', input: { html } }, ctx)).thing
-            // Prepared only after the Widget write. A read won't expose it until
-            // the exact binding commits; any interrupted write fails closed.
-            if (scene) await gateway.writeScene({
-              binding: { identity: { pane, widget: saved, version, checkpoint }, project, session: workspace, catalog: thing, site: id },
-              scene,
-            }, ctx)
-            else await gateway.clearScene({ pane }, ctx)
+            // Record the acknowledged Widget before attempting scene storage.
+            // This is bookkeeping for an already-authorized native write even
+            // if the caller disconnects. Never advertise a pending scene.
             await sessions.update(rows => {
               const r = rows.find(r => r.session === workspace)
               if (!r || r.id !== id || r.checkpoint !== row.checkpoint || r.pane !== pane || r.project !== project) throw denied()
               r.widget = saved
               r.editVersion = version
               r.rendered = checkpoint
+              if (scene) r.scenePending = true
+              else delete r.scenePending
               return rows
-            }, ctx)
-            return { widget: saved, created: !widget, pane }
+            }, BACKGROUND_CONTEXT)
+            if (scene) return saveProjection({ pane, widget: saved, version, checkpoint }, scene, !widget)
+            await gateway.clearScene({ pane }, ctx).catch(() => undefined)
+            return { widget: saved, created: !widget, pane, version }
           })
         })
       }
@@ -725,16 +775,12 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
       async function editTarget(target: Target, ctx: Parameters<typeof sessions.update>[1]) {
         const { identity, route, key, purpose } = target
         const scene = await readEditScene(identity, ctx)
-        const row = association()
-        const revision = row?.revisions?.at(-1)
-        if (!row?.id || !row.sessionDraft || !row.project || row.project !== process.env.PI_DOABLE_PROJECT ||
-            row.checkpoint !== identity.checkpoint || row.rendered !== identity.checkpoint ||
-            row.pane !== identity.pane || row.widget !== identity.widget || row.editVersion !== identity.version ||
-            revision?.record.checkpoint !== identity.checkpoint) throw denied()
+        const current = matchingEditRow(association(), identity, process.env.PI_DOABLE_PROJECT)
+        if (!current || current.row.scenePending) throw denied()
         const pages = scene.pages.filter(page => page.route === route)
         if (pages.length !== 1) throw denied()
-        const input = revision.input
-        const scope = { id: row.id, project: row.project, input }
+        const input = current.revision.input
+        const scope = { id: current.id, project: current.project, input }
         if (purpose === 'text') {
           const matches = pages[0].nodes.flatMap(node => node.tag === 'text' && node.field?.key === key
             ? [{ field: node.field, text: node.text }] : [])
@@ -1306,7 +1352,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         draftVersion: () => self.derive([sessions.value], ([rows]) => {
           const row = rows.find(r => r.session === workspace)
           if (caller.kind !== 'person' || !row) return ''
-          return row.widget || row.sessionDraft ? `${row.revisions?.length}:${row.editVersion}:${!!row.pane}:${!!row.checkpoint}` : ''
+          return row.widget || row.sessionDraft ? `${row.revisions?.length}:${row.editVersion}:${!!row.pane}:${!!row.checkpoint}:${!!row.scenePending}` : ''
         }),
         privateReady: () => self.derive([sessions.value], ([rows]) =>
           rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && draftBelongsToSessionOrPerson(row, caller.person))),
@@ -1353,10 +1399,17 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
               const scope = await things.answerOf({ workspace, thing, callerKey: callerKeyOf(caller) }, ctx)
               if (scope?.depth !== 0 || scope.kind !== (thing === row.widget ? WidgetKind.name : EditPane.name) || !scope.ticks.includes('read')) return
             }
-            return { edit: {
-              widget: row.widget, pane: row.pane,
-              ...(row.rendered === row.checkpoint && { version: row.editVersion }),
-            } }
+            const surface = { widget: row.widget, pane: row.pane }
+            if (row.rendered !== row.checkpoint) return { edit: surface }
+            if (row.scenePending) {
+              const widget = await ctx.get(WidgetKind.contract, { workspace, thing: row.widget as WidgetId }).catch(() => undefined)
+              const newest = widget?.newest?.value.version
+              if (newest === undefined) return
+              return { edit: { ...surface, ...(newest === row.editVersion
+                ? { problem: sceneProblem, retryEdit: true }
+                : replacedEdit('Preview session draft')) } }
+            }
+            return { edit: { ...surface, version: row.editVersion } }
           }
           if (row?.checkpoint) {
             const project = process.env.PI_DOABLE_PROJECT as WorkspaceId

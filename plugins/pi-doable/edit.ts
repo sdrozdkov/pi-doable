@@ -3,7 +3,10 @@ import { WIDGET_BYTES_MAX } from '@earendil-works/pi-roam/v1/html-widgets'
 import { checkValue, type Static } from '@earendil-works/pi-roam/v1'
 import type { Generation } from './contract.ts'
 import { blocks, fields } from './selection.ts'
-import { EditScene, EditSvg, type EditBlock, type EditNode } from './edit-scene-contract.ts'
+import {
+  EDIT_CLASSES, EDIT_HTML_TAGS, EDIT_INERT_ROLES, EDIT_SVG_PROPS, EDIT_SVG_SHAPES,
+  EditScene, EditSvg, type EditBlock, type EditNode,
+} from './edit-scene-contract.ts'
 import { secret } from './publish.ts'
 import { generatedStyles, routePaths } from './compose.ts'
 
@@ -17,14 +20,11 @@ const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 
 // The only tree the Widget or React may see. Never serialize or reuse a parsed node.
 type Node = Exclude<EditNode, { tag: 'text' }>
-const tags = new Set<Node['tag']>([
-  'main', 'nav', 'a', 'header', 'h1', 'h2', 'h3', 'p', 'div', 'article', 'section', 'ol', 'li', 'strong',
-])
-const roles = new Set(['form', 'label', 'input', 'button', 'details', 'summary'] as const)
-const classes = new Set(['brand-surface', 'brand-mark', 'hero', 'brand-action', 'cards', 'signup'] as const)
-type Shape = 'circle' | 'polygon' | 'path' | 'ellipse'
-const shapes = new Set<Shape>(['circle', 'polygon', 'path', 'ellipse'])
-const svgKeys = ['cx', 'cy', 'r', 'opacity', 'points', 'd', 'rx', 'ry', 'fill', 'stroke'] as const
+const tags = new Set<string>(EDIT_HTML_TAGS)
+const roles = new Set<string>(EDIT_INERT_ROLES)
+const classes = new Set<string>(EDIT_CLASSES)
+const shapes = new Set<string>(EDIT_SVG_SHAPES)
+type Shape = typeof EDIT_SVG_SHAPES[number]
 const maxNodes = 5000
 
 function projectPage(main: Element, input: Input, route: string, index: number) {
@@ -44,11 +44,12 @@ function projectPage(main: Element, input: Input, route: string, index: number) 
       const at = add(node)
       for (const child of el.children) {
         if (DomUtils.isText(child) && !child.data.trim()) continue
-        if (!DomUtils.isTag(child) || !shapes.has(child.name as Shape) || child.children.length)
+        if (!DomUtils.isTag(child) || !shapes.has(child.name) || child.children.length)
           unsupported()
-        if (Object.keys(child.attribs).some(key => !svgKeys.includes(key as typeof svgKeys[number])) ||
+        if (Object.keys(child.attribs).some(key => !EDIT_SVG_PROPS.includes(key as typeof EDIT_SVG_PROPS[number])) ||
             checkValue(EditSvg, child.attribs)) unsupported()
-        const svg = Object.fromEntries(svgKeys.filter(key => Object.hasOwn(child.attribs, key)).map(key => [key, child.attribs[key]]))
+        const svg = Object.fromEntries(EDIT_SVG_PROPS.filter(key => Object.hasOwn(child.attribs, key))
+          .map(key => [key, child.attribs[key]])) as Static<typeof EditSvg>
         node.children.push(add({ tag: child.name as Shape, children: [], svg }))
       }
       return at
@@ -175,7 +176,7 @@ function widgetMarkup(nodes: EditNode[], at = 0): string {
   const n = nodes[at]
   if (n.tag === 'text') return escape(n.text)
   if (n.svg) {
-    const attrs = svgKeys.flatMap(key => n.svg?.[key] !== undefined ? [` ${key}="${n.svg[key]}"`] : []).join('')
+    const attrs = EDIT_SVG_PROPS.flatMap(key => n.svg?.[key] !== undefined ? [` ${key}="${n.svg[key]}"`] : []).join('')
     return `<${n.tag}${attrs}/>`
   }
   const role = n.node ? ` data-node="${n.node}"` : ''
