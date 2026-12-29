@@ -1,10 +1,11 @@
 import { createElement, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as KeyEvent, MouseEvent as ClickEvent, ReactNode } from 'react'
-import type { Static } from '@earendil-works/pi-roam/v1'
+import { PluginError, type Static } from '@earendil-works/pi-roam/v1'
 import { createPortal, ErrorLine, useAction, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
 import { EDIT_CLASSES, EDIT_INERT_ROLES, EDIT_SVG_PROPS, EDIT_SVG_SHAPES, EDIT_TAGS,
   type Catalog, type EditIdentity, type EditScene } from './contract.ts'
 import styles from './contextual-edit.module.css'
+import { layoutEditPage, placeEditControl } from './edit-layout.ts'
 
 type Hold = ThingViewProps<typeof Catalog>['held']
 type Identity = Static<typeof EditIdentity>
@@ -75,21 +76,22 @@ function runHit(el: HTMLElement, x: number, y: number) {
 }
 
 let fontID = 0
-export function ContextualEdit({ held, identity, location, projected, checking, problem, retryEdit, history, fallback, refreshed }: {
-  held: Hold; identity?: Identity; location: Location; projected: boolean; checking: boolean; problem?: string; retryEdit?: boolean; history: () => void; fallback: ReactNode; refreshed: () => void
+export function ContextualEdit({ held, identity, location, projected, checking, checkpoint, snapshotVersion, problem, retryEdit, history, fallback, focusFallback, refreshed }: {
+  held: Hold; identity?: Identity; location: Location; projected: boolean; checking: boolean; checkpoint?: string; snapshotVersion?: number; problem?: string; retryEdit?: boolean; focusFallback: () => void; history: () => void; fallback: ReactNode; refreshed: () => void
 }) {
   const read = useAction(held)
   const act = useAction(held)
   const api = held.can.editDraft
   const [loaded, setLoaded] = useState<Snapshot>()
-  const [failed, setFailed] = useState<Identity>()
+  const [failed, setFailed] = useState<{identity:Identity;retry:boolean}>()
+  const [readAttempt, tryRead] = useState(0)
   const [active, setActive] = useState<Active>()
   const activeRef = useRef<Active>(undefined)
   const [ready, setReady] = useState<Ready>()
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [recovery, setRecovery] = useState<{problem:string; retry: boolean}>()
+  const [recovery, setRecovery] = useState<{problem:string;retry:boolean;checkpoint:string;version:number}>()
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
   const [route, setRoute] = useState(location.route)
@@ -108,25 +110,33 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
   useEffect(() => {
     if (!api || !identity) return
     let current = true
-    void read.overlap(ctx => api.editScene(identity, ctx)).then(result => {
+    void read.overlap(async ctx => {
+      try { return {scene:await api.editScene(identity, ctx)} }
+      catch (error) {
+        if (error instanceof PluginError && error.code === 'doable.sites.edit-scene-retry') return {retry:true}
+        throw error
+      }
+    }).then(result => {
       if (!current) return
-      if (result.kind === 'done') { setLoaded({identity,scene:result.value}); setFailed(undefined); setRecovery(undefined) }
-      else setFailed(identity)
+      if (result.kind === 'done' && result.value.scene) {
+        setLoaded({identity,scene:result.value.scene}); setFailed(undefined); setRecovery(undefined)
+      } else setFailed({identity,retry:result.kind === 'done' && result.value.retry === true})
     })
     return () => { current = false }
-  }, [api?.editScene, identity?.version, identity?.checkpoint, identity?.widget, identity?.pane, read.overlap])
+  }, [api?.editScene, identity?.version, identity?.checkpoint, identity?.widget, identity?.pane, readAttempt, read.overlap])
   useLayoutEffect(() => () => {
     activeRef.current = undefined
     window.clearTimeout(tap.current?.timer)
   }, [])
 
   const shown = active?.snapshot ?? loaded
-  const verified = !!shown && same(shown.identity,identity) && (!failed || !same(failed,identity)) && !!api
+  const readFailure = failed && same(failed.identity,identity) ? failed : undefined
+  const verified = !!shown && same(shown.identity,identity) && !readFailure && !!api
   const page = shown?.scene.pages.find(p => p.route === route) ?? shown?.scene.pages[0]
   // Keep the old scene only to show an in-progress edit that has become
   // invalid. Everyone else sees the native, authorized read-only Widget.
   const showPage = !!page && (!!active || verified)
-  const loading = projected && (checking || (!!identity && !verified && !same(identity,failed)))
+  const loading = projected && (checking || (!!identity && !verified && !readFailure))
   const canAct = verified && !active
 
   useLayoutEffect(() => {
@@ -158,17 +168,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
   useLayoutEffect(() => {
     const el = site.current, view = scroller.current, paperEl = paper.current
     if (!showPage || !shadow || !el || !view || !paperEl) return
-    function layout() {
-      if (!el || !view || !paperEl) return
-      const available = view.clientWidth, width = Number(size) || available
-      if (!width) return
-      const scale = Math.min(1, available/width)
-      el.style.width = `${width}px`
-      el.style.transform = `scale(${scale})`
-      el.style.setProperty('--height',`${view.clientHeight/scale}px`)
-      paperEl.style.width = `${width*scale}px`
-      paperEl.style.height = `${Math.ceil(el.offsetHeight*scale)}px`
-    }
+    const layout = () => layoutEditPage(view,paperEl,el,size)
     layout()
     const observe = new ResizeObserver(layout)
     observe.observe(view); observe.observe(el)
@@ -189,7 +189,8 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
       const {el} = previousFocus.current
       previousFocus.current = undefined
       if (el.isConnected) el.focus({preventScroll:true})
-      else scroller.current?.focus({preventScroll:true})
+      else if (scroller.current) scroller.current.focus({preventScroll:true})
+      else focusFallback()
     }
   }, [active])
   useLayoutEffect(() => {
@@ -208,20 +209,8 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
     const vv = window.visualViewport
     function position() {
       if (!base || !box || !active || !view) return
-      const pane = base.getBoundingClientRect(), canvas = view.getBoundingClientRect()
-      const edgeLeft = Math.max(canvas.left, vv?.offsetLeft ?? 0) + 8
-      const edgeTop = Math.max(canvas.top, vv?.offsetTop ?? 0) + 8
-      const edgeRight = Math.min(canvas.right,(vv?.offsetLeft ?? 0) + (vv?.width ?? window.innerWidth)) - 8
-      const edgeBottom = Math.min(canvas.bottom,(vv?.offsetTop ?? 0) + (vv?.height ?? window.innerHeight)) - 8
-      box.style.maxWidth = `${Math.max(0,edgeRight-edgeLeft)}px`
-      box.style.maxHeight = `${Math.max(0,edgeBottom-edgeTop)}px`
-      const rect = (active.mode === 'text' ? input.current : active.anchor.el)?.getBoundingClientRect()
-      if (!rect) return
-      const x = active.mode === 'prompt' ? rect.left+active.anchor.dx : rect.right-box.offsetWidth
-      const y = active.mode === 'prompt' ? rect.top+active.anchor.dy : rect.bottom
-      const left = Math.max(edgeLeft, Math.min(x,edgeRight-box.offsetWidth))
-      const top = Math.max(edgeTop,Math.min(y+6 + box.offsetHeight <= edgeBottom ? y+6 : y-box.offsetHeight-6,edgeBottom-box.offsetHeight))
-      box.style.left = `${left-pane.left}px`; box.style.top = `${top-pane.top}px`
+      const where = active.mode === 'text' ? input.current : active.anchor.el
+      if (where) placeEditControl(base,view,box,where,active.mode === 'prompt' ? active.anchor : undefined)
     }
     position()
     const observe = new ResizeObserver(position)
@@ -271,7 +260,8 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
       if (result.kind === 'done') {
         dismiss()
         const problem = result.value.edit?.problem
-        if (problem) setRecovery({problem,retry:result.value.edit?.retryEdit === true})
+        if (problem) setRecovery({problem,retry:result.value.edit?.retryEdit === true,checkpoint:result.value.checkpoint,
+          version:result.value.edit?.version ?? opened.snapshot.identity.version})
         setNotice(result.value.previewProblem ? 'Checkpoint saved. Reopen Preview to refresh.' : 'Text saved.')
         refreshed()
         return
@@ -388,7 +378,8 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
   }
   const stale = !verified && !!shown
   const locked = !ready || !verified || pending || !draft.trim() || draft === active?.browserField?.value
-  const repair = problem ? {problem,retry:retryEdit === true} : recovery
+  const repair = problem ? {problem,retry:retryEdit === true} :
+    recovery?.checkpoint === checkpoint && recovery?.version === snapshotVersion ? recovery : undefined
   const staleInput = stale && active ? 'Draft changed. Cancel to see the current version.' : undefined
   return <>
     <div className={styles.tools}>
@@ -410,9 +401,17 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
       {repair.retry && <small>Ask Pi to Retry Edit for the saved Checkpoint. Do not repeat the edit.</small>}
     </div>}
     {!showPage ? loading ? <small role="status">Opening Edit…</small> : <>
-      {projected && <small className={styles.recovery} role="status">{failed && same(failed,identity) ?
-        'This snapshot has no accessible Edit scene. Open Preview from the sidebar.' :
-        'Edit is not current. Open Preview to see the current draft.'}</small>}
+      {projected && <div className={styles.recovery} role="status">
+        {readFailure?.retry ? <>
+          <ErrorLine text="Could not load the current Edit scene. Preview is still available from the sidebar." />
+          <button type="button" onClick={event=>{
+            if (!event.isTrusted || !same(readFailure.identity,identity)) return
+            focusFallback(); setFailed(undefined); tryRead(n=>n+1)
+          }}>Retry loading Edit</button>
+        </> : <small>{readFailure ?
+          'This snapshot has no accessible Edit scene. Open Preview from the sidebar.' :
+          'Edit is not current. Open Preview to see the current draft.'}</small>}
+      </div>}
       {fallback}
     </> :
       <div className={styles.stage} ref={stage}>
@@ -425,7 +424,7 @@ export function ContextualEdit({ held, identity, location, projected, checking, 
         {active && (active.mode === 'prompt' ?
           <div className={styles.prompt} ref={controls} role="dialog" aria-label="Ask Pi" onKeyDown={keys}>
             <div className={styles.promptTop}>
-              <strong title={`${active.route} · ${ready?.label ?? active.target.label}`}>{active.route} · {ready?.label ?? active.target.label}</strong>
+              <strong><span>{active.route}</span>{' · '}<span>{ready?.label ?? active.target.label}</span></strong>
               <button type="button" aria-label="Dismiss prompt" onClick={() => dismiss()} disabled={pending}>×</button>
             </div>
             <small>{ready?.recipient ?? 'Pi · this Website session’s main chat'}</small>

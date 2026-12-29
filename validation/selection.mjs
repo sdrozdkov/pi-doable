@@ -251,6 +251,21 @@ export async function selection(fixture) {
   assert.deepEqual(await transcript(),initialTranscript)
   console.log('PASS phone tap cleanly cancels and saves; long-press targets row; edge prompt stays in view')
 
+  const guide = fixture.river.pages[1], group = guide.sections[0], item = group.items[0]
+  const longLabel = `${group.id} · ${item.id}`
+  await phone.getByRole('combobox',{name:'Route'}).selectOption('/'+guide.slug)
+  const longCard = phone.getByRole('article',{name:longLabel,exact:true})
+  await longCard.tap({position:{x:8,y:8}})
+  const longPrompt = ask(phone)
+  const completeTarget = longPrompt.getByText(`/${guide.slug} · ${longLabel}`,{exact:true})
+  assert.ok(await completeTarget.evaluate(el=>{
+    const label = el.getBoundingClientRect(), range = document.createRange()
+    range.selectNodeContents(el)
+    return [...range.getClientRects()].every(r=>r.left>=label.left-1 && r.right<=label.right+1)
+  }), 'The whole route and element label must be readable at phone width')
+  await longPrompt.getByRole('button',{name:'Dismiss prompt'}).tap()
+  await phone.getByRole('combobox',{name:'Route'}).selectOption('/')
+
   await phone.getByRole('button',{name:'History',exact:true}).tap()
   await phone.locator('[data-html-widgets-view="3"] iframe').waitFor()
   await phone.locator('[data-html-widgets-older]').tap()
@@ -395,6 +410,7 @@ export async function selection(fixture) {
   await phone.getByRole('button',{name:'Cancel text edit'}).tap()
   await phone.locator('[data-html-widgets-view="6"] iframe').waitFor()
   await phone.getByText('Read-only snapshot',{exact:true}).waitFor()
+  await focused(phone)
   assert.equal(await phone.getByRole('textbox').count(),0)
   assert.deepEqual(await transcript(),endTranscript)
   assert.equal((await current()).checkpoint,undefined)

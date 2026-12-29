@@ -41,9 +41,14 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
       { id: 'sources', title: 'Headwaters', text: process.env.GENERATION === 'edit-selection' ? 'Compare coastal habitats.' : 'Trace seasonal snowmelt.' },
     ] },
   ] }
-  if (process.env.GENERATION === 'edit-selection') river.pages[0].sections.push({
-    kind:'faq', id:'notes', heading:'Notes', items:['first','second'].map(id=>({id,title:'Field note',text:'Identical note.'})),
-  })
+  if (process.env.GENERATION === 'edit-selection') {
+    river.pages[0].sections.push({kind:'faq', id:'notes', heading:'Notes',
+      items:['first','second'].map(id=>({id,title:'Field note',text:'Identical note.'}))})
+    river.pages.push({slug:'watershed-field-guides-for-spring-and-autumn-trail-keepers',title:'Field guide',sections:[{
+      kind:'cards',id:'reference-material-for-volunteer-field-guide-coordinators',heading:'Reference material',
+      items:[{id:'mapping-stations-and-observation-records',title:'Field records',text:'Bring your field records.'}],
+    }]})
+  }
   const worker = where => ({ kind: 'worker', session: sessionOf(where) })
   const current = () => call(session, 'sessionInfo', undefined, worker(session))
   const unbound = await current()
@@ -66,7 +71,9 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
   if (process.env.GENERATION === 'edit-limits') return (await import('./edit-session.mjs')).limits(fixture)
   if (process.env.GENERATION === 'edit-cost') return (await import('./edit-session.mjs')).cost(fixture)
   if (process.env.GENERATION === 'edit') {
-    river.pages[0].sections[0].items.push(...Array.from({ length: 14 }, (_, i) => ({
+    river.pages[0].sections.push({id:'afternoon',kind:'schedule',heading:'Afternoon field sessions',
+      items:Array.from({length:18},(_,i)=>({id:'field-'+i,title:'14:' + String(i).padStart(2,'0'),text:'Watershed briefing '+(i+1)}))})
+    river.pages[0].sections[0].items.push(...Array.from({ length: 18 }, (_, i) => ({
       id:'session-' + i, title:'11:' + String(i).padStart(2,'0'), text:'Research briefing ' + (i+1),
     })))
   }
@@ -133,8 +140,9 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
     await frame.getByText('Morning talks').waitFor()
     await frame.getByRole('button', {name:'768'}).click()
     assert.equal(await frame.locator('main').evaluate(el => el.offsetWidth),768)
-    await frame.getByLabel('Page snapshot').evaluate(el=>el.scrollTop=32)
-    assert.equal(await frame.getByLabel('Page snapshot').evaluate(el=>el.scrollTop),32)
+    const viewport = frame.getByLabel('Page snapshot')
+    const scroll = await viewport.evaluate(el=>{el.scrollTop=32;return {top:el.scrollTop,scrollHeight:el.scrollHeight,height:el.clientHeight}})
+    assert.equal(scroll.top,32,`Scaled agenda should truly overflow: ${JSON.stringify(scroll)}`)
     console.log('PASS routes and keyboard widths')
     const edited = Date.now()
     await prompt.fill('Stack the hero, change heading to River Week and add Visit.')
@@ -195,7 +203,8 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
     await editorPage.getByRole('button',{name:'Close Edit',exact:true}).click()
     await frame.waitFor({state:'hidden'})
     const fallback = await options(editorPage)
-    await fallback.getByRole('button',{name:'Preview session draft'}).waitFor()
+    // The same sidebar control already opened Preview in the geometry pass.
+    await fallback.getByRole('button',{name:'Resume session draft preview',exact:true}).waitFor()
     editorPage.once('dialog', dialog => dialog.accept())
     await editorPage.getByRole('button',{name:'Share first draft'}).click()
     await editorPage.getByRole('button',{name:'Share first draft'}).waitFor({state:'hidden'})

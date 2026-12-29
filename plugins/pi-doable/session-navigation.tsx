@@ -4,7 +4,7 @@ import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { idOf, type WorkspaceId } from '@earendil-works/pi-roam/v1'
 import { WidgetKind, WidgetView, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { HostedView, useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
 import { EditPane, Catalog, type WebsiteSession, type SessionInfo, type Card } from './contract.ts'
@@ -170,6 +170,7 @@ export function SessionEdit(pane: Pane) {
 function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
   const { workspace, held, info } = session
   const { route } = pane
+  const paneRoot = useRef<HTMLElement>(null)
   const edit = info.edit
   const widget = edit?.pane === pane.thing ? edit.widget as WidgetId | undefined : undefined
   const latest = useThing(WidgetKind, workspace, widget, ['newest'])
@@ -180,13 +181,15 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
   if (!pane.held.can.read || !widget) return <>Edit unavailable. Check the sidebar for Preview.</>
   const identity = projected && latest.kind === 'ready' && edit?.version === latest.held.data.newest.version && info.checkpoint ?
     {pane:pane.thing, widget, version:edit.version, checkpoint:info.checkpoint} : undefined
+  const acknowledged = edit?.version
+  const knownVersion = latest.kind === 'ready' && latest.held.data.newest.version === acknowledged ? acknowledged : undefined
   const native = (historyRoute: boolean) => <HostedView target={{kind:'thing', workspace, thing:widget}} view={WidgetView}
     piece={prefix ? route.inner.slice(1) : route.inner} onPiece={(piece, how) => {
       const next = historyRoute || projected ? ['history',...piece] : piece
       if (how === 'push') route.go('',next)
       else route.replace('',next)
     }} />
-  return <section aria-label="Website Edit" className={styles.editPane}>
+  return <section aria-label="Website Edit" tabIndex={-1} ref={paneRoot} className={styles.editPane}>
     {history ? <>
       <div className={editStyles.tools}>
         <small>{projected ? 'History · read-only' : 'Read-only snapshot'}</small>
@@ -194,8 +197,10 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
       </div>
       {native(history)}
     </> : <ContextualEdit key={widget} held={held} identity={identity} location={location} projected={projected}
-      checking={projected && !!edit?.version && latest.kind === 'loading'} problem={edit?.problem} retryEdit={edit?.retryEdit}
-      history={() => route.go('',['history'])} refreshed={refreshWebsites} fallback={native(false)} />}
+      checking={projected && !!edit?.version && latest.kind === 'loading'} checkpoint={info.checkpoint} snapshotVersion={knownVersion}
+      problem={knownVersion && projected ? edit?.problem : undefined} retryEdit={edit?.retryEdit}
+      history={() => route.go('',['history'])} refreshed={refreshWebsites} fallback={native(false)}
+      focusFallback={() => paneRoot.current?.focus({preventScroll:true})} />}
   </section>
 }
 

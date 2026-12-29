@@ -17,7 +17,8 @@
 }
 .prompt { width:300px; padding:8px 9px 9px; }
 .promptTop, .promptInput { display:flex; align-items:center; gap:5px; }
-.promptTop strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.promptTop { align-items:flex-start; }
+.promptTop strong { white-space:normal; overflow-wrap:anywhere; min-width:0; }
 .promptTop button { margin-inline-start:auto; }
 .prompt small { color:var(--semantic-color-text-secondary); font-size:12px; }
 .promptInput { align-items:flex-end; margin-top:7px; }
@@ -31,6 +32,7 @@
 .prompt :focus-visible, .inlineActions :focus-visible { outline:2px solid var(--semantic-color-focus-ring); outline-offset:1px; }
 .inlineActions { display:flex; align-items:center; gap:4px; padding:3px; }
 .inlineActions small { max-width:18ch; padding:3px; }
+.recovery button { font:inherit; color:inherit; cursor:pointer; }
 .recovery { display:block; flex:none; padding:4px 8px; color:var(--semantic-color-text-secondary); overflow-wrap:anywhere; }
 .visuallyHidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(100%); }
 @media (pointer:coarse) {
