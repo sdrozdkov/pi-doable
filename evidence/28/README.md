@@ -71,6 +71,10 @@ The captures and measurements above remain from their original revisions. To che
 - `edit-limits`: check the same slot on both widths after failed rendering. Require a positive retry flag for the oversized render error. At the terminal cap the pane directs readers to Preview without suggesting Retry.
 - `bindings`: dismiss and reopen the 375 px drawer after sharing. The rail can still appear visible while sliding out, so wait for dismissal before reopening it. Tap the named Website, remove only the Session binding and check that the Personal binding remains.
 
+### Direct-entry timing control
+
+Run `node validation/disclosure-control.mjs` to check the assertion itself in Chromium. It must reject each warning delayed by 500 ms and a sibling button or link outside the notice, and accept both timely warnings without actions. Then run `GENERATION=edit-limits sh validation/catalog.sh` for the actual host: on both widths the replay samples both warnings concurrently as soon as Playwright observes the textbox, without waiting for either warning. This checks observed input availability, not frame-by-frame rendering.
+
 ## Boundaries
 
 - The `pane` is a session-local native thing; it has no source, permissions to operate on the draft, or mutable target of its own. The session catalog resolves the binding; Pi’s `HostedView` renders `widget` with native history. The raw Widget (new name **Edit snapshot**) still opens by reference, without the toolbar. On older sessions ask Pi to open Edit to acquire the wrapper. A retryable rendering problem is retried via **Retry Edit** in conversation, not by mounting the pane or interacting with a pick.
