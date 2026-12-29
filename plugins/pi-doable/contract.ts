@@ -3,7 +3,7 @@ import {
   arr,
   lit,
   union,
-  PersonId,
+  PersonId, ThingId,
   WorkspaceId,
   bool,
   opt,
@@ -20,6 +20,7 @@ import { websites } from './plugin.ts'
 
 export const messages = websites.messages({
   en: {
+    edit: 'Edit',
     publish: 'Publish to staging',
     routeMismatch: 'Live route mismatch: no release history for this target.',
     production: 'Publish to local production',
@@ -189,7 +190,7 @@ export const Restoration = obj(restoreFields)
 export const revisionFields = { id: title, base: title, request: title, summary: paragraph, input: RevisionInput }
 export const Revision = obj(revisionFields)
 export const SessionBase = obj({ id: title, base: title })
-export const EditResult = obj({ widget: opt(str()), problem: opt(str()), retryEdit: opt(bool()), created: opt(bool()) })
+export const EditResult = obj({ pane: opt(ThingId), version: opt(num()), widget: opt(ThingId), problem: opt(str()), retryEdit: opt(bool()), created: opt(bool()) })
 export const Checkpoint = obj({ superseded: opt(bool()), previewProblem: opt(str()), retryPreview: opt(bool()), edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: union([WorkspaceId, lit('person')]), summary: str() })
 export const FailedEdit = obj({ input: RevisionInput, request: title, attempts: num(), remaining: num() })
 export const Composition = obj({ failed: opt(FailedEdit), input: RevisionInput, history: arr(Checkpoint) })
@@ -338,3 +339,10 @@ export const Catalog = websites.thing('catalog', {
   },
 })
 export const CatalogView = websites.view('catalog')
+
+// An address in the session, not a grant. Only the catalog binds a Widget.
+export const EditPane = websites.thing('edit', {
+  version: 1, make: { atLeast: editor }, placeAtLeast: editor,
+  methods: {}, ticks: { read: { label: messages.message('edit'), gives: [], atLeast: viewer } },
+})
+export const EditView = websites.view('edit')

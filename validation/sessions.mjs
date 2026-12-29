@@ -1,3 +1,4 @@
+import { sidebar } from './session-options.mjs'
 import { existingWebsite, openWebsite, refreshCatalog } from './navigation.mjs'
 import assert from 'node:assert/strict'
 
@@ -148,7 +149,7 @@ export async function websiteSessions({ page, url, restart, renameFirst }) {
   const button = await entry.boundingBox()
   console.log('Desktop split', { left, right, before: before.x, button })
   assert(right < before.x && right - left < 375)
-  assert(button.width > 0 && button.x >= left && button.x + button.width <= right)
+  assert(button.width > 0 && button.x >= 0 && button.x + button.width <= left)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1280)
   await entry.click()
   await edit.waitFor()
@@ -228,6 +229,8 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   await link.click()
   // Resume checks the association asynchronously before navigating.
   const bound = page.getByRole('button', { name: 'Website: Studio · studio', exact:true })
+  await page.waitForURL(url => url.href.includes(first))
+  await sidebar(page)
   await bound.waitFor()
   const original = page.url()
   assert(original.includes(first), 'Saved route must identify the resumed session')
@@ -254,6 +257,7 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
     assert.equal((await ref.sessionInfo(c)).id, 'studio')
   }, ctx, { principal: { kind: 'worker', session: sessionOf(first) } })
   await page.goto(original)
+  await sidebar(page)
   await page.getByRole('button', { name: 'Website: Studio · studio', exact: true }).click()
   await page.getByRole('button', { name: 'Edit personal draft', exact: true }).waitFor()
   await page.getByRole('button', { name: 'All websites', exact: true }).waitFor()
@@ -261,9 +265,12 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   assert(await offer.isVisible(), 'offer the selected Website sessions without another search')
   await capture(page, 'offer-375')
   await offer.click()
-  await page.getByRole('button', { name: 'Second concept' }).click()
+  await page.getByRole('button', { name: 'Second concept', exact:true }).click()
+  await page.waitForURL(url => url.href.includes(gallery))
+  await sidebar(page)
   await page.getByRole('button', { name: 'Website: Gallery · studio-two' }).waitFor()
   await page.goto(original)
+  await sidebar(page)
   await page.getByRole('button', { name: 'Website: Studio · studio', exact: true }).click()
   await page.getByRole('button', { name: 'Edit personal draft', exact: true }).click()
   assert.equal(await page.getByLabel('Headline', { exact: true }).inputValue(), 'Private idea')
@@ -283,6 +290,7 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
     assert.equal(ref.suggest, undefined)
   })
   await page.goto(original)
+  await sidebar(page)
   await page.getByRole('button', { name: 'Website: Studio · studio', exact: true }).click()
   const query = page.getByLabel('Search websites')
   await page.getByRole('button', { name: 'All websites', exact: true }).waitFor()
@@ -296,6 +304,7 @@ export async function collaboration({ sessionOf, page, url, member, editor, serv
   await refreshCatalog(page, button => button.click())
   assert(await galleryHeading.isVisible(), 'Refresh must keep Gallery after switching from bound Studio')
   await page.goto(original)
+  await sidebar(page)
   await bound.click()
   await page.getByRole('heading', { name: 'Studio', exact: true }).waitFor()
   console.log('PASS Refresh keeps Gallery; re-entering the bound session resumes Studio')

@@ -2,11 +2,12 @@ import { type RailModel, RailRowView } from '@earendil-works/pi-roam/v1/web/codi
 import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { idOf, type WorkspaceId } from '@earendil-works/pi-roam/v1'
-import { useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
+import { WidgetKind, WidgetView, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
+import { HostedView, useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
 import { useEffect, useLayoutEffect, useRef, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
-import { Catalog, type WebsiteSession, type SessionInfo, type Selection, type Card } from './contract.ts'
+import { EditPane, Catalog, type WebsiteSession, type SessionInfo, type Selection, type Card } from './contract.ts'
 import { DraftPreview } from './draft-preview.tsx'
 import { mayLeave } from './leave-guard.ts'
 import styles from './catalog.module.css'
@@ -55,17 +56,18 @@ export function SessionDisclosure() {
     generated content and retained Widget versions. Session writers may replace Edit; access to history can outlast membership changes. Don’t include secrets or private material.</span>
 }
 
-export function SessionHint({ workspace }: { workspace: WorkspaceId }) {
+type Surface = { rail?: boolean; pane?: ThingViewProps<typeof EditPane, readonly [], string> }
+export function SessionHint({ workspace, pane, rail }: { workspace: WorkspaceId } & Surface) {
   const list = useThings(workspace, { kind: Catalog })
   const row = list.kind === 'ready' ? list.rows.at(-1) : undefined
   const thing = row && idOf(Catalog, row)
   const hold = useThing(Catalog, workspace, thing, [])
   return hold.kind === 'ready' && thing ? (
-    <Hint key={workspace} held={hold.held} workspace={workspace} thing={thing} />
-  ) : list.kind === 'ready' && !row ? null : <SessionDisclosure />
+    <Hint rail={rail} pane={pane} key={workspace} held={hold.held} workspace={workspace} thing={thing} />
+  ) : rail || (list.kind === 'ready' && !row) ? null : <SessionDisclosure />
 }
 
-function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, 'route'>) {
+function Hint({ held, workspace, thing, pane, rail }: Omit<ThingViewProps<typeof Catalog>, 'route'> & Surface) {
   const open = useGuardedLink()
   const action = useAction(held)
   const checkpoint = useWatch(held.can.browse?.draftVersion)
@@ -83,35 +85,57 @@ function Hint({ held, workspace, thing }: Omit<ThingViewProps<typeof Catalog>, '
   }, [!!held.can.browse, bound, ready, version, checkpoint])
   const project = useWorkspace(info?.checkpoint ? info.project : undefined, [])
   useEffect(() => {
-    if (!info?.creating || info.confirmedOnly || !held.can.browse) return
+    if (rail || pane || !info?.creating || info.confirmedOnly || !held.can.browse) return
     creations.add(workspace)
     return () => { creations.delete(workspace) }
   }, [workspace, info?.creating, info?.confirmedOnly, !!held.can.browse])
-  if (!info || !held.can.browse) return <SessionDisclosure />
+  if (!info || !held.can.browse) return rail ? null : <SessionDisclosure />
   const website = (
     <button onClick={() => open({ kind: 'thing', workspace, thing })}>
       {info.id ? `Website: ${info.name} · ${info.id}` : 'Websites'}
     </button>
   )
-  if (info.checkpoint) return <div>
-    <SessionDisclosure />
-    {info.sharedBase && website}
-    {info.id && held.can.createSite && held.can.editDraft &&
-      project.kind === 'ready' && project.held.can.request ? (
-        <FirstDraft held={held} id={info.id} key={workspace + info.id} info={info} />
-      ) : null}
-  </div>
-  return info.creating || info.id ? <div>
-    {info.id && <><SessionDisclosure /> Shared Edit is read-only. Review selections and correct text only in a current Session draft. </>}
+  const draft = info.id && info.checkpoint && held.can.createSite && held.can.editDraft &&
+    project.kind === 'ready' && project.held.can.request
+  if (pane) {
+    const { route } = pane
+    if (!pane.held.can.read || !info.edit?.widget || info.edit.pane !== pane.thing) return <>Edit unavailable. Check the sidebar for Preview.</>
+    return <section aria-label="Website Edit" className={styles.editPane}>
+      <div className={styles.editTools}>
+        {draft && info.sessionDraft ? <>
+          {route.inner.length ? <small>History · read-only</small> : <SelectionReview held={held} workspace={workspace} checkpoint={info.checkpoint!}
+            widget={info.edit.widget as WidgetId} version={info.edit.version} />}
+          <DraftPreview held={held} id={info.id!} sessionDraft />
+          <details><summary title="Draft details and sharing" aria-label="Draft details and sharing">•••</summary>
+            <FirstDraft held={held} id={info.id!} info={info} />
+          </details>
+        </> : info.checkpoint ? <small>Draft controls unavailable.</small> : <><small>Shared Edit is read-only.</small>{website}</>}
+      </div>
+      <HostedView target={{kind:'thing', workspace, thing:info.edit.widget}} view={WidgetView}
+        piece={route.inner} onPiece={(piece, how) => how === 'push' ? route.go('',piece) : route.replace('',piece)} />
+    </section>
+  }
+  if (rail) return <>
+    {info.id && (!info.checkpoint || info.sharedBase) && website}
+    {draft && <details key={workspace + info.id}>
+      <summary>{info.sessionDraft ? 'Session' : 'Personal'} draft · Preview{!info.sharedBase && ' & share'}</summary>
+      <div className={styles.draftOptions}>
+        {info.edit?.pane && <button onClick={() => open({kind:'thing',workspace,thing:info.edit!.pane!})}>Show Edit</button>}
+        <DraftPreview held={held} id={info.id!} sessionDraft={info.sessionDraft} />
+        <FirstDraft held={held} id={info.id!} info={info} />
+      </div>
+    </details>}
+  </>
+  return info.creating || info.id ? <div className={styles.disclosure}>
     {info.creating && <span>{info.confirmedOnly
       ? 'To create a website, choose Websites → Show more → New. Your work stays in this older session.'
       : <>Describe your website, attach references, or choose a design system.{' '}
           {suggestion?.session === workspace && suggestion.project === info.project &&
             <strong>Ask Pi to use {suggestion.pin} in your message. Not selected yet. </strong>}
           <strong>This draft is visible in this session, not in the shared catalog.</strong>{' '}
-          <SessionDisclosure /></>}
+          </>}
     </span>}{' '}
-    {website}
+    <SessionDisclosure />
   </div> : null
 }
 
@@ -131,8 +155,6 @@ function FirstDraft({ held, id, info }: { held: CatalogHold; id: string; info: S
     {!!info.suggestedPins?.length && <span>Suggested for this brand (not applied): {info.suggestedPins.join(', ')}. </span>}
     {info.sessionDraft && <span>Checkpoint {info.checkpoint?.slice(0, 10)}</span>}{' '}
     {info.assumptions} Verify claims and placeholders.{' '}
-    {info.sessionDraft && <SelectionReview held={held} checkpoint={info.checkpoint} />}
-    <DraftPreview held={held} id={id} sessionDraft={info.sessionDraft} />{' '}
     {!info.sharedBase && <button disabled={action.pending} onClick={share}>Share first draft</button>}
     <ErrorLine text={action.error} />
   </div>
@@ -301,6 +323,7 @@ function ProjectLinks({ model, workspace, name, active, thing, held }: ProjectPr
         {open && <RailSites model={model} workspace={workspace} thing={thing} held={held} />}
       </details>
       <button onClick={designs}>Design System</button>
+      {active && <SessionHint workspace={active} rail />}
     </nav>
   )
 }
@@ -339,7 +362,14 @@ function RailSites({ model, workspace, thing, held }: CatalogLocation & { held: 
   </>
 }
 
-function SelectionReview({ held, checkpoint }: { held: CatalogHold; checkpoint?: string }) {
+function SelectionReview({ held, checkpoint, workspace, widget, version }: {
+  held: CatalogHold; checkpoint: string; workspace: WorkspaceId; widget: WidgetId; version?: number
+}) {
+  // A passive guard only: never open, focus or fetch a review on a state change.
+  const hold = useThing(WidgetKind, workspace, widget, ['newest', 'widgetState'])
+  const data = hold.kind === 'ready' ? hold.held.data : undefined
+  const current = !!data && data.newest.version === version
+  const pick = data?.widgetState.value[`pick:${checkpoint}`]
   const action = useAction(held)
   const [review, setReview] = useState<Static<typeof Selection>>()
   const [proposal, setProposal] = useState<string>()
@@ -348,7 +378,14 @@ function SelectionReview({ held, checkpoint }: { held: CatalogHold; checkpoint?:
   const trigger = useRef<HTMLButtonElement>(null)
   const disclosure = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
-  const open = review && review.checkpoint === checkpoint
+  const [expired, expire] = useState(false)
+  const changed = !!review && (!current || checkpoint !== review.checkpoint ||
+    !pick || typeof pick !== 'object' || Array.isArray(pick) || pick.checkpoint !== checkpoint ||
+    pick.key !== review.key || pick.route !== review.route)
+  const open = review && !expired && !changed
+  useLayoutEffect(() => {
+    if (changed) expire(true)
+  }, [changed])
   const editing = proposal !== undefined
   const restore = useRef(false)
   useLayoutEffect(() => {
@@ -356,16 +393,19 @@ function SelectionReview({ held, checkpoint }: { held: CatalogHold; checkpoint?:
       restore.current = true
       if (editing) field.current?.select()
       else disclosure.current?.focus()
-    } else if (restore.current && !action.pending) {
+    } else if (!review && restore.current && !action.pending) {
       restore.current = false
       trigger.current?.focus()
     }
-  }, [open, editing, action.pending])
+  }, [open, editing, action.pending, review])
   function dismiss() {
+    expire(false)
     setReview(undefined)
     setProposal(undefined)
   }
   async function inspect() {
+    if (!current) return
+    setNotice('')
     dismiss()
     const result = await action.run(ctx => edit!.reviewSelection(ctx))
     if (result.kind === 'done') setReview(result.value)
@@ -391,14 +431,14 @@ function SelectionReview({ held, checkpoint }: { held: CatalogHold; checkpoint?:
   if (!edit) return null
   return <>
     {notice && <span role="status">{notice}</span>}
-    {open ? <div style={{ overflowWrap: 'anywhere' }} onKeyDown={event => {
+    {review ? <div style={{ overflowWrap: 'anywhere' }} onKeyDown={event => {
       if (event.key !== 'Escape' || action.pending || event.nativeEvent.isComposing) return
       event.stopPropagation()
       event.preventDefault()
       dismiss()
     }}>
-      {editing ? <>
-        <div>Save to this Session draft only · {review.route} · {review.label}</div>
+      {!open ? <span role="status">{action.pending ? 'Checking…' : 'Selection changed. Review again.'} </span> : editing ? <>
+        <div><strong>Session draft only</strong> · {review.route} · {review.label}</div>
         Replace <bdi>{review.original}</bdi> (no chat message)
         <label style={{display:'block'}}>Correction
           <textarea ref={field} rows={2} style={{display:'block',width:'100%',boxSizing:'border-box',font:'inherit'}}
@@ -409,13 +449,16 @@ function SelectionReview({ held, checkpoint }: { held: CatalogHold; checkpoint?:
           {action.pending ? 'Saving…' : 'Save correction'}
         </button>{' '}
       </> : <>
-        Shared selection · To Pi in this session (visible in chat):
-        <div ref={disclosure} tabIndex={-1}>{review.message}</div>
+        <strong>Verified context</strong> · Shared pick, visible to this session if sent to Pi:
+        <div className={styles.message} ref={disclosure} tabIndex={-1}>{review.message}</div>
         <button disabled={action.pending} onClick={send}>Send selection to Pi</button>{' '}
         {review.limit > 0 && <button disabled={action.pending} onClick={correct}>Correct text</button>}{' '}
       </>}
       <button disabled={action.pending} onClick={dismiss}>Cancel</button>
-    </div> : <button ref={trigger} disabled={action.pending} onClick={inspect}>Review selection</button>}{' '}
+    </div> : <>
+      <button ref={trigger} aria-disabled={!current} disabled={action.pending} onClick={inspect}>Review selection</button>
+      {!current && <small>Snapshot not current · Check Preview or ask Pi about Retry Edit.</small>}
+    </>}{' '}
     <ErrorLine text={action.error} />
   </>
 }

@@ -339,7 +339,7 @@ scenario: try {
             callAnswer('codemode', { code: `return tools.doable__sites__catalog__current(${JSON.stringify({ catalog: thing })})` }),
             callAnswer('codemode', { code: `
               const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
-              ${['edit','edit-selection'].includes(process.env.GENERATION) ? 'if(result.edit?.widget) await tools.pi__things__workspace__open({thing:result.edit.widget})' : ''}
+              ${['edit','edit-selection'].includes(process.env.GENERATION) ? 'if(result.edit?.created) await tools.pi__things__workspace__open({thing:result.edit.pane})' : ''}
               return result
             ` }),
             input.designSystem ? 'Waitlist draft checked.' : 'Conference draft checked.',
@@ -378,11 +378,11 @@ scenario: try {
               'Snapshot retried.',
               callAnswer('codemode', {code:`
               const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
-              return tools.pi__things__workspace__open({thing:result.widget})
+              return tools.pi__things__workspace__open({thing:result.pane})
             `}), 'Open checked.',
               callAnswer('codemode', {code:`
                 const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
-                return tools.pi__things__workspace__open({thing:result.widget})
+                return tools.pi__things__workspace__open({thing:result.pane})
               `}), 'Shared open checked.'] : []),
             callAnswer('codemode', { code: `
               const catalog = ${JSON.stringify(thing)}

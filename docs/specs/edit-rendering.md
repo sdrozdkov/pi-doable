@@ -21,6 +21,10 @@ Use the installed Pi Roam version, disposable identities and synthetic websites.
 
 Installed contracts to recheck on upgrade: `pi.html-widgets` documentation and Pi Roam `plugins/html-widgets/{contract,frame,sends}.ts`, `widget-view.tsx`. At investigation time HTML is capped at 2 MiB per version; versions persist, shared state is writable even by Viewers, and widget creation requires destination Editor rights. The sandbox permits scripts and outbound HTTPS, but not nested frames. `pi.send` posts to the transcript, not a private composer or privileged API. Do not rely on private placement or exclusive authorship.
 
+## Edit pane (#28)
+
+Use one native Edit pane on generation and explicit reopen. Host Pi’s bound HTML Widget there, preserving its history. The snapshot supports local inspection, mapped target and highlight controls. Keep authenticated selection review, correction, Preview and first sharing in the surrounding native toolbar. Never treat shared state as a gesture, a reviewed target or a source of credentials. Disable review in pinned history. Direct Widget opens retain ordinary standalone limitations. Keep the pre-input disclosure but no Website actions below chat. Preserve independent session navigation, Preview and sharing in the project sidebar.
+
 ## Render and update contract
 
 1. Use the authorized worktree's isolated TanStack/Vite SSR for one route at one source version. Prefer a warm bounded worker; compare with static prerender. Collect compiled CSS and safe assets; no production build per keystroke. Keep credentials and canonical Git metadata out. The source, not rendered HTML, is authoritative.

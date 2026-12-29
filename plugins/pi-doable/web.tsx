@@ -8,7 +8,7 @@ import { ReviewPanel } from './review-panel.tsx'
 import { PreviewLink, startPreviewRequest, type PreparedPreview } from './preview-link.tsx'
 import { DraftEditor } from './draft-editor.tsx'
 import { DesignManager, Adoption } from './design-ui.tsx'
-import { Catalog, CatalogView, type SessionInfo, type Card, type Design } from './contract.ts'
+import { EditPane, EditView, Catalog, CatalogView, type SessionInfo, type Card, type Design } from './contract.ts'
 import styles from './catalog.module.css'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { defineFacet, type Static, Translations } from '@earendil-works/pi-roam/v1'
@@ -24,6 +24,7 @@ import {
 } from '@earendil-works/pi-roam/v1/web'
 import { messages, Preview, PreviewView } from './contract.ts'
 
+const editRoute: RouteShape<string> = { parse: inner => ({ value: '', inner }), format: () => [] }
 const libraryRoute: RouteShape<string> = {
   parse: ([page, visit, ...rest]) => {
     if (!page) return { value: '', inner: [] }
@@ -41,6 +42,14 @@ export default defineFacet((_, self) => {
   composerPart(self, {
     slot: 'below', part: 'doable.sites.website',
     component: ({ where }) => where.session ? <SessionHint workspace={where.session} /> : null,
+  })
+  thingPage(self, EditPane, {
+    title: messages.message('edit'), icon: AddIcon,
+    views: [{ id: EditView, title: messages.message('edit'), area: 'main', keepMounted: true, read: [],
+      route: editRoute,
+      component: (pane: ThingViewProps<typeof EditPane, readonly [], string>) =>
+        <SessionHint workspace={pane.workspace} pane={pane} />,
+    }],
   })
   thingPage(self, Catalog, {
     title: messages.message('catalog'),

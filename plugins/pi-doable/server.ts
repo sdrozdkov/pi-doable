@@ -49,7 +49,7 @@ import { snapshot, EditFailure } from './edit.ts'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
 import { People, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
-  Catalog,
+  Catalog, EditPane,
   Generation,
   RevisionInput,
   Checkpoint,
@@ -83,7 +83,7 @@ const AppliedModels = websites.thingValue(Catalog, 'applied-models', {
 const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
   schema: arr(obj({
-    widget: opt(ThingId), editWrites: opt(num()), editVersion: opt(num()), rendered: opt(str()),
+    pane: opt(ThingId), widget: opt(ThingId), editWrites: opt(num()), editVersion: opt(num()), rendered: opt(str()),
     session: WorkspaceId, project: opt(WorkspaceId), id: opt(str()), creating: opt(bool()),
     // A checkpoint belongs to the session OR a person, never both.
     sharedModel: opt(obj({ tree: str(), input: RevisionInput })), sharedBase: opt(str()),
@@ -331,6 +331,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
   const images = thumbnails()
   const focus = new Map<string, string>()
   const hookProposals = new Map<string, { person: PersonId; expires: number; event?: string }>()
+  thingServer(host, EditPane, { implement: () => ({}) })
   thingServer(host, Catalog, {
     values: [FeedbackLog, ReleaseLog, Sessions, Identities, AppliedModels],
     implement: ({ self, caller, workspace, thing }) => {
@@ -583,10 +584,20 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           // Website tree. Keep the snapshot's original checkpoint label.
           const matches = row.rendered === checkpoint || (shared && row.rendered &&
             await git(repo, ['rev-parse', `${row.rendered}:sites/${id}`]) === tree)
+          async function address() {
+            if (row!.pane) return row!.pane
+            const destination = await ctx.get(Workspace, { workspace })
+            const { thing } = await destination.makeThing!({ kind: EditPane.name, name: 'Edit', input: {} }, ctx)
+            await sessions.update(rows => {
+              rows.find(r => r.session === workspace)!.pane = thing
+              return rows
+            }, ctx)
+            return thing
+          }
           const existing = await withDraftLock(repo, async () => {
             await current()
             if (await surface() === null) return replaced
-            if (widget && matches) return { widget }
+            if (widget && matches) return { widget, pane: await address() }
           })
           if (existing) return existing
           const configured = Number(process.env.PI_DOABLE_EDIT_LIMIT)
@@ -619,7 +630,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             await current()
             if (target && await surface() === null) return replaced
             const version = target ? await target.writeVersion!({ html }, ctx) : 1
-            const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit', input: { html } }, ctx)).thing
+            const saved = widget ?? (await destination.makeThing!({ kind: WidgetKind.name, name: 'Edit snapshot', input: { html } }, ctx)).thing
             await sessions.update(rows => {
               const r = rows.find(r => r.session === workspace)!
               r.widget = saved
@@ -627,7 +638,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
               r.rendered = checkpoint
               return rows
             }, ctx)
-            return { widget: saved, created: !widget }
+            return { widget: saved, created: !widget, pane: await address() }
           })
         })
       }
@@ -637,11 +648,13 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         if (caller.kind !== 'person' || ctx.principal?.kind !== 'person') throw denied()
         await access('editDraft')
         const row = association()
-        if (!row?.widget || !row.sessionDraft || !row.id || !row.project || row.project !== process.env.PI_DOABLE_PROJECT ||
+        if (!row?.widget || !row.pane || !row.sessionDraft || !row.id || !row.project || row.project !== process.env.PI_DOABLE_PROJECT ||
             !row.checkpoint || row.checkpoint !== row.rendered) throw denied()
         const callerKey = callerKeyOf(caller)
         const member = await things.answerOf({ workspace, thing: workspace, callerKey }, ctx)
         const surface = await things.answerOf({ workspace, thing: row.widget, callerKey }, ctx)
+        const pane = await things.answerOf({ workspace, thing: row.pane, callerKey }, ctx)
+        if (pane?.depth !== 0 || pane.kind !== EditPane.name || !pane.ticks.includes('read')) throw denied()
         if (!projectRole(member, 'participant') || surface?.depth !== 0 || !surface.ticks.includes('read')) throw denied()
         const ref = await ctx.get(WidgetKind.contract, { workspace, thing: row.widget as WidgetId })
         const pick = ref.widgetState?.value.value[`pick:${row.checkpoint}`]
@@ -1189,7 +1202,8 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
         },
         draftVersion: () => self.derive([sessions.value], ([rows]) => {
           const row = rows.find(r => r.session === workspace)
-          return caller.kind === 'person' && row?.sessionDraft ? String(row.revisions?.length ?? 0) : ''
+          if (caller.kind !== 'person' || !row) return ''
+          return row.widget || row.sessionDraft ? `${row.revisions?.length}:${row.editVersion}:${!!row.pane}:${!!row.checkpoint}` : ''
         }),
         privateReady: () => self.derive([sessions.value], ([rows]) =>
           rows.some(row => row.session === workspace && !!row.checkpoint && caller.kind === 'person' && draftBelongsToSessionOrPerson(row, caller.person))),
@@ -1210,11 +1224,19 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
           await conversation.submit({ parts: [current.message], to: 'agent', whenBusy: 'followUp', requestId: reviewed.review }, ctx)
           return null
         },
-        sessionInfo: async () => {
+        sessionInfo: async (ctx) => {
           const repo = await access('browse')
           const row = association()
           const cards = hasSharedWebsite(row) ? await catalogCards(repo) : []
           const card = cards.find(s => s.id === row?.id)
+          async function binding() {
+            if (caller.kind !== 'person' || !row?.widget || !row.pane) return
+            for (const thing of [row.widget, row.pane]) {
+              const scope = await things.answerOf({ workspace, thing, callerKey: callerKeyOf(caller) }, ctx)
+              if (scope?.depth !== 0 || scope.kind !== (thing === row.widget ? WidgetKind.name : EditPane.name) || !scope.ticks.includes('read')) return
+            }
+            return { widget: row.widget, pane: row.pane, version: row.rendered === row.checkpoint ? row.editVersion : undefined }
+          }
           if (row?.checkpoint) {
             const project = process.env.PI_DOABLE_PROJECT as WorkspaceId
             if (caller.kind === 'agent' && caller.session === workspace && row.sessionDraft) {
@@ -1234,7 +1256,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
               ? (await designs(repo)).filter(d => d.brand.toLowerCase() === site.brand.toLowerCase()).map(d => d.pin)
               : []
             return { project, creating: false, id: site.id, name: card?.name ?? site.name,
-              designSystem: site.designSystem, suggestedPins,
+              designSystem: site.designSystem, suggestedPins, edit: row.sessionDraft ? await binding() : undefined,
               sharedBase: row.sharedBase, sessionDraft: row.sessionDraft, checkpoint: row.checkpoint, assumptions: row.assumptions }
           }
           const selected = selectedWebsiteId()
@@ -1242,6 +1264,7 @@ export const serverWith = (resolve: Resolve = localProvider) => defineFacet((hos
             ? await sharedComposition(await access('propose'), card.id) : undefined
           return {
             ...(shared && { sharedBase: shared.base }),
+            edit: card ? await binding() : undefined,
             project: process.env.PI_DOABLE_PROJECT as WorkspaceId,
             creating: !!row && !row.id,
             ...(row && !row.id && !eligibleForGeneration(row) && { confirmedOnly: true }),

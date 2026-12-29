@@ -1,3 +1,4 @@
+import { options, sidebar } from './session-options.mjs'
 import { checkExpiredMiddleClick, checkPreviewExpiry, expectForbidden, openWebsite } from './navigation.mjs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
@@ -45,10 +46,11 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
   const unbound = await current()
   assert.equal(unbound.creating, true)
   async function checkRevoked(expected) {
+    const memberBefore = await call(session, 'sessionInfo')
     await workerAccess(session, false)
     await assert.rejects(current(), 'Worker read while catalog access revoked')
     await assert.rejects(call(session, 'generateSession', river, worker(session)))
-    assert.deepEqual(await call(session, 'sessionInfo'), expected)
+    assert.deepEqual(await call(session, 'sessionInfo'), memberBefore)
     await workerAccess(session, true)
     assert.deepEqual(await current(), expected)
     console.log('PASS native worker access revoked and restored', expected.creating ? 'before binding' : 'at checkpoint')
@@ -114,6 +116,15 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
     const { capture, compare, theme } = await import('./edit-session.mjs')
     console.log('PASS native Edit beside chat ms',Date.now()-started)
     await capture(editorPage,'created')
+    const details = editorPage.getByLabel('Draft details and sharing',{exact:true})
+    await details.click()
+    let confirmed
+    editorPage.once('dialog', async dialog=>{confirmed=dialog.message();await dialog.dismiss()})
+    await editorPage.getByRole('region',{name:'Website Edit'}).getByRole('button',{name:'Share first draft'}).click()
+    assert.match(confirmed,/River Assembly.*checkpoint.*project.*not deploy/i)
+    assert.ok((await current()).checkpoint)
+    await details.click()
+    console.log('PASS in-pane Share first draft cancellation')
     if (process.env.REDESIGN_EVIDENCE === '18')
       await editorPage.screenshot({path:'../evidence/18/session.png', animations:'disabled'})
     await frame.getByRole('button', {name:'390'}).press('Enter', {timeout:3000})
@@ -178,6 +189,8 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
     await editorPage.getByText('Open checked.').waitFor({timeout:30000})
     await editorPage.locator('[data-html-widgets-view="3"]').waitFor()
     console.log('PASS explicit Edit request reuses the same version')
+    await editorPage.getByRole('region',{name:'Website Edit'}).getByRole('button',{name:'Review selection'}).waitFor()
+    if (process.env.REDESIGN_EVIDENCE === '28') await editorPage.screenshot({path:'../evidence/28/reopen.png',animations:'disabled'})
     await (await import('./edit-session.mjs')).history({...fixture,widget})
     await frame.getByLabel('Route').selectOption('/')
     await frame.getByRole('heading', { name: 'River Assembly' }).click()
@@ -185,6 +198,9 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
     const selection = await call(session, 'beginCorrection', await call(session, 'reviewSelection'))
     await editorPage.getByRole('button',{name:'Close Edit',exact:true}).click()
     await editorPage.locator('[data-html-widgets-view]').waitFor({state:'detached'})
+    const fallback = await options(editorPage)
+    await fallback.getByRole('button',{name:'Preview session draft'}).waitFor()
+    if (process.env.REDESIGN_EVIDENCE === '28') await editorPage.screenshot({path:'../evidence/28/closed.png',animations:'disabled'})
     editorPage.once('dialog', dialog => dialog.accept())
     await editorPage.getByRole('button',{name:'Share first draft'}).click()
     await editorPage.getByRole('button',{name:'Share first draft'}).waitFor({state:'hidden'})
@@ -207,9 +223,12 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
   }
   await page.goto(urlFor(session))
   await page.getByText('Conference draft checked.').waitFor()
+  await options(page)
   await page.getByText('Session draft by Pi: River Assembly', { exact: false }).waitFor()
+  await page.keyboard.press('Escape')
   assert(await page.getByText(/Current and future session readers and agents/).isVisible(),
     'Missing Session draft disclosure for second sender on resume')
+  await options(editorPage)
   await editorPage.getByText('Session draft by Pi: River Assembly', { exact: false }).waitFor()
   await capture(editorPage, 'generated')
   await editorPage.goto('about:blank')
@@ -221,6 +240,7 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
     await call(session, 'bindPreview', binding)
     await call(session, 'shareFirst', { id, checkpoint })
     const personal = await call(session, 'bindPreview', binding)
+    await sidebar(page)
     await page.getByRole('button', { name: `Website: River Assembly · ${id}` }).click()
     await (await import('./session-bindings.mjs')).removeSessionBinding(page)
     assert.deepEqual((await call(session, 'connections', { id, sessionDraft: true })).bound, [])
@@ -237,7 +257,8 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
     })
     assert.deepEqual(await current(), original)
     await page.goto(urlFor(session))
-    await page.getByText(/Session draft by Pi:/).waitFor()
+    await options(page)
+    await page.keyboard.press('Escape')
     console.log('PASS moved session and catalog denied under unrelated project')
     const invalid = request => call(session, 'reviseSession', {
       id: original.id, base: original.checkpoint, request, summary: 'Change agenda', input: { ...river, pages: [] },
@@ -257,7 +278,9 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
   await step.click()
   await page.getByText(`Retried checkpoint: ${original.checkpoint}`, { exact: true }).waitFor()
   await page.keyboard.press('Escape')
-  assert.deepEqual(await call(session, 'sessionInfo'), original)
+  const {edit: surface, ...sessionInfo} = await call(session, 'sessionInfo')
+  assert.deepEqual({...sessionInfo, edit:undefined}, {...original, edit:undefined})
+  assert.ok(surface?.pane && surface?.widget && surface.pane !== surface.widget)
   console.log('PASS second sender retries in native chat without duplicate')
   const info = await call(session, 'sessionInfo')
   assert.equal(info.id, 'river-assembly')
@@ -275,6 +298,7 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
   assert.deepEqual(await call(workspace, 'find', { query: '' }), [])
   console.log('PASS session checkpoint; empty catalog')
   const preview = async (button, label) => {
+    await options(page)
     const prepare = page.getByRole('button', { name: label, exact: true })
     const link = page.getByRole('link', { name: 'Open session draft in new tab', exact: true })
     if (iteration) {
@@ -357,6 +381,7 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
   console.log('PASS failed and concurrent same-name retries; legacy collision and restart')
   await assert.rejects(call(session, 'shareFirst', { id: info.id, checkpoint: 'outdated' }))
   await page.goto(urlFor(session))
+  await options(page)
   const share = page.getByRole('button', { name: 'Share first draft' })
   page.once('dialog', d => d.dismiss())
   await share.click()
@@ -455,6 +480,7 @@ export async function generateFlow({ designTurn, widgetURL, editor, editorPage, 
   await editorPage.getByRole('textbox').fill('Build a Paper Atlas waitlist with an interactive FAQ. Use cove@1.0.0. Test only, do not store addresses.')
   await editorPage.getByRole('button', { name: 'Send', exact: true }).click()
   await editorPage.getByText('Waitlist draft checked.').waitFor({ timeout: 60000 })
+  await options(editorPage)
   await editorPage.getByText('Session draft by Pi: Paper Atlas', { exact: false }).waitFor()
   await editorPage.close()
   await page.goto(urlFor(waitlist))

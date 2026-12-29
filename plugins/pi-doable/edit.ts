@@ -129,16 +129,19 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
 header,nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px}header{padding:8px 10px;justify-content:space-between}
 output{overflow-wrap:anywhere}small{width:100%;line-height:1.5}select,button{font:inherit;color:inherit;border:1px solid GrayText;border-radius:6px;background:Canvas;padding:7px 9px;min-height:38px;max-width:100%}
 button[aria-pressed=true]{color:Canvas;background:CanvasText}#view{flex:1;overflow:auto;background:color-mix(in srgb,CanvasText 8%,Canvas)}
-#selection{display:block;height:5lh;overflow:auto;flex:none}
+#selection{display:block;height:5.5lh;overflow:auto;flex:none;padding-block:4px}
+#selection button{font-size:13px;padding:5px 8px;margin-top:4px}
+#selection small{display:block;overflow-wrap:anywhere}
 #paper{margin:auto;overflow:clip}#site{transform-origin:top left;container-type:inline-size;color-scheme:light;display:block;}
 </style>
 <header><small>Snapshot · ${checkpoint.slice(0, 10)} · May be stale</small>
 <select aria-label="Route">${paths.map((path) => `<option>${path}</option>`).join('')}</select>
 <nav>${['Fit', '768', '390'].map((label) => `<button>${label}</button>`).join('')}</nav></header>
 <header id="selection"><output aria-live="polite">Select text</output> <span hidden>Context only</span>
-<div><small>${shared
+<div><small aria-live="polite">${shared
   ? 'Shared revision · read-only. Ask for a chat change to start a Session draft.'
-  : 'Shared selection · Review selection beside chat in the current Session draft'}</small></div></header>
+  : 'Shared pick · Verify in the Edit toolbar'}</small></div>
+<div hidden id="actions"><button>Context</button> <button>Text target</button> <button>Clear highlight</button></div></header>
 <div id="view" tabindex="0" aria-label="Page snapshot"><div id="paper"><div id="site"></div></div></div>
 ${html
   .map(
@@ -168,10 +171,44 @@ function layout(){
 const statusLine=document.querySelector('output'), hint=document.querySelector('#selection small')
 const shared=${shared}, initialHint=hint.textContent
 const checkpoint='${checkpoint}', slot='pick:'+checkpoint, view='view:'+checkpoint
+const actions=document.querySelector('#actions'), [context,target,clear]=actions.querySelectorAll('button')
+const selected=()=>shadow.querySelector('[aria-current]')
 let sequence=0
+function inspect(mapped){
+  const el=selected()
+  if(!el)return
+  const text=[...el.textContent]
+  const sample=text.slice(0,36).join('')+(text.length>36?'…':'')
+  hint.textContent=mapped?'Unverified target · “'+sample+'”':'Unverified · '+routes.value+' · '+el.dataset.label
+  context.setAttribute('aria-pressed',String(!mapped))
+  target.setAttribute('aria-pressed',String(mapped))
+}
+context.onclick=()=>inspect(false)
+target.onclick=()=>inspect(true)
+clear.onclick=()=>{
+  const el=selected()
+  sequence++
+  el?.removeAttribute('aria-current')
+  statusLine.textContent='Highlight cleared'
+  statusLine.nextElementSibling.hidden=actions.hidden=true
+  hint.textContent='Shared pick unchanged · Select again to replace it'
+  el?.focus({preventScroll:true})
+}
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||actions.hidden)return
+  if(!context.hasAttribute('aria-pressed'))return
+  hint.textContent=initialHint
+  context.removeAttribute('aria-pressed')
+  target.removeAttribute('aria-pressed')
+  selected()?.focus({preventScroll:true})
+})
 function highlight(el){
   shadow.querySelector('[aria-current]')?.removeAttribute('aria-current')
   el.setAttribute('aria-current','true')
+  actions.hidden=false
+  context.removeAttribute('aria-pressed')
+  target.removeAttribute('aria-pressed')
+  target.hidden=shared||!Number(el.dataset.limit)
   statusLine.nextElementSibling.hidden=!!Number(el.dataset.limit)
   return routes.value+' · '+el.dataset.label
 }
@@ -188,7 +225,7 @@ function show(previous){
   shadow.replaceChildren(document.querySelectorAll('template')[routes.selectedIndex].content.cloneNode(true))
   sequence++
   hint.textContent=initialHint
-  statusLine.nextElementSibling.hidden=true
+  statusLine.nextElementSibling.hidden=actions.hidden=true
   statusLine.textContent='Select text'
   for(const el of shadow.querySelectorAll('[data-key]')){
     if(previous?.route===routes.value&&previous.key===el.dataset.key){
@@ -198,7 +235,7 @@ function show(previous){
     el.onclick=e=>{e.stopPropagation();pick(el)}
     el.ondblclick=e=>{
       e.stopPropagation()
-      if(!shared&&Number(el.dataset.limit))hint.textContent='Review selection beside chat → Correct text'
+      if(!shared&&Number(el.dataset.limit))inspect(true)
     }
     el.onkeydown=e=>{
       if(e.target!==el||!['Enter',' '].includes(e.key))return

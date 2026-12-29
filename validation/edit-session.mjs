@@ -1,3 +1,4 @@
+import { options } from './session-options.mjs'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
@@ -82,6 +83,7 @@ export async function editSession({
   assert.equal(await frame.locator('main').evaluate((el) => el.offsetWidth), 390)
   await capture(page, 'touch')
   await editorPage.goto(urlFor(second))
+  await options(editorPage)
   await editorPage.getByRole('button', { name: 'Preview session draft', exact: true }).waitFor()
   await compare({ page: editorPage, frame, paths: ['/'], heading: 'River Assembly' })
   console.log('PASS branded touch signup without form or navigation')
@@ -207,6 +209,8 @@ export async function limits({
   river,
   widgetURL,
   page,
+  editorPage,
+  urlFor,
   workerAccess,
   current,
 }) {
@@ -224,13 +228,30 @@ export async function limits({
   assert.equal(result.widget, undefined)
   assert.match(result.problem, /too large.*retry.*preview/i)
   console.log('PASS 1600 illustrations and escaped copy refused')
+  for (const device of [editorPage,page]) {
+    await device.goto(urlFor(session))
+    const rail = await options(device)
+    assert.equal(await rail.getByRole('button',{name:'Show Edit'}).count(),0)
+    await rail.getByRole('button',{name:'Share first draft'}).waitFor()
+    if (process.env.REDESIGN_EVIDENCE === '28') await device.screenshot({path:`../evidence/28/fallback-${device.viewportSize().width}.png`,animations:'disabled'})
+    await rail.getByRole('button',{name:'Preview session draft'}).click()
+    const [preview] = await Promise.all([device.context().waitForEvent('page',{timeout:60000}),
+      rail.getByRole('link',{name:'Open session draft in new tab'}).click({timeout:60000})])
+    await preview.getByRole('heading',{name:river.heading}).waitFor()
+    await preview.close()
+    console.log('PASS authenticated Preview after failed Edit',device.viewportSize().width)
+  }
   const { id, checkpoint } = await current()
   const revise = async (base, heading) =>
     invoke('reviseSession', { id, base, request: heading, summary: 'Heading', input: { ...river, heading } })
   const first = await revise(checkpoint, 'Current')
   const [a, b] = await Promise.all([edit(first.checkpoint), edit(first.checkpoint)])
-  assert.ok(a.widget)
+  assert.ok(a.widget && a.pane)
+  assert.equal(a.pane,b.pane)
   assert.equal(a.widget, b.widget)
+  await editorPage.getByRole('button',{name:'Show Edit'}).click()
+  const pane = editorPage.getByRole('region',{name:'Website Edit'})
+  await pane.locator('[data-html-widgets-view="1"]').waitFor()
   await page.goto(widgetURL(session, a.widget))
   await page.locator('[data-html-widgets-view="1"]').waitFor()
   const frame = page.frameLocator('[data-html-widgets-view] iframe')
@@ -256,6 +277,9 @@ export async function limits({
   const capped = await edit(last.checkpoint)
   assert.match(capped.problem, /limit.*preview/i)
   assert.equal(capped.retryEdit, false)
+  await pane.getByText(/Snapshot not current/).waitFor()
+  assert.equal(await pane.getByRole('button',{name:'Review selection'}).isEnabled(),false)
+  assert.equal(await pane.getByRole('button',{name:'Preview session draft'}).isEnabled(),true)
   await frame.getByText('Winner').waitFor()
   console.log('PASS retained limit leaves last snapshot and checkpoint saved')
 }
@@ -442,7 +466,7 @@ export async function sharedOpen(fixture, widget, shared) {
   }, worker(session))
   assert.equal((await call(session, 'editSession', { checkpoint }, worker(session))).widget, widget)
   await view.getByRole('heading', { name: input.heading }).dblclick()
-  await view.getByText('Review selection beside chat → Correct text', { exact:true }).waitFor()
+  await view.getByText('Unverified target · “Session notebook”', { exact:true }).waitFor()
   await view.getByText('/ · Hero · Heading', { exact:true }).waitFor()
   await review.click()
   await editorPage.getByRole('button', { name:'Correct text', exact:true }).waitFor()
@@ -470,6 +494,7 @@ export async function gallery(fixture) {
   await frame.getByRole('heading',{name:'River Assembly'}).waitFor()
   assert.equal(await frame.locator('main svg').count(), 200)
   await editorPage.goto(urlFor(session))
+  await options(editorPage)
   await compare({page:editorPage,frame,paths:['/'],heading:'River Assembly',galleryTab:tab})
   await tab.close()
 }

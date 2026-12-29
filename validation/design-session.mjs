@@ -1,3 +1,4 @@
+import { options } from './session-options.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
@@ -16,6 +17,7 @@ const capture = async (page, file) => {
 }
 
 async function compare(page, name, heading, design) {
+  await options(page)
   await page.getByRole('button', { name: 'Preview session draft', exact: true }).click()
   const link = page.getByRole('link', { name: 'Open session draft in new tab', exact: true })
   await link.waitFor({ timeout: 90000 })
