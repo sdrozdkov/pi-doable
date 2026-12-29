@@ -1,22 +1,21 @@
+import { seedWebsite } from './seed.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { it, type TestContext } from 'node:test'
-import { siteFixture } from './site-fixture.ts'
+import { websiteFixture } from './website-fixture.ts'
 
 async function workspace(t: TestContext) {
-  const { repo, git, k, project, creator, thing } = await siteFixture(t)
+  const { repo, git, creator } = await websiteFixture(t)
   const create = (name: string) =>
-    k.holding(creator, project, thing, (ref, c) =>
-      ref.create!({ name, goal: 'A weekend for local makers' }, c),
-    )
+    seedWebsite(repo, creator.person, { name, goal: 'A weekend for local makers' })
   await create('Studio')
   return { repo, git, create }
 }
 
-it('creating another site preserves the first shared site revision', async (t) => {
+it('creating another website preserves the first shared website revision', async (t) => {
   const { git, create } = await workspace(t)
   const studio = git('rev-parse', 'HEAD:sites/studio')
   await create('Field')
@@ -33,7 +32,7 @@ it('creation cannot overwrite a modified shared package', async (t) => {
   assert.deepEqual(git('rev-parse', 'HEAD'), before)
 })
 
-it('a frozen checkout verifies snapshots, builds one site at a time and supports standalone builds', {
+it('a frozen checkout verifies snapshots, builds one website at a time and supports standalone builds', {
   skip: process.env.WORKSPACE_SMOKE !== '1',
 }, async (t) => {
   const { repo, git, create } = await workspace(t)

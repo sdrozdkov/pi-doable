@@ -1,3 +1,4 @@
+import { identity, type Target, type Resolve, type Route, type Switch } from './deployment.ts'
 import { Parser } from 'htmlparser2'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -18,7 +19,7 @@ async function docker(cwd: string, ...args: string[]) {
   ).stdout.trim()
 }
 
-// Resolve dependencies exclusively from the trusted starter. The separate site
+// Resolve dependencies exclusively from the trusted starter. The separate website
 // build receives no network, mounts, host environment, Git data or lifecycle scripts.
 export async function build(root: string, revision: string, phase: (name: string) => void) {
   const base = 'doable-base-' + token()
@@ -73,7 +74,6 @@ export async function retained(repo: string, artifact: string) {
   )
 }
 
-export type Target = 'staging' | 'production'
 type Deployment = {
   request?: string
   project: string
@@ -223,7 +223,7 @@ export async function current(
   id: string,
   target: Target = 'staging',
 ): Promise<Deployment | undefined> {
-  if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw Error('Invalid site')
+  if (!/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw Error('Invalid website')
   try {
     return JSON.parse(await readFile(descriptor(repo, id, target), 'utf8'))
   } catch (e) {
@@ -275,4 +275,36 @@ export async function healthy(repo: string, live: Deployment) {
     return false
   const address = await compose(repo, live.project, 'port', 'relay', '5174')
   return address === live.address && (await probe(live, '/')).includes('<html')
+}
+
+export const localProvider: Resolve = destination => {
+  const { repo, id, target } = destination
+  const read = () => current(repo, id, target)
+  const describe = (live: Deployment) => ({
+    instance: live.project, artifact: live.artifact, revision: live.revision, request: live.request,
+  })
+  const lookup = async (route: Route) => {
+    const live = await read()
+    if (!live || identity(describe(live)) !== identity(route)) throw Error('Route changed')
+    return live
+  }
+  const promote: Switch = (pin, authorize) => deploy({ repo, id, target, ...pin }, async () => {
+    await authorize()
+    return repo
+  })
+  return {
+    guarantees: { restore: true, reconcile: true, pinned: true, atomicHealth: true },
+    async observe() {
+      const live = await read()
+      return live && describe(live)
+    },
+    healthy: async route => healthy(repo, await lookup(route)),
+    available: artifact => retained(repo, artifact),
+    promote,
+    restore: promote,
+    async ingress(route, origin) {
+      const { address, key } = await lookup(route)
+      return { host: stagingHost(origin, id, target), address, key }
+    },
+  }
 }

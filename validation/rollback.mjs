@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { recoveryDrill } from './restore.mjs'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
+import { existingWebsite, openWebsite } from './navigation.mjs'
 
 function running(digest) {
   const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
@@ -31,6 +32,11 @@ export async function draftFlow({
   const head = () =>
     execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
   const shot = async (page, name) => {
+    if (process.env.REDESIGN_EVIDENCE === '24') {
+      mkdirSync('../evidence/24', { recursive: true })
+      await page.screenshot({ path: `../evidence/24/${name}.png`, animations: 'disabled' })
+      return
+    }
     if (!process.env.EVIDENCE) return
     mkdirSync('../evidence/10', { recursive: true })
     await page.screenshot({ path: `../evidence/10/${name}.png` })
@@ -40,7 +46,7 @@ export async function draftFlow({
   const open = async (name, heading) => {
     const { page, context } = viewer
     await page.goto(viewer.path)
-    await page.getByRole('searchbox', { name: 'Search sites' }).fill(name)
+    await openWebsite(page, name)
     await button(page, 'Prepare production').click()
     const link = page.getByRole('link', { name: 'Open production in new tab' })
     const [tab] = await Promise.all([context.waitForEvent('page'), link.click()])
@@ -53,6 +59,12 @@ export async function draftFlow({
     await button(page, 'Save draft').click({ timeout: 90000 })
     await page.getByText('Draft saved.').waitFor()
     await page.getByRole('combobox', { name: 'Target' }).selectOption('production')
+    // The third build already has two running releases. Allow the disposable
+    // draft slot (16s idle) to retire before starting another Compose project.
+    if (heading === 'Sunday clay club') {
+      await page.getByText('Preview link expired. Resume to prepare a fresh link.', { exact: true })
+        .waitFor({ timeout: 60000 })
+    }
     await button(page, 'Check release').click({ timeout: 30000 })
     await button(page, 'Confirm publish').click({ timeout: 110000 })
     await page.getByText('Published to production.').waitFor({ timeout: 30000 })
@@ -83,6 +95,7 @@ export async function draftFlow({
     await server.host.root(
       async (c) => {
         const ref = await c.get(Catalog.contract, { workspace: editor.workspace, thing })
+        assert.equal(ref.releaseHistory, undefined)
         assert.equal(ref.redeploy, undefined)
         assert.equal(ref.checkRelease, undefined)
         assert.equal(ref.productionEnabled, undefined)
@@ -92,18 +105,12 @@ export async function draftFlow({
     )
     const name = 'Open Studio',
       heading = 'Saturday print club'
-    const selectSite = (name) => page.getByRole('searchbox', { name: 'Search sites' }).fill(name)
+    const selectWebsite = (name) => openWebsite(page, name)
     const create = async (name) => {
       await page.goto(editor.path)
-      await button(page, 'New site').click()
-      await page.getByLabel('Site name').fill(name)
-      await page
-        .getByLabel('Campaign brief')
-        .fill('Small group workshops every Saturday. Materials included.')
-      await button(page, 'Create site').click()
-      await page.getByRole('heading', { name, exact: true }).waitFor()
-      await selectSite(name)
-      await button(page, 'Edit session draft').click()
+      await existingWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
+      await selectWebsite(name)
+      await button(page, 'Edit personal draft').click()
     }
     const other = 'Garden Club'
     const otherHeading = 'Community planting day'
@@ -136,8 +143,8 @@ export async function draftFlow({
       server = await restart()
     }
     await page.goto(editor.path)
-    await selectSite(name)
-    await button(page, 'Edit session draft').click()
+    await selectWebsite(name)
+    await button(page, 'Edit personal draft').click()
     const second = await publish('Sunday clay club')
     assert.notEqual(first, second)
     const before = await open(name, 'Sunday clay club')
@@ -148,14 +155,27 @@ export async function draftFlow({
       drill.recover([gardenRevision, first, second])
       server = await restart()
       await page.goto(editor.path)
-      await selectSite(name)
+      await selectWebsite(name)
       await button(page, 'Production releases').click()
       const warning = page.getByText('Live route mismatch: no matching release receipt.', {
         exact: true,
       })
       await warning.waitFor()
       await page.getByText(first, { exact: true }).waitFor()
-      assert.equal(await page.getByText(second, { exact: true }).count(), 0)
+      // The observed revision is now displayed separately from the older journal.
+      await page.getByText(`Observed route: ${second}`, { exact: true }).waitFor()
+      await server.host.root(async c => {
+        const ref = await c.get(Catalog.contract, { workspace: editor.workspace, thing })
+        const rows = await ref.releases({ id: 'open-studio', target: 'production' }, c)
+        assert.deepEqual(rows.map(r => r.result.candidate), [first])
+        const { status } = await ref.releaseHistory({ id: 'open-studio', target: 'production' }, c)
+        assert.equal(status.revision, second)
+        assert.notEqual(status.artifact, rows[0].result.artifact)
+        running(status.artifact)
+        await page.getByText(`Observed image: ${status.artifact}`, { exact: true }).waitFor()
+        assert.equal(rows[0].observedRevision, second)
+        assert.ok(rows[0].mismatch && !rows[0].routed)
+      }, ctx, { principal: { kind: 'person', person: editor.person } })
       await warning.evaluate((e) => e.scrollIntoView({ block: 'start' }))
       await shot(page, 'skew')
       await server.stop(ctx)
@@ -186,7 +206,7 @@ export async function draftFlow({
       console.log('PASS: older Pi warning, aligned history, running image and Viewer route')
     }
     await page.goto(editor.path)
-    await selectSite(name)
+    await selectWebsite(name)
     await button(page, 'Production releases').click()
     await page.getByText(first, { exact: true }).waitFor()
     await button(page, 'Roll back').click()
@@ -234,6 +254,7 @@ export async function draftFlow({
       .evaluate((e) => e.scrollIntoView({ block: 'start' }))
     assert.equal(await button(viewer.page, 'Roll back').count(), 0)
     assert.equal(await viewer.page.getByText(first, { exact: true }).count(), 3)
+    await viewer.page.getByText('Health: healthy', { exact: true }).waitFor()
     await shot(viewer.page, 'history')
     await server.host.root(
       async (c) => {
@@ -241,6 +262,8 @@ export async function draftFlow({
         const site = { id: 'open-studio', target: 'production' }
         const rows = await ref.releases(site, c)
         assert.equal(rows.length, 4)
+        assert.equal(rows[0].observedRevision, first)
+        assert.equal(rows[0].health, 'healthy')
         const [rollback, attempt, newer, original] = rows.map((row) => row.result)
         assert.equal(attempt.state, 'blocked')
         assert.equal(attempt.action, 'rollback')

@@ -3,10 +3,11 @@ import { once } from 'node:events'
 import { test, expect } from 'vitest'
 import { startPreview } from '../plugins/pi-doable/gateway.ts'
 
-test('draft launches and cookies are scoped to the assigned TLS hostname', async ({
+test.for(['personal', 'session', 'shared'] as const)('%s Preview scopes launch, cookie and render recovery', async (source, {
   onTestFinished,
 }) => {
-  const relay = createServer((_, res) => res.end('draft copy')).listen(0, '127.0.0.1')
+  let broken = false
+  const relay = createServer((_, res) => res.writeHead(broken ? 503 : 200, { 'X-Preview-Source': 'app' }).end('draft copy')).listen(0, '127.0.0.1')
   await once(relay, 'listening')
   const address = relay.address()
   if (!address || typeof address === 'string') throw Error()
@@ -24,7 +25,12 @@ test('draft launches and cookies are scoped to the assigned TLS hostname', async
   const port = await gateway.ready
   const first = 'https://a.drafts.test',
     other = 'https://b.drafts.test'
-  const issue = () => gateway.issue(() => true, { target, authorization: 'Bearer test' }, first)
+  const issue = () => gateway.issue(() => true, {
+    target, authorization: 'Bearer test',
+    ...(source === 'shared'
+      ? { shared: { site: 'studio', revision: '123456789abcdef', canRepair: async () => true } }
+      : { source }),
+  }, first)
   const send = async (origin: string, code?: string, cookie?: string) => {
     const { request } = await import('node:http')
     const req = request({
@@ -33,6 +39,7 @@ test('draft launches and cookies are scoped to the assigned TLS hostname', async
       path: code ? '/_preview/open' : '/',
       method: code ? 'POST' : 'GET',
       headers: {
+        accept: 'text/html',
         Host: new URL(origin).host,
         origin,
         cookie: cookie ?? '',
@@ -49,4 +56,20 @@ test('draft launches and cookies are scoped to the assigned TLS hostname', async
   const cookie = opened.headers['set-cookie'][0].split(';')[0]
   expect((await send(first, undefined, cookie)).statusCode).toBe(200)
   expect((await send(other, undefined, cookie)).statusCode).toBe(403)
+  broken = true
+  const response = await send(first, undefined, cookie)
+  let page = ''
+  for await (const chunk of response) page += chunk
+  if (source !== 'personal') {
+    expect(page).toContain('Ask Pi to fix')
+    expect(page).toContain('Session draft')
+    if (source === 'shared') {
+      expect(page).toContain('Shared revision 123456789abc of studio')
+      expect(page).toContain('cannot inspect my Personal draft')
+    } else expect(page).not.toContain('Personal draft')
+    return
+  }
+  expect(page).toContain('Personal draft')
+  expect(page).toContain('Edit personal draft')
+  expect(page).not.toMatch(/Ask Pi to fix|session draft/i)
 })

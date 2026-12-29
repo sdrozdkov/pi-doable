@@ -1,3 +1,4 @@
+import { useLeaveGuard } from './leave-guard.ts'
 import { useEffect, useState } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
@@ -6,22 +7,29 @@ import styles from './catalog.module.css'
 
 type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & {
   id: string
+  active: boolean
+  requested: boolean
   pinned: string | undefined
   pin: (revision: string) => void
   prepared: Static<typeof Ticket> | undefined
 }
 
-export function ReviewPanel({ held, id, prepared, pinned, pin }: Props) {
+export function ReviewPanel({ active, requested, held, id, prepared, pinned, pin }: Props) {
   const review = held.can.reviewSite
   const resolve = held.can.resolveFeedback
   const action = useAction(held)
   const [snapshot, setSnapshot] = useState<Static<typeof Review>>()
   const [text, setText] = useState('')
+  useLeaveGuard('comment', !!text)
   async function load() {
     if (!review) return
     const result = await action.run((ctx) => review.review({ id }, ctx))
     if (result.kind === 'done') setSnapshot(result.value)
   }
+  useEffect(() => {
+    if (!active) setSnapshot(undefined)
+    else if (requested || text) void load()
+  }, [active, requested])
   // Keep the actual preview commit after the one-use link disappears. Never
   // silently attach a comment composed on one commit to a later revision.
   useEffect(() => {
@@ -29,7 +37,7 @@ export function ReviewPanel({ held, id, prepared, pinned, pin }: Props) {
     if (!text) pin(prepared.revision)
     void load()
   }, [prepared])
-  if (!review) return null
+  if (!active || !review) return null
   const revision = pinned ?? snapshot?.revision
   const stale = revision !== snapshot?.revision
   return (
@@ -45,8 +53,8 @@ export function ReviewPanel({ held, id, prepared, pinned, pin }: Props) {
             <code title={revision}>{revision.slice(0, 12)}</code>
           </div>
           <details aria-label="Shared revision history">
-            <summary>Shared revision history</summary>
-            <small>Latest 50 changes to this site</small>
+            <summary>Website versions · Shared revision history</summary>
+            <small>Latest 50 changes to this website</small>
             {snapshot.history.map(({ revision, actor, at }) => (
               <div className={styles.note} key={revision}>
                 <div className={styles.row}>

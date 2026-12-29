@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, writeFile, appendFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { PersonId } from '@earendil-works/pi-roam/v1'
-import { validate, listSites } from './catalog.ts'
+import { validate, listWebsites } from './catalog.ts'
 import { eventName, hookConnection } from './hook-event.ts'
 import type { draftLocation } from './drafts.ts'
 
@@ -79,7 +79,7 @@ export async function configureHook(
 ) {
   if (
     !eventName.test(event) ||
-    !(await listSites(repo)).some((site) => site.id === id) ||
+    !(await listWebsites(repo)).some((website) => website.id === id) ||
     updating.has(id)
   )
     throw Error('Invalid hook')
@@ -164,7 +164,7 @@ async function authorized(scope: DraftScope, refs: string[], registry: Map<strin
 }
 
 export async function connections(
-  scope: DraftScope,
+  scope: DraftScope & { person: PersonId },
   change?: { connection: string; enabled: boolean },
 ) {
   const { repo, key, src, person, id } = scope

@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
 import { dispose } from '../plugins/pi-doable/test/dispose.ts'
+import { existingWebsite, openWebsite } from './navigation.mjs'
 
 export async function draftFlow({
   previews: [participant, editor, viewer],
@@ -30,7 +31,7 @@ export async function draftFlow({
   const open = async (name, heading) => {
     const { page, context } = viewer
     await page.goto(viewer.path)
-    await page.getByRole('searchbox', { name: 'Search sites' }).fill(name)
+    await openWebsite(page, name)
     await button(page, 'Prepare production').click()
     const link = page.getByRole('link', { name: 'Open production in new tab' })
     const [tab] = await Promise.all([context.waitForEvent('page'), link.click()])
@@ -40,16 +41,10 @@ export async function draftFlow({
   }
   const publish = async (name, heading) => {
     await page.goto(editor.path)
-    await button(page, 'New site').click()
-    await page.getByLabel('Site name').fill(name)
-    await page
-      .getByLabel('Campaign brief')
-      .fill('Small group workshops every Saturday. Materials included.')
-    await button(page, 'Create site').click()
-    await page.getByRole('heading', { name, exact: true }).waitFor()
-    await page.getByRole('searchbox', { name: 'Search sites' }).fill(name)
+    await existingWebsite(page, name, 'Small group workshops every Saturday. Materials included.')
+    await openWebsite(page, name)
     const base = head()
-    await button(page, 'Edit session draft').click()
+    await button(page, 'Edit personal draft').click()
     await page.getByLabel('Headline', { exact: true }).fill(heading, { timeout: 90000 })
     await button(page, 'Save draft').click({ timeout: 90000 })
     await page.getByText('Draft saved.').waitFor()

@@ -1,0 +1,23 @@
+# pi-doable
+
+pi-doable adds website creation, editing, preview, and publishing to a shared Pi Roam project. Read the relevant sections of `SPEC.md` before implementation. Keep the plugin brand-agnostic and treat user- and agent-generated application code as untrusted.
+
+## Agent skills
+
+### Website generation and editing
+
+1. Before generating a website or editing an existing one (including copy-only changes), read and apply [Anthropic's frontend-design skill](.pi/skills/frontend-design/SKILL.md). Honor the brief and pinned design system. Preserve unrelated design choices and content.
+2. Create `DESIGN.md` at the root of each website when generating it. Before every edit, read that website’s `DESIGN.md`; if missing, create it from the existing design. Record the visual direction, colors, typography, spacing, responsive layout, components and interaction states. Keep it in sync with the implementation in the same draft whenever design decisions change.
+3. If the website has an attached design system, load its pinned version’s guidance and use it as the baseline for both `DESIGN.md` and the UI. Record the system ID and version, relevant tokens and component rules, and any approved website-specific exceptions. Reconcile the document and UI when the system is attached, changed or removed.
+4. Before showing the result to the user, run Playwright against the exact candidate in an authorized, isolated preview. Inspect screenshots of every affected route at desktop and phone widths. Check readability, contrast, clipping, overlap, horizontal overflow, missing assets and console errors. Exercise navigation, keyboard focus, primary actions and changed interactions without production side effects.
+5. Fix defects and repeat the checks on the final candidate before opening the result or calling it ready. If Playwright or an authorized pre-render preview is unavailable, report the blocker instead of presenting an unchecked result. Never request preview tickets or bypass isolation.
+
+### Issue tracker
+
+Use GitHub Issues in `sdrozdkov/pi-doable`; PRs are not an intake surface. See `docs/agents/issue-tracker.md`.
+
+An issue labelled `ready-for-agent` is startable only after its blocking issues are closed. Verify dependencies on GitHub before starting work.
+
+### Domain docs
+
+Single context: use the terms in `GLOSSARY.md` and read relevant decisions under `docs/adr/`. See `docs/agents/domain.md`.

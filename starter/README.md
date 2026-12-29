@@ -1,4 +1,4 @@
-# Landing site starter
+# Website starter
 
 This TanStack Start application is an **unauthenticated upstream**, not a
 collaborator-facing Preview. Run these commands from `starter/` on the Owner's
@@ -27,7 +27,7 @@ processes. Do not onboard restricted users on this basis.
 
 The optional `gateway` profile runs `relay` on the internal network and an
 ingress bridge. Only its loopback port `127.0.0.1:5174` is published. The
-relay mounts only `relay.mjs`, read-only. The site never joins the ingress
+relay mounts only `relay.mjs`, read-only. The website never joins the ingress
 bridge. The relay gives ingress higher network priority because Compose 2.19
 intermittently dropped its port binding when the internal network was selected first. This allows a host gateway to connect on Docker Desktop, where
 publishing a port on the internal-only network did not work.

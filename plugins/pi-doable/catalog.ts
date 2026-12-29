@@ -1,3 +1,4 @@
+import { readable } from './compose.ts'
 import { stageWorkspace } from './workspace.ts'
 import { commitTree, git } from './git.ts'
 export { git } from './git.ts'
@@ -9,12 +10,13 @@ import type { PersonId, Static } from '@earendil-works/pi-roam/v1'
 import type { Brief } from './contract.ts'
 
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+export const independentDesign = 'Independent'
 const warning = 'Check placeholder copy and unverified claims before release.'
 type Manifest = {
   id: string
   name: string
   brand: string
-  designSystem: string
+  designSystem: string | null
   language: string
   bindings: string[]
   domains: string[]
@@ -23,9 +25,10 @@ type Manifest = {
 export function isReference(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 80 && /^[a-z0-9][a-z0-9.-]*$/.test(value)
 }
+export const label = (v: unknown) =>
+  typeof v === 'string' && v.length <= 80 && v.trim() && !/[\x00-\x1f]/.test(v)
+
 export function validate(m: Manifest, id: string) {
-  const label = (v: unknown) =>
-    typeof v === 'string' && v.length <= 80 && v.trim() && !/[\x00-\x1f]/.test(v)
   if (
     !m ||
     Object.keys(m).length !== 8 ||
@@ -35,16 +38,25 @@ export function validate(m: Manifest, id: string) {
     !label(m.name) ||
     !label(m.brand) ||
     m.language !== 'en' ||
-    !label(m.designSystem) ||
+    (m.designSystem !== null && !label(m.designSystem)) ||
     ![m.bindings, m.targets, m.domains].every(
       (a) => Array.isArray(a) && a.every(isReference),
     )
   )
     throw Error('Invalid manifest')
-  if (m.designSystem !== 'starter@1.0.0') validateDesignPin(m.designSystem)
-  return { id, name: m.name, brand: m.brand, designSystem: m.designSystem, warning }
+  if (m.designSystem && m.designSystem !== 'starter@1.0.0') validateDesignPin(m.designSystem)
+  return { id, name: m.name, brand: m.brand, designSystem: m.designSystem ?? independentDesign, warning }
 }
-export async function listSites(repo: string, revision?: string) {
+// Discovery reads one visible card at a time. Validate the same manifest as
+// listWebsites without scanning every site again for each card in the grid.
+export async function sharedCardRevision(repo: string, id: string) {
+  if (!slug.test(id) || id.length > 48) throw Error('Invalid website')
+  const revision = await git(repo, ['rev-parse', 'HEAD'])
+  validate(JSON.parse(await git(repo, ['show', `${revision}:sites/${id}/landing.json`])), id)
+  return revision
+}
+
+export async function listWebsites(repo: string, revision?: string) {
   revision ??= await git(repo, ['rev-parse', 'HEAD'])
   const paths = await git(repo, ['ls-tree', '-r', '--name-only', revision, 'sites/'])
   const cards = []
@@ -55,7 +67,7 @@ export async function listSites(repo: string, revision?: string) {
         validate(JSON.parse(await git(repo, ['show', `${revision}:${path}`])), path.split('/')[1]),
       )
     } catch {
-      /* Ignore malformed manifests without hiding healthy sites. */
+      /* Ignore malformed manifests without hiding healthy websites. */
     }
   }
   return cards
@@ -72,22 +84,31 @@ async function commitShared(
   await run('update-ref', 'HEAD', sha, base)
 }
 
-export async function createSite(repo: string, brief: Static<typeof Brief>, person: PersonId) {
+export function identifier(brief: Static<typeof Brief>) {
+  return brief.id?.trim() || brief.name.trim().toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/^(?=[0-9])/, 'site-')
+    .slice(0, 48).replace(/-$/, '')
+}
+
+export class DesignFailure extends Error {}
+
+export async function scaffold<T>(repo: string, brief: Static<typeof Brief>,
+  finish: (card: ReturnType<typeof validate>, tree: string, base: string,
+    run: (...args: string[]) => Promise<string>) => Promise<T>,
+  compose?: (src: string, brand: string) => Promise<void>,
+) {
   const name = brief.name.trim()
-  const id =
-    brief.id?.trim() ||
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .replace(/^(?=[0-9])/, 'site-')
-      .slice(0, 48)
-      .replace(/-$/, '')
+  const id = identifier(brief)
   if (!name || !brief.goal.trim() || !slug.test(id) || id.length > 48) throw Error('Invalid brief')
-  const designSystem = brief.designSystem?.trim() || 'starter@1.0.0'
-  const design = designSystem === 'starter@1.0.0' ? undefined : await theme(repo, designSystem)
+  const designSystem = brief.designSystem?.trim() || (compose ? null : 'starter@1.0.0')
+  const mismatch = 'Check the design pin and brand against available versions.'
+  // The legacy starter is readable in old manifests but is not a published choice.
+  const design = !designSystem || (!compose && designSystem === 'starter@1.0.0') ? undefined :
+    await theme(repo, designSystem).catch(() => { throw new DesignFailure(mismatch) })
   const brand = brief.brand?.trim() || design?.brand || name
-  if (design && design.brand !== brand) throw Error('Brand mismatch')
+  if (design && design.brand !== brand) throw new DesignFailure(mismatch)
+  if (compose && design && !readable(design.colors))
+    throw new DesignFailure('Insufficient text or action contrast. Choose another design pin or use an independent design.')
   const manifest = {
     id,
     name,
@@ -99,6 +120,7 @@ export async function createSite(repo: string, brief: Static<typeof Brief>, pers
     targets: [],
   }
   const card = validate(manifest, id)
+  let tree: string, base: string
   const root = await mkdtemp(join(tmpdir(), 'create-'))
   try {
     const app = join(root, 'sites', id)
@@ -106,7 +128,7 @@ export async function createSite(repo: string, brief: Static<typeof Brief>, pers
     const starter = process.env.PI_DOABLE_STARTER!
     const env = { GIT_INDEX_FILE: join(root, 'index'), GIT_WORK_TREE: root }
     const run = (...args: string[]) => git(repo, args, env)
-    const base = await run('rev-parse', 'HEAD')
+    base = await run('rev-parse', 'HEAD')
     if (await run('ls-tree', base, `sites/${id}`)) throw Error('Identifier taken')
     await run('read-tree', base)
     await stageWorkspace(run, base, root, starter, `sites/${id}`)
@@ -133,18 +155,20 @@ export async function createSite(repo: string, brief: Static<typeof Brief>, pers
     })
     if (design) await writeFile(join(app, 'src/design.css'), design.css)
     await put('landing.json', manifest)
-    await put('brief.json', brief)
+    if (compose) await compose(join(app, 'src'), brand)
+    else await put('brief.json', brief)
     await run('add', '--', `sites/${id}`)
-    // Only the final CAS makes the complete site discoverable. A second
+    // Only the final CAS makes the complete website discoverable. A second
     // creator racing on this base can never overwrite the winner's tree.
-    const tree = await run('write-tree')
-    if (!(await listSites(repo, tree)).some((site) => site.id === id))
+    tree = await run('write-tree')
+    if (!(await listWebsites(repo, tree)).some((website) => website.id === id))
       throw Error('Invalid scaffold')
-    await commitShared(run, tree, base, `Create ${id}`, person)
-    return card
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+  // Validation may run for minutes or be interrupted. It only needs Git
+  // objects, so release the private staging copy and index first.
+  return finish(card, tree, base, (...args) => git(repo, args))
 }
 
 // Update only the manifest and reserved generated stylesheet. Never check out,
@@ -155,7 +179,7 @@ export async function adoptDesign(
   person: PersonId,
 ) {
   const base = await git(repo, ['rev-parse', 'HEAD'])
-  const current = (await listSites(repo, base)).find((s) => s.id === id)
+  const current = (await listWebsites(repo, base)).find((s) => s.id === id)
   if (
     !current ||
     current.designSystem !== from ||

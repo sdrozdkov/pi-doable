@@ -1,3 +1,4 @@
+import { uploadLimits, validMark } from './design-upload.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -45,6 +46,8 @@ function actionStyle(button: unknown) {
       )
     if (!match) throw Error('Unsupported button declaration')
     if (match[1] === 'border-radius') radius = `${match[2]}px`
+    // Reserve at least 60% of the containing block for the action label.
+    else if (match[1] === 'padding-inline') extra.push(`padding-inline: min(${match[2]}px, 20%);`)
     else extra.push(`${match[1]}: ${match[2]}px;`)
   }
   return { radius, extra: extra.join(' ') }
@@ -121,8 +124,28 @@ function normalize(source: string) {
     ...actionStyle(button),
   }
 }
+// Apply upload limits at publication, not when resolving older immutable archives.
+function checkArchive(originals: Record<string, string>) {
+  if (Object.keys(originals).length > uploadLimits.files) throw Error('Too many originals')
+  let bytes = 0
+  for (const [name, value] of Object.entries(originals)) {
+    if (!name.trim() || name === '.' || name === '..' || /[\\/:\x00-\x1f]/.test(name) || !value)
+      throw Error('Invalid original')
+    if (value.startsWith('data:')) {
+      const encoded = /^data:[^,]*;base64,(.+)$/.exec(value)?.[1]
+      if (!encoded) throw Error('Missing attachment')
+      const file = Buffer.from(encoded, 'base64')
+      if (file.toString('base64') !== encoded) throw Error('Invalid attachment')
+      bytes += file.length
+    } else bytes += Buffer.byteLength(value)
+    if (bytes > uploadLimits.bytes) throw Error('Archive too large')
+  }
+}
+
 export async function publishDesign(repo: string, source: string) {
-  const { card } = normalize(source)
+  const { card, mark } = normalize(source)
+  if (!validMark(mark)) throw Error('Invalid mark')
+  checkArchive(JSON.parse(source).originals)
   const dir = await mkdtemp(join(tmpdir(), 'design-'))
   try {
     const file = join(dir, 'source')
@@ -171,6 +194,7 @@ export async function theme(repo: string, pin: string) {
   ).toString('base64')
   return {
     brand,
+    colors: { paper, ink, accent },
     guidance,
     css: `${face}:root {
   --brand-paper: ${paper}; --brand-ink: ${ink}; --brand-accent: ${accent};

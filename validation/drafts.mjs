@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readdirSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
+import { seedWebsite } from '../plugins/pi-doable/test/seed.ts'
+import { existingWebsite, expectForbidden, openWebsite } from './navigation.mjs'
 
 export async function draftFlow({
+  fixtureRoot,
   previews: [a, b, v],
   server,
   store,
@@ -28,6 +32,11 @@ export async function draftFlow({
     mkdirSync('../evidence/3', { recursive: true })
     await tab.screenshot({ path: `../evidence/3/${name}.png` })
   }
+  const previewShot = async (target, name) => {
+    if (process.env.REDESIGN_EVIDENCE !== '20') return
+    mkdirSync('../evidence/20', { recursive: true })
+    await target.screenshot({ path: `../evidence/20/${name}.png` })
+  }
   for (const p of [a, b, v]) {
     p.page.setDefaultTimeout(12000)
     p.workspace = await store.makeWorkspace(
@@ -43,16 +52,45 @@ export async function draftFlow({
       })
   }
   const button = (p, name) => p.page.getByRole('button', { name, exact: true })
+  // Hold one real Review response in the browser, not the Catalog list.
+  // Pass every other frame through unchanged, including the next Refresh.
+  let holdReview
+  await b.page.routeWebSocket('**', (socket) => {
+    const upstream = socket.connectToServer()
+    upstream.onMessage((data) => {
+      if (holdReview && data.includes('history') && data.includes('revision')) {
+        holdReview(() => socket.send(data))
+        holdReview = undefined
+      } else socket.send(data)
+    })
+  })
   await a.page.goto(a.path)
-  await button(a, 'New site').click()
-  await a.page.getByLabel('Site name').fill('Open Studio')
-  await a.page
-    .getByLabel('Campaign brief')
-    .fill('A Saturday workshop in paper, ink and hand-bound books.')
-  await button(a, 'Create site').click()
-  await a.page.getByRole('heading', { name: 'Open Studio' }).waitFor()
+  await existingWebsite(
+    a.page,
+    'Open Studio',
+    'A Saturday workshop in paper, ink and hand-bound books.',
+  )
+  const focused = (locator) => locator.evaluate((node) => node === document.activeElement)
+  const search = a.page.getByLabel('Search websites')
+  await button(a, 'All websites').click()
+  await button(a, 'Open Open Studio · open-studio').press('Enter')
+  const selected = await focused(search)
+  await a.page.keyboard.press('Tab')
+  const next = await focused(button(a, 'Refresh'))
+  await button(a, 'All websites').press('Enter')
+  const restored = await focused(button(a, 'Open Open Studio · open-studio'))
+  await a.page.keyboard.press('Tab')
+  const onward = await focused(button(a, 'Actions for Open Studio · open-studio'))
+  console.log({ selected, next, restored, onward })
+  assert(selected && next && restored && onward)
+  await button(a, 'Open Open Studio · open-studio').press('Space')
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  await search.fill('summer')
+  await button(a, 'Clear search').press('Enter')
+  assert(await focused(search), 'Clearing a manual search should return focus to Search')
   const base = refs()
-  console.log('Site created')
+  console.log('Open Studio fixture ready')
   await server.host.root(
     async (c) => {
       const ref = await c.get(Catalog.contract, { workspace: a.workspace, thing })
@@ -65,13 +103,15 @@ export async function draftFlow({
   )
   for (const p of [v, b]) {
     await p.page.goto(p.path)
+    await openWebsite(p.page, 'Open Studio')
     await p.page.getByRole('heading', { name: 'Open Studio' }).waitFor()
   }
-  assert.equal(await button(v, 'Edit session draft').count(), 0)
+  assert.equal(await button(v, 'Edit personal draft').count(), 0)
   const heading = (p) => p.page.getByLabel('Headline', { exact: true })
   const launch = async (p, name) => {
-    await button(p, 'Edit session draft').click()
-    const link = p.page.getByRole('link', { name: 'Open draft in new tab' })
+    await openWebsite(p.page, 'Open Studio')
+    await button(p, 'Edit personal draft').click()
+    const link = p.page.getByRole('link', { name: 'Open personal draft in new tab', exact: true })
     await Promise.race([
       link.waitFor({ timeout: 90000 }),
       p.page
@@ -96,7 +136,7 @@ export async function draftFlow({
   await Promise.all([launch(a, 'Open Studio'), launch(b, 'Open Studio')])
   await skewEditor(-10_000)
   assert.notEqual(a.tab.url(), b.tab.url())
-  assert.equal((await v.page.goto(a.tab.url())).status(), 403)
+  await expectForbidden(v.page, a.tab.url(), () => v.page.goto(a.tab.url()))
   const initial = projects()
   assert.equal(initial.length, 2)
   for (const project of initial) {
@@ -126,6 +166,11 @@ export async function draftFlow({
   await button(a, 'Review suggestion').click()
   assert.equal(await heading(a).inputValue(), 'Ink on paper')
   await heading(b).fill('Bookbinding by hand')
+  await b.page.getByLabel('Search websites').fill('unmatched')
+  await b.page.getByText('No matching websites.').waitFor()
+  await button(b, 'Clear search').click()
+  await button(b, 'Open Open Studio · open-studio').click()
+  assert.equal(await heading(b).inputValue(), 'Bookbinding by hand')
   for (const p of [a, b]) {
     await p.page.getByRole('combobox', { name: 'Target', exact: true }).selectOption('staging')
     assert.ok(await button(p, 'Check release').isDisabled())
@@ -139,27 +184,110 @@ export async function draftFlow({
     await p.page.getByText('Draft saved.', { exact: true }).waitFor()
     await shot(p.page, `saved-${p.width}`)
     await shot(p.tab, `live-${p.width}`)
+    if (p === b) await previewShot(p.tab, 'live-1280')
     assert(!p.ws.isClosed())
   }
   assert.equal(refs(), base)
   console.log('Isolated live edits; shared refs unchanged')
-  await a.page.getByRole('link', { name: 'Open draft in new tab' }).waitFor()
+  await a.page.getByRole('link', { name: 'Open personal draft in new tab', exact: true }).waitFor()
+  const deep = await a.context.newPage()
+  await deep.setViewportSize({ width: 375, height: 240 })
+  const detailsUrl = new URL('/details', a.tab.url()).href
+  await deep.goto(detailsUrl)
+  await deep.waitForLoadState('networkidle')
+  const scroll = await deep.evaluate(() => {
+    scrollTo(0, 40)
+    return scrollY
+  })
+  assert(scroll > 0)
+  await heading(b).fill('Still editing')
+  await b.page.getByLabel('Search websites').fill('unmatched')
+  await b.page.getByText('No matching websites.').waitFor()
+  const held = Promise.withResolvers()
+  holdReview = held.resolve
+  await button(b, 'Refresh').click()
+  const release = await Promise.race([
+    held.promise,
+    delay(3000).then(() => assert.fail('No Shared revision response to delay')),
+  ])
+  const previous = refs().slice(0, 8)
+  // Advance HEAD while the older Review is in flight; no second Catalog visit needed.
+  await seedWebsite(process.env.PI_DOABLE_REPO, a.person, { name: 'Summer Studio', goal: 'A summer school' })
+  const current = refs().slice(0, 8)
+  assert.notEqual(previous, current)
+  await button(b, 'Refresh').click()
+  await button(b, 'Clear search').click()
+  await button(b, 'Open Summer Studio · summer-studio').waitFor()
+  await button(b, 'Open Open Studio · open-studio').click()
+  release()
+  const expected = `Based on ${previous} · Shared now ${current}`
+  const revision = b.page.getByText(/^Based on .*Shared now/)
+  await revision.waitFor({ timeout: 3000 }).catch(() => {
+    console.log('Expected after overlapping Refresh:', expected)
+    throw Error('Missing newer Shared revision')
+  })
+  assert.equal(await revision.innerText(), expected)
+  assert.equal(await heading(b).inputValue(), 'Still editing')
+  console.log('Overlapping refreshes updated Shared revision without replacing dirty copy')
+  await existingWebsite(b.page, 'Winter Studio', 'A winter school')
+  await openWebsite(b.page, 'Open Studio')
+  const latest = refs().slice(0, 8)
+  assert.notEqual(latest, current)
+  const afterSameTab = `Based on ${previous} · Shared now ${latest}`
+  await b.page.getByText(afterSameTab, { exact: true }).waitFor({ timeout: 3000 }).catch(async () => {
+    console.log('Expected after same-tab switch:', afterSameTab, 'got:', await revision.innerText())
+    throw Error('Missing newer Shared revision after switch')
+  })
+  assert.equal(await heading(b).inputValue(), 'Still editing')
+  const afterSwitch = refs()
   const closed = b.ws.waitForEvent('close', { timeout: 5000 })
   await store.unsetRole({ workspace, party: { kind: 'person', person: b.person }, caller: by }, ctx)
   await closed
-  assert.equal((await b.tab.reload()).status(), 403)
+  await expectForbidden(b.tab, b.tab.url(), () => b.tab.reload())
   await a.ws.waitForEvent('close', { timeout: 25000 })
-  await button(a, 'Resume preview').waitFor({ timeout: 2000 })
+  await button(a, 'Resume personal draft preview').waitFor({ timeout: 2000 })
   for (let i = 0; i < 30 && projects().length; i++) await delay(500)
   for (const project of initial) assert.equal(containers(project), '')
-  assert.equal((await a.tab.reload()).status(), 403)
+  const savedUrl = a.tab.url()
+  await expectForbidden(a.tab, a.tab.url(), () => a.tab.reload())
   console.log('Revocation and idle expiry')
-  await a.page.reload()
-  await launch(a, 'Ink on paper')
+  const expired = a.page.getByText('Preview link expired. Resume to prepare a fresh link.', { exact: true })
+  assert(await expired.isVisible(), 'Explain grant expiry before resume')
+  if (process.env.REDESIGN_EVIDENCE === '20') {
+    await a.page.locator('form').filter({ has: heading(a) }).evaluate((form) => form.scrollIntoView())
+    await previewShot(a.page, 'expired-375')
+  }
+  const tabs = a.context.pages().length
+  await button(a, 'Resume personal draft preview').click()
+  const renewed = a.page.getByRole('link', { name: 'Open personal draft in new tab', exact: true })
+  await renewed.waitFor({ timeout: 90000 })
+  await previewShot(a.page, 'renewed-375')
+  assert.equal(a.context.pages().length, tabs)
+  const [resumed] = await Promise.all([a.context.waitForEvent('page'), renewed.click()])
+  await resumed.getByRole('heading', { name: 'Ink on paper' }).waitFor()
+  assert.equal(resumed.url(), savedUrl)
+  await previewShot(resumed, 'resumed-375')
+  await deep.reload()
+  await deep.getByRole('heading', { name: 'Who it’s for' }).waitFor()
+  await deep.waitForLoadState('networkidle')
+  assert.equal(deep.url(), detailsUrl)
+  const restoredScroll = await deep.evaluate(() => scrollY)
+  console.log('Existing /details scroll across idle and manual reload', scroll, restoredScroll)
+  assert.equal(restoredScroll, scroll)
+  await deep.close()
+  await resumed.getByRole('link', { name: 'Find out more' }).click()
+  await resumed.waitForURL('**/details')
+  await resumed.getByRole('heading', { name: 'Who it’s for' }).waitFor()
+  await previewShot(resumed, 'details-375')
+  await resumed.getByRole('link', { name: 'Back to home' }).click()
+  await resumed.getByRole('heading', { name: 'Ink on paper' }).waitFor()
+  await button(a, 'Staging releases').click()
+  await a.page.getByText('No releases recorded.').waitFor()
+  console.log('PASS native renewal after idle, separate gesture and route navigation')
   await restart()
   await a.page.goto(a.path)
   await launch(a, 'Ink on paper')
-  assert.equal(refs(), base)
+  assert.equal(refs(), afterSwitch)
   const parallel = { page: await a.context.newPage(), context: a.context }
   await parallel.page.goto(b.path)
   await launch(parallel, 'Open Studio')
@@ -170,4 +298,60 @@ export async function draftFlow({
   console.log(
     'PASS: edits preserved on idle resume and Pi restart; concurrent sessions in one profile',
   )
+
+  // A synthetic starter with a render failure on cold start. Only change the
+  // disposable test host's template; seed the Website, then launch through the UI.
+  const broken = join(fixtureRoot, 'broken-starter')
+  cpSync(process.env.PI_DOABLE_STARTER, broken, {
+    recursive: true,
+    filter: (path) => !/(node_modules|dist|\.tanstack|\.env.*)$/.test(path),
+  })
+  writeFileSync(join(broken, 'src/router.tsx'), `
+    export function getRouter() { throw Error('Synthetic rendering failure') }
+  `)
+  process.env.PI_DOABLE_STARTER = broken
+  await restart()
+  await a.page.goto(a.path)
+  await existingWebsite(a.page, 'Broken page', 'Synthetic rendering example')
+  await button(a, 'Preview personal draft').click()
+  await Promise.race([
+    renewed.waitFor({ timeout: 90000 }),
+    button(a, 'Retry personal draft preview').waitFor({ timeout: 90000 }).then(() => {
+      console.log('Render failure reported as host unavailable')
+      assert.fail('Expected application error in Preview')
+    }),
+  ])
+  const [failed] = await Promise.all([a.context.waitForEvent('page'), renewed.click()])
+  await failed.getByRole('heading', { name: 'Website failed to render' }).waitFor()
+  await failed.getByText(/Personal draft.*Edit personal draft/).waitFor()
+  assert.equal(await failed.getByText(/Ask Pi to fix|session draft/i).count(), 0)
+  await failed.getByRole('link', { name: 'Retry' }).click()
+  await failed.getByRole('heading', { name: 'Website failed to render' }).waitFor()
+  await button(a, 'Staging releases').click()
+  await a.page.getByText('No releases recorded.').waitFor()
+  console.log('PASS cold Personal draft application error, local recovery and no release')
+
+  const revisionId = refs().slice(0, 8)
+  for (const p of [v, a]) {
+    await p.page.goto(p.path)
+    await openWebsite(p.page, 'Broken page')
+    await button(p, 'Prepare preview').click()
+    const open = p.page.getByRole('link', { name: 'Open preview in new tab' })
+    await open.waitFor({ timeout: 90000 })
+    await p.page.getByText(`Preview shared revision · ${revisionId}`).waitFor()
+    if (p === v) await previewShot(p.page.locator('section').filter({ has: open }).last(), 'shared-1280')
+    const [tab] = await Promise.all([p.context.waitForEvent('page'), open.click()])
+    await tab.getByRole('heading', { name: 'Website failed to render' }).waitFor()
+    await tab.getByRole('link', { name: 'Retry' }).waitFor()
+    const repair = tab.getByText('Ask Pi to fix')
+    assert.equal(await repair.count(), p === a ? 1 : 0, 'Shared repair only for a draft editor')
+    if (p === a) {
+      await repair.click()
+      await previewShot(tab, 'repair-375')
+      const prompt = await tab.locator('blockquote').innerText()
+      assert(prompt.includes(revisionId) && prompt.includes('broken-page') && prompt.includes('Session draft') && prompt.includes('cannot inspect my Personal draft'))
+    }
+    await tab.close()
+  }
+  console.log('PASS same failing Shared revision: Viewer retry, Participant manual repair')
 }

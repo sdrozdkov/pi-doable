@@ -1,3 +1,4 @@
+import { seedWebsite } from './seed.ts'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -65,9 +66,7 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
     git('config', `${role}.name`, 'Local override')
     git('config', `${role}.email`, 'local@example.invalid')
   }
-  const { id } = await k.holding(alice, a, thing, (ref, c) =>
-    ref.create!({ name: 'Studio', goal: 'Local artists' }, c),
-  )
+  const { id } = await seedWebsite(repo, alice.person, { name: 'Studio', goal: 'Local artists' })
   const viewer = { kind: 'person', person: bob.person } as const
   await k.role(project, project, viewer, 'viewer')
   await k.holding({ kind: 'worker', session: ids.session('team') }, project, thing, async (ref) => {
@@ -101,9 +100,7 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
   assert(Date.parse(first.at) >= start && Date.parse(first.at) <= Date.now())
   assert.equal(git('rev-parse', 'HEAD'), revision)
   const request = { id, revision, key: first.key }
-  const other = await k.holding(alice, a, thing, (ref, c) =>
-    ref.create!({ name: 'Concert', goal: 'Book seats' }, c),
-  )
+  const other = await seedWebsite(repo, alice.person, { name: 'Concert', goal: 'Book seats' })
   await k.holding(bob, b, thing, async (ref, c) => {
     assertViewerCatalog(ref)
     assert.deepEqual((await ref.review!({ id: other.id }, c)).comments, [])
@@ -116,7 +113,7 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
   await k.holding(bob, b, thing, async (ref, c) => {
     await assert.rejects(ref.resolveComment!(request, c))
     await assert.rejects(ref.draft!({ id }, c))
-    await assert.rejects(ref.create!({ name: 'Unauthorized', goal: 'Rejected' }, c))
+    await assert.rejects(ref.startSession!({}, c), { code: "forbidden" })
   })
   await k.role(project, thing, viewer, undefined)
   await k.holding(alice, a, thing, async (ref, c) => {
@@ -126,7 +123,7 @@ it('a Viewer reviews a shared revision from another session; feedback survives r
   const note = (await read()).comments[0]
   assert.equal(note.resolved?.by, alice.person)
   assert.equal(note.revision, revision)
-  // Replay a legacy site creation without a Pi identity in the disposable repository.
+  // Replay a legacy website creation without a Pi identity in the disposable repository.
   const legacy = git(
     '-c',
     'user.name=Landing sites',

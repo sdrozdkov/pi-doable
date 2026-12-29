@@ -2,7 +2,7 @@ import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 // Two trusted, frozen pnpm v9-format locks with disjoint dependency sets:
-// workspace tooling (Turbo only) and a standalone site. Reuse the latter's
+// workspace tooling (Turbo only) and a standalone website. Reuse the latter's
 // importer for each slug. Never resolve dependencies or execute project code.
 function workspaceLock(tooling: string, starter: string, sites: string[]) {
   const [root, tools, toolSnapshots] = tooling.split(/\n(?:packages|snapshots):\n/)

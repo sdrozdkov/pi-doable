@@ -1,3 +1,4 @@
+import { seedWebsite } from './seed.ts'
 import assert from 'node:assert/strict'
 import { it, mock, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -62,9 +63,7 @@ async function setup(t: TestContext) {
   for (const p of [alice, bob])
     await k.role(project, project, { kind: 'person', person: p.person }, 'participant')
   const thing = await k.thingIn(project)
-  const { id } = await k.holding(alice, a, thing, (ref, c) =>
-    ref.create!({ name: 'Studio', goal: 'Local artists' }, c),
-  )
+  const { id } = await seedWebsite(repo, alice.person, { name: 'Studio', goal: 'Local artists' })
   delete process.env.PI_DOABLE_TEST_PORT
   const shared = git('show-ref')
   const read = (who = alice, where = a) =>
@@ -92,8 +91,8 @@ it('preview bindings persist per editing draft without advancing shared refs', a
   await assert.rejects(bind('mock-analytics'))
 })
 
-it('only current project admins can approve and revoke site-specific test hooks', async (t) => {
-  const { k, project, thing, a, alice, bob, id, read, bind } = await setup(t)
+it('only current project admins can approve and revoke website-specific test hooks', async (t) => {
+  const { repo, k, project, thing, a, alice, bob, id, read, bind } = await setup(t)
   process.env.PI_DOABLE_TEST_PORT = '41234'
   const party = { kind: 'person', person: bob.person } as const
   const approve = (event: string, enabled = true) =>
@@ -115,9 +114,7 @@ it('only current project admins can approve and revoke site-specific test hooks'
   const listing = await read()
   assert(!JSON.stringify(listing).includes('41234'))
   assert(listing.available.includes('hook-trial'))
-  const other = await k.holding(alice, a, thing, (ref, c) =>
-    ref.create!({ name: 'Books', goal: 'Classes' }, c),
-  )
+  const other = await seedWebsite(repo, alice.person, { name: 'Books', goal: 'Classes' })
   await assert.rejects(
     k.holding(alice, a, thing, (ref, c) =>
       ref.bindPreview!({ id: other.id, connection: 'hook-trial', enabled: true }, c),
@@ -166,7 +163,7 @@ it('an interrupted binding is not reported as authorized and can be retried', as
   assert.deepEqual((await read()).bound, ['mock-analytics', 'mock-crm'])
 })
 
-it('the site audit distinguishes a failed policy replacement from a committed approval', async (t) => {
+it('the website audit distinguishes a failed policy replacement from a committed approval', async (t) => {
   const { repo, k, project, thing, a, alice, id, read } = await setup(t)
   process.env.PI_DOABLE_TEST_PORT = '41234'
   await k.role(project, project, { kind: 'person', person: alice.person }, 'admin')

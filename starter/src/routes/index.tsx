@@ -3,9 +3,9 @@ import { PreviewTests } from '../integrations'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import hero from '../hero.en.json'
 
-export const Route = createFileRoute('/')({ component: LandingPage })
+export const Route = createFileRoute('/')({ component: HomePage })
 
-function LandingPage() {
+function HomePage() {
   return (
     <>
       <Hero />

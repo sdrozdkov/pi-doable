@@ -1,3 +1,4 @@
+import { seedWebsite } from './seed.ts'
 import { dispose } from './dispose.ts'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -8,11 +9,14 @@ import { execFileSync } from 'node:child_process'
 import { BACKGROUND_CONTEXT as bg } from '@earendil-works/pi-roam/v1'
 import { ids, kindServer, Place } from '@earendil-works/pi-roam/v1/testing'
 import { Catalog } from '../contract.ts'
-import server from '../server.ts'
+import { localProvider } from '../staging.ts'
+import { serverWith } from '../server.ts'
+import type { Resolve } from '../deployment.ts'
 import { createServer } from 'node:http'
 
 import type { TestContext } from 'node:test'
-export async function fixture(t: TestContext) {
+export async function fixture(t: TestContext, resolveProvider?: Resolve) {
+  const server = serverWith(resolveProvider)
   const root = mkdtempSync(join(tmpdir(), 'drafts-'))
   t.after(() => {
     if (process.env.PUBLISH_SMOKE === '1') dispose(repo)
@@ -67,9 +71,7 @@ export async function fixture(t: TestContext) {
   for (const p of [alice, bob])
     await k.role(project, project, { kind: 'person', person: p.person }, 'participant')
   const thing = await k.thingIn(project)
-  const { id } = await k.holding(alice, a, thing, (ref, c) =>
-    ref.create!({ name: 'Studio', goal: 'Local artists' }, c),
-  )
+  const { id } = await seedWebsite(repo, alice.person, { name: 'Studio', goal: 'Local artists' })
   const shared = git('rev-parse', 'HEAD')
   const draft = await k.holding(alice, a, thing, (ref, c) => ref.draft!({ id }, c))
   const check = (target = 'staging') =>
@@ -98,7 +100,7 @@ export async function fixture(t: TestContext) {
       k.holding(bob, b, thing, (ref, c) => ref.checkRelease!({ id, target: 'staging' }, c))
   }
   const advance = () =>
-    k.holding(bob, b, thing, (ref, c) => ref.create!({ name: 'Morning', goal: 'Another site' }, c))
+    seedWebsite(repo, bob.person, { name: 'Morning', goal: 'Another site' })
   const scope = { repo, workspace: a, person: alice.person, id, target: 'staging' as const }
   const bind = (connection: string, enabled = true) =>
     k.holding(alice, a, thing, (ref, c) => ref.bindPreview!({ id, connection, enabled }, c))
@@ -121,7 +123,7 @@ export async function fixture(t: TestContext) {
     src,
     competing,
     advance,
-    scope,
+    scope: { ...scope, provider: (resolveProvider ?? localProvider)(scope) },
   }
 }
 

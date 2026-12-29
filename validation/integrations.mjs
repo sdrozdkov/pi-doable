@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Catalog } from '../plugins/pi-doable/contract.ts'
+import { existingWebsite, openWebsite } from './navigation.mjs'
 
 function previewLogs(root) {
   const containers = execFileSync(
@@ -70,11 +71,7 @@ export async function draftFlow({
     }
   }
   await page.goto(path)
-  await button('New site').click()
-  await page.getByLabel('Site name').fill('Open Studio')
-  await page.getByLabel('Campaign brief').fill('Print a first edition by hand.')
-  await button('Create site').click()
-  await page.getByRole('heading', { name: 'Open Studio' }).waitFor()
+  await existingWebsite(page, 'Open Studio', 'Print a first edition by hand.')
   const approve = (enabled) =>
     server.host.root(
       async (c) => {
@@ -109,9 +106,9 @@ export async function draftFlow({
   await assert.rejects(suggest(), { code: 'forbidden' })
   assert.equal(await ownerAction('hookProposal'), 'signup')
   await approve(true)
-  console.log('Approved site hook')
-  await button('Edit session draft').click()
-  const link = page.getByRole('link', { name: 'Open draft in new tab' })
+  console.log('Approved website hook')
+  await button('Edit personal draft').click()
+  const link = page.getByRole('link', { name: 'Open personal draft in new tab', exact: true })
   await link.waitFor({ timeout: 90000 })
   await page.getByText('Preview integrations', { exact: true }).click()
   for (const name of ['Client analytics', 'Mock CRM', 'Webhook · signup']) {
@@ -221,12 +218,13 @@ export async function draftFlow({
     ctx,
   )
   await admin.goto(path)
-  await button('Edit session draft', admin).click()
+  await openWebsite(admin, 'Open Studio')
+  await button('Edit personal draft', admin).click()
   await admin.getByText('Preview integrations', { exact: true }).click()
   await admin.getByText('Admin · Custom test webhook', { exact: true }).click()
   const slug = admin.getByLabel('Public event slug')
-  const submit = button('Approve for site', admin)
-  await admin.getByRole('link', { name: 'Open draft in new tab' }).waitFor({ timeout: 90000 })
+  const submit = button('Approve for website', admin)
+  await admin.getByRole('link', { name: 'Open personal draft in new tab', exact: true }).waitFor({ timeout: 90000 })
   await button('Bind Client analytics', admin).waitFor()
   for (const event of ['', '1test', 'Trial', 'https://invalid.test']) {
     await slug.fill(event)

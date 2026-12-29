@@ -1,8 +1,9 @@
+import { expectForbidden, fixtureActor } from './navigation.mjs'
 // Run via live.sh with a disposable Compose directory containing key and starter/.
 import { chromium } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:tls'
 import { createServer as tcp, connect } from 'node:net'
@@ -11,7 +12,7 @@ import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 const api = (file) =>
   import(pathToFileURL(join(process.env.ROAM_ROOT, 'dist/src/api/v1', file + '.js')))
-const { testServer, thingsStore, owner, targetPath } = await api('testing')
+const { TEST_MODEL_PROVIDER, testModelProvider, callAnswer, testServer, thingsStore, owner, targetPath } = await api('testing')
 const {
   BACKGROUND_CONTEXT: ctx,
   defineFacet,
@@ -24,9 +25,21 @@ for (const name of Object.keys(process.env))
   if (name.startsWith('PI_DOABLE_')) delete process.env[name]
 const root = process.argv[2],
   dir = mkdtempSync(join(tmpdir(), 'doable-'))
+const attachments = ['attachments', 'design-session'].includes(process.env.GENERATION) && process.env.CATALOG === '1'
+const iteration = ['iterate', 'stress', 'reconnect'].includes(process.env.GENERATION)
+const designUpgrade = ['design-upgrade', 'padding-upgrade'].includes(process.env.GENERATION) && process.env.CATALOG === '1'
+const generation = attachments || designUpgrade || ((iteration || ['1', 'edit','edit-selection', 'edit-limits', 'edit-gallery', 'edit-content', 'edit-cost', 'operations', 'bindings'].includes(process.env.GENERATION)) && process.env.CATALOG === '1')
+if (attachments) {
+  assert.equal(homedir(), process.env.DISPOSABLE_GENERATION_HOME)
+  assert.equal(homedir(), process.env.HOME)
+  assert(!process.env.PI_HOME && !process.env.PI_ROAM_HOME)
+}
+const discovery = process.env.WEBSITE_SESSIONS === 'discovery' && process.env.CATALOG === '1'
+const websiteSessions = generation || ['1', 'rail'].includes(process.env.WEBSITE_SESSIONS) && process.env.CATALOG === '1'
+const baseline = process.env.EDIT_BASELINE === '1'
 const review = process.env.REVIEW_FLOW === '1'
 const integrations = process.env.INTEGRATIONS === '1'
-const drafts = process.env.DRAFTS === '1'
+const drafts = ['1', 'apply'].includes(process.env.DRAFTS)
 const design = process.env.DESIGN_FLOW === '1'
 const catalog = process.env.CATALOG === '1'
 const hero = join(root, 'starter/src/hero.en.json'),
@@ -58,7 +71,7 @@ function ingress(port) {
   listeners.push(s)
   return listen(s)
 }
-try {
+scenario: try {
   execFileSync(
     'openssl',
     [
@@ -85,9 +98,11 @@ try {
   const host = `pi.test:${await ingress(() => piPort)}`,
     pi = `https://${host}`
   stage = 'testServer'
+  const upgrade = catalog && process.env.UPGRADE_SMOKE === '1' ? await import('./upgrade.mjs') : null
+  const previous = designUpgrade ? (await import('./upgrade.mjs')).previousVersion(dir, process.env.GENERATION) : upgrade?.previousVersion(dir)
   server = await testServer(
     {
-      plugins: [resolve('../plugins/pi-doable')],
+      plugins: [previous?.plugin ?? resolve('../plugins/pi-doable'), ...(generation ? [TEST_MODEL_PROVIDER] : [])],
       facets: [
         {
           name: 'test.admission',
@@ -113,16 +128,18 @@ try {
   )
   Object.assign(process.env, {
     PI_DOABLE_PROJECT: workspace,
+    ...(process.env.PUBLISH_FLOW === 'disabled' && { PI_DOABLE_STAGING: 'off' }),
     ...(['production', 'rollback'].includes(process.env.PUBLISH_FLOW) && {
       PI_DOABLE_PRODUCTION: 'local',
     }),
     PI_DOABLE_PI_ORIGIN: pi,
     PI_DOABLE_ORIGIN: origin,
     PI_DOABLE_PORT: String(port),
-    ...(drafts && {
+    ...((generation || drafts || upgrade) && {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
-      PI_DOABLE_IDLE_SECONDS: integrations ? '120' : '16',
-      PI_DOABLE_DRAFT_LIMIT: '2',
+      PI_DOABLE_IDLE_SECONDS: iteration ? '40' : integrations || generation ? '120' : '16',
+      ...(process.env.GENERATION === 'edit-limits' && {PI_DOABLE_EDIT_LIMIT:'2'}),
+      PI_DOABLE_DRAFT_LIMIT: process.env.GENERATION === 'design-session' ? '3' : iteration || process.env.GENERATION?.startsWith('edit') ? '2' : generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {
@@ -130,6 +147,7 @@ try {
       PI_DOABLE_RELAY_KEY: readFileSync(join(root, 'key'), 'utf8').trim(),
     }),
   })
+  let seedCove
   if (catalog) {
     const repo = join(dir, 'sites.git')
     execFileSync('git', ['init', '--bare', '-q', repo])
@@ -146,10 +164,41 @@ try {
       'base',
     )
     git('update-ref', 'HEAD', base)
+    seedCove = () => {
+      const cove = git('hash-object', '-w', resolve('fixtures/cove.json'))
+      git('update-ref', 'refs/doable/designs/cove@1.0.0', cove)
+    }
+    if (discovery) seedCove()
     Object.assign(process.env, {
+      ...(discovery && process.env.CAPTURE === '1' && {
+        PI_DOABLE_CAPTURE: resolve('../renderer/render.mjs'),
+        PI_DOABLE_CHROME: process.env.CHROME_BIN,
+      }),
       PI_DOABLE_REPO: repo,
-      PI_DOABLE_STARTER: resolve(root, 'starter'),
+      PI_DOABLE_STARTER: previous?.starter ?? resolve(root, 'starter'),
     })
+  }
+  if (catalog && process.env.GENERATION === 'reconnect') {
+    // Model the observed dev-server exit during a route change. Only this
+    // disposable fixture is modified; no Docker control from generated code.
+    const { cpSync } = await import('node:fs')
+    const fixture = join(dir, 'interrupted-starter')
+    cpSync(process.env.PI_DOABLE_STARTER, fixture, { recursive: true, filter: path => !path.endsWith('/node_modules') })
+    const config = join(fixture, 'vite.config.ts')
+    writeFileSync(config, readFileSync(config, 'utf8').replace('  plugins: [', `  plugins: [{
+      name: 'synthetic-interruption',
+      apply: 'serve',
+      configureServer(server) {
+        server.middlewares.use('/fixture-exit', (_, response) => {
+          response.end('exiting')
+          setTimeout(() => process.exit(1), 50)
+        })
+        server.watcher.on('add', file => {
+          if (file.endsWith('/visit.tsx')) process.exit(1)
+        })
+      },
+    },`))
+    process.env.PI_DOABLE_STARTER = fixture
   }
   server = await server.restart(ctx)
   piPort = server.port
@@ -159,7 +208,10 @@ try {
   await server.host.root(
     async (c) => {
       const here = await c.get(Workspace, { workspace })
-      for (const kind of ['pi.environments.this-device', 'pi.tools.coding']) {
+      // Optional synthetic attach replay only: keep testServer's native
+      // machine default. No coding tools, no grants, no production provider.
+      const hide = attachments ? ['pi.tools.coding'] : ['pi.environments.this-device', 'pi.tools.coding']
+      for (const kind of hide) {
         let seed
         for (let i = 0; i < 100 && !seed; i++) {
           seed = (await store.placesIn(store.pi, ctx)).find((p) => p.kind === kind)
@@ -182,7 +234,7 @@ try {
     {
       workspace,
       kind: catalog ? 'doable.sites.catalog' : 'doable.sites.preview',
-      name: catalog ? 'Landing sites' : 'Shared starter',
+      name: upgrade ? 'Event team' : catalog ? 'Websites' : 'Shared starter',
       input: {},
       by,
     },
@@ -193,6 +245,25 @@ try {
     thing,
     workspace: session,
   })
+  if (catalog && process.env.GENERATION === 'operations') {
+    stage = 'Session draft operations'
+    await (await import('./iteration-operations.mjs')).operations({ server, ctx, workspace, thing,
+      principal: await owner(server, ctx), dir, listen, sessionOf })
+    break scenario
+  }
+  if (designUpgrade) {
+    stage = process.env.GENERATION
+    const { upgradeDesign } = await import('./design-session.mjs')
+    await upgradeDesign({ workspace, thing, ctx, previous, sessionOf, principal: await owner(server, ctx),
+      server: () => server, restart: async () => {
+        previous.update()
+        process.env.PI_DOABLE_STARTER = resolve(root, 'starter')
+        server = await server.restart(ctx)
+        piPort = server.port
+      },
+    })
+    break scenario
+  }
   stage = 'browser'
   browser = await chromium.launch({
     executablePath: process.env.CHROME_BIN,
@@ -202,7 +273,8 @@ try {
     ],
   })
   const previews = []
-  for (const [role, width] of drafts
+  let editorPage
+  for (const [role, width] of discovery ? [['viewer', 375], ['editor', 1280]] : websiteSessions ? [['editor', 1280], [process.env.WEBSITE_SESSIONS === 'rail' ? 'viewer' : 'participant', 375]] : drafts
     ? [
         ['participant', 375],
         ['editor', 1280],
@@ -228,9 +300,9 @@ try {
       ignoreHTTPSErrors: true,
       viewport: { width, height: 812 },
       isMobile: width < 500,
-      hasTouch: width < 500,
+      hasTouch: width < 500 || process.env.WEBSITE_SESSIONS === 'rail',
     })
-    context.setDefaultTimeout(7000)
+    context.setDefaultTimeout(websiteSessions || discovery ? 30000 : 7000)
     const page = await context.newPage()
     await page.goto(pi + '/_pi-roam/invite/#' + link)
     await page.locator('#name').fill(role)
@@ -238,11 +310,159 @@ try {
     await page.waitForURL((url) => !url.pathname.includes('invite'))
     const member = (await store.persons(ctx)).find((p) => p.name === role)
     assert(member)
+    fixtureActor(context, member.person)
     assert(
       (await store.rolesOf({ kind: 'person', person: member.person }, ctx)).some(
         (r) => r.at === workspace && r.role === role,
       ),
     )
+    if (discovery) {
+      const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
+      const besideChat = id => pi + targetPath([store.pi, workspace, id],
+        { kind: 'workspace', workspace: id }, { kind: 'app', app: 'pi.coding.app' }, ['~thing', thing])
+      await (await import('./discovery.mjs')).discover({ sessionOf, page, role, url, member, server, ctx, workspace, thing, besideChat })
+      continue
+    }
+    if (websiteSessions) {
+      const url = pi + targetPath([store.pi, workspace], { kind: 'thing', workspace, thing })
+      if (generation) {
+        if (role === 'editor') { editorPage = page; continue }
+        const editor = (await store.persons(ctx)).find(p => p.name === 'editor')
+        await (await import('./generation.mjs')).generateFlow({ widgetURL: (workspaceId,widget) => pi + targetPath([store.pi,workspace,workspaceId],{kind:'thing',workspace:workspaceId,thing:widget}), editor, editorPage, page, catalogUrl: url, urlFor: id => pi + targetPath([store.pi, workspace, id], { kind: 'workspace', workspace: id }), member, workspace, thing, ctx, sessionOf,
+          designTurn: (name, code, answer) => testModelProvider(server, { workspace, name, by,
+            script: [callAnswer('codemode', { code: `const catalog = ${JSON.stringify(thing)}; ${code}` }), answer],
+          }, ctx),
+          script: (input, name = 'Faux') => testModelProvider(server, { workspace, name, by, script: [
+            ...(input.designSystem ? [callAnswer('codemode', {
+              code: `return tools.doable__sites__catalog__creation_guidance(${JSON.stringify({ catalog: thing, pin: input.designSystem })})`,
+            })] : []),
+            callAnswer('codemode', { code: `return tools.doable__sites__catalog__current(${JSON.stringify({ catalog: thing })})` }),
+            callAnswer('codemode', { code: `
+              const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
+              ${['edit','edit-selection'].includes(process.env.GENERATION) ? 'if(result.edit?.created) await tools.pi__things__workspace__open({thing:result.edit.pane})' : ''}
+              return result
+            ` }),
+            input.designSystem ? 'Waitlist draft checked.' : 'Conference draft checked.',
+            ...(process.env.GENERATION === 'edit-selection' ? [callAnswer('codemode', {code:`
+              const catalog = ${JSON.stringify(thing)}
+              const {id,checkpoint:base} = await tools.doable__sites__catalog__current({catalog})
+              const {input} = await tools.doable__sites__catalog__resume({catalog,id,base})
+              const card = input.home.find(section => section.id === 'tracks')?.items.find(item=>item.id === 'sources')
+              if (!card) throw Error('Target no longer exists')
+              card.text = 'Trace highland springs with a field guide.'
+              return tools.doable__sites__catalog__revise({catalog,id,base,input,request:'headwaters-card',summary:'Updated the Headwaters card.'})
+            `}), 'Headwaters edit checked.'] : process.env.GENERATION === 'edit' ? [] : [callAnswer('codemode', { code: `
+              const result = await tools.doable__sites__catalog__generate(${JSON.stringify({ catalog: thing, input })})
+              return 'Retried checkpoint: ' + result.checkpoint
+            ` }),
+            'Retry checked.']),
+            callAnswer('codemode', { code: `
+              const catalog = ${JSON.stringify(thing)}
+              const {id, checkpoint: base} = await tools.doable__sites__catalog__current({catalog})
+              const {input} = await tools.doable__sites__catalog__resume({catalog,id,base})
+              input.heading = 'River Week'
+              input.composition = 'stack'
+              input.pages.push({slug:'visit',title:'Visit',sections:[{id:'arrival',kind:'faq',heading:'Getting here',items:[{id:'bus',title:'By bus',text:'Take the blue line.'}]}]})
+              return tools.doable__sites__catalog__revise({catalog,id,base,input,request:'visit-route',summary:'Added travel FAQ, stacked hero and changed headline.'})
+            ` }),
+            'Travel edit checked.',
+            callAnswer('codemode', { code: `
+              const catalog = ${JSON.stringify(thing)}
+              const {id, checkpoint: base} = await tools.doable__sites__catalog__current({catalog})
+              const {history} = await tools.doable__sites__catalog__resume({catalog,id,base})
+              const restore = () => tools.doable__sites__catalog__restore({catalog,id,base,request:'bring-back',restore:history[0].checkpoint})
+              const saved = await restore()
+              ${process.env.GENERATION === 'edit' ? `
+                if (saved.retryPreview === true && saved.previewProblem && saved.edit?.widget) {
+                  const replay = await restore()
+                  if (replay.retryPreview === true && replay.previewProblem === saved.previewProblem && replay.edit?.widget === saved.edit.widget && replay.checkpoint === saved.checkpoint)
+                    return 'Independent Edit on both attempts: ' + saved.previewProblem
+                }` : ''}
+              return saved
+            ` }),
+            'Restore checked.',
+            ...(process.env.GENERATION === 'edit' ? [
+              callAnswer('codemode', { code: `return tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})` }),
+              'Snapshot retried.',
+              callAnswer('codemode', {code:`
+              const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
+              return tools.pi__things__workspace__open({thing:result.pane})
+            `}), 'Open checked.',
+              callAnswer('codemode', {code:`
+                const result = await tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)}})
+                return tools.pi__things__workspace__open({thing:result.pane})
+              `}), 'Shared open checked.'] : []),
+            callAnswer('codemode', { code: `
+              const catalog = ${JSON.stringify(thing)}
+              const {id, sharedBase} = await tools.doable__sites__catalog__current({catalog})
+              const {history} = await tools.doable__sites__catalog__resume({catalog,id,base:sharedBase})
+              const {base,request,summary} = history.at(-1)
+              const input = {...${JSON.stringify(input)},previewTests:true}
+              const result = await tools.doable__sites__catalog__revise({catalog,id,base,request,summary,input})
+              if (result.superseded && !result.edit && !result.retryPreview && !result.previewProblem)
+                return 'Shared replay refreshed: ' + result.checkpoint
+              return result
+            ` }),
+            'Recovery checked.',
+          ] }, ctx),
+          relocate: async (session, check) => {
+            // Keep the same direct inheritance and native worker ticks, but
+            // move both items to an unrelated disposable parent.
+            const to = await store.makeWorkspace({ workspace: store.pi, kind: 'pi.coding.project',
+              name: 'Other', input: { folder: server.home }, by }, ctx)
+            await store.moveWorkspace({ parent: workspace, workspace: session, to, caller: by }, ctx)
+            await store.move({ workspace: to, from: workspace, thing, caller: by }, ctx)
+            try {
+              await check()
+            } finally {
+              await store.move({ workspace, from: to, thing, caller: by }, ctx)
+              await store.moveWorkspace({ parent: to, workspace: session, to: workspace, caller: by }, ctx)
+            }
+          },
+          workerAccess: (id, enabled) => {
+            const party = { kind: 'agent', session: sessionOf(id) }
+            return enabled
+              ? store.unsetRole({ workspace, thing, party, caller: by }, ctx)
+              : store.setRole({ workspace, thing, party, role: 'none', source: { kind: 'manual' }, by }, ctx)
+          },
+          changeRole: role => store.setRole({ workspace, party: { kind: 'person', person: member.person },
+            role, source: by, by, caller: by }, ctx),
+          server: () => server, restart: async () => {
+            server = await server.restart(ctx)
+            piPort = server.port
+            store = await thingsStore(server.host, ctx)
+          } })
+        break
+      }
+      if (process.env.WEBSITE_SESSIONS === 'rail') {
+        await (await import('./rail.mjs')).railFlow({ seedCove, page, url, role, member, server, ctx, workspace, thing, store, by,
+          visibility: async (session, shown) => server.host.root(async c => {
+            const place = await c.get(Workspace, { workspace: session })
+            await place.hideThing({ thing, shown }, c)
+          }, ctx, { principal: await owner(server, ctx) }),
+        })
+        continue
+      }
+      const flow = await import('./sessions.mjs')
+      if (role === 'participant') {
+        const editor = (await store.persons(ctx)).find((p) => p.name === 'editor')
+        await flow.collaboration({ sessionOf, page, url, member, editor, server, workspace, thing, ctx, Workspace, store, by })
+        continue
+      }
+      await flow.websiteSessions({ page, url, renameFirst: async () => {
+        const { Catalog } = await import('../plugins/pi-doable/contract.ts')
+        await server.host.root(async c => {
+          const ref = await c.get(Catalog.contract, { workspace, thing })
+          const [first] = await ref.websiteSessions(c)
+          await (await c.get(Workspace, { workspace: first.session })).setName({ name:'First concept' }, c)
+        }, ctx, { principal: { kind:'person', person:member.person } })
+      }, restart: async () => {
+        server = await server.restart(ctx)
+        piPort = server.port
+        store = await thingsStore(server.host, ctx)
+      } })
+      continue
+    }
     stage = `${role} restricted session`
     await server.host.root(async (c) => {
       const things = await c.get(Things, {})
@@ -261,6 +481,22 @@ try {
       }
     }, ctx)
     stage = `${role} prepare`
+    if (upgrade) {
+      const url = pi + path
+      if (role === 'participant') {
+        await page.goto(url)
+        await page.getByRole('heading', { name: 'Landing sites', exact: true }).waitFor()
+        await upgrade.seed({ server, ctx, session, thing, person: member.person, previous })
+        await page.goto('about:blank')
+        previous.update()
+        process.env.PI_DOABLE_STARTER = resolve(root, 'starter')
+        server = await server.restart(ctx)
+        piPort = server.port
+        store = await thingsStore(server.host, ctx)
+      }
+      await upgrade.reopen({ page, context, role, url })
+      continue
+    }
     if (drafts || review) {
       previews.push({ role, width, context, page, person: member.person })
       continue
@@ -276,16 +512,9 @@ try {
           async (c) => {
             const ref = await c.get(Catalog.contract, { workspace: fresh, thing })
             assert.equal(ref.create, undefined)
-            if (role === 'participant')
-              await ref.suggest(
-                {
-                  id: 'open-studio-summer',
-                  name: 'Field Notes',
-                  goal: 'A monthly journal of quiet places and wild trails.',
-                },
-                c,
-              )
-            else assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
+            if (role === 'viewer') {
+              assert.equal((await ref.select({ name: 'Open Studio' }, c)).id, 'open-studio')
+            }
           },
           ctx,
           { principal: { kind: 'worker', session: sessionOf(fresh) } },
@@ -303,7 +532,7 @@ try {
         { workspace, party: { kind: 'person', person: member.person }, caller: by },
         ctx,
       )
-      assert.equal((await preview.reload()).status(), 403)
+      await expectForbidden(preview, preview.url(), () => preview.reload())
       continue
     }
     await page.goto(pi + path)
@@ -317,10 +546,20 @@ try {
     stage = `${role} starter`
     const ws = await preview.waitForEvent('websocket')
     await preview.getByRole('heading', { name: JSON.parse(before).heading }).waitFor()
+    await preview.getByText(/first draft of your website/).waitFor()
     await preview.waitForLoadState('networkidle')
     assert(await preview.evaluate(() => window.opener === null))
     assert.equal(preview.url(), origin + '/')
     assert(ws.url().startsWith(origin.replace('https', 'wss') + '/'))
+    if (baseline) {
+      const { geometry } = await import('./edit-geometry.mjs')
+      const rows = { '/': await geometry(preview) }
+      await preview.goto(origin + '/details', { waitUntil: 'networkidle' })
+      await preview.getByRole('heading', { name: 'Who it’s for' }).waitFor()
+      rows['/details'] = await geometry(preview)
+      writeFileSync(join(root, 'baseline.json'), JSON.stringify(rows))
+      break
+    }
     previews.push({ preview, ws, person: member.person })
   }
   if (review) {
@@ -346,11 +585,11 @@ try {
   }
   if (drafts) {
     stage = 'session drafts'
-    const flow = process.env.PUBLISH_FLOW === 'rollback'
+    const flow = process.env.DRAFTS === 'apply' ? './apply.mjs' : process.env.PUBLISH_FLOW === 'rollback'
       ? './rollback.mjs'
       : process.env.PUBLISH_FLOW === 'production'
         ? './production.mjs'
-        : ['1', 'bindings'].includes(process.env.PUBLISH_FLOW)
+        : ['1', 'bindings', 'identity'].includes(process.env.PUBLISH_FLOW)
           ? './publish.mjs'
           : integrations ? './integrations.mjs' : './drafts.mjs'
     await (await import(flow)).draftFlow({
@@ -374,23 +613,43 @@ try {
       },
     })
   }
-  if (!catalog) {
+  if (!catalog && !baseline) {
     stage = 'edit'
+    const [desktop, mobile] = previews
+    await desktop.preview.getByRole('link', { name: 'Find out more' }).click()
+    await desktop.preview.getByRole('heading', { name: 'Who it’s for' }).waitFor()
+    for (const entry of previews) {
+      entry.route = entry.preview.url()
+      entry.scroll = await entry.preview.evaluate(() => {
+        window.scrollTo(0, 80)
+        return window.scrollY
+      })
+    }
+    assert(previews.some(({ scroll }) => scroll > 0))
     changed = true
-    writeFileSync(hero, JSON.stringify({ heading: 'Changed in session', description: 'Live edit' }))
-    for (const { preview } of previews)
-      await preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
+    writeFileSync(hero, JSON.stringify({
+      ...JSON.parse(before), heading: 'Changed in session', audience: 'Live edit on details',
+    }))
+    await mobile.preview.getByRole('heading', { name: 'Changed in session' }).waitFor()
+    await desktop.preview.getByText('Live edit on details').waitFor()
+    for (const { preview, route, scroll } of previews) {
+      assert.equal(preview.url(), route)
+      const position = await preview.evaluate(() => window.scrollY)
+      assert.equal(position, scroll)
+    }
+    console.log('PASS route and scroll retained on hot reload')
     stage = 'revocation'
     for (const { preview, person, ws } of previews) {
       assert(!ws.isClosed())
       const closed = ws.waitForEvent('close', { timeout: 5000 })
       await store.unsetRole({ workspace, party: { kind: 'person', person }, caller: by }, ctx)
       await closed
-      assert.equal((await preview.reload()).status(), 403)
+      await expectForbidden(preview, preview.url(), () => preview.reload())
     }
     console.log('PASS: anonymous denial, both launches, edit, socket and HTTP revocation')
   }
 } catch (err) {
+  if (discovery || websiteSessions || process.env.DRAFTS === 'apply') console.error(err.stack?.split('\n').filter(line => !line.includes('https:')).join('\n'))
   console.error(stage, err.name, err.code ?? 'failed')
   process.exitCode = 1
 } finally {

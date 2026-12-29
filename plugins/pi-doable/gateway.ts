@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { createServer, request, type IncomingMessage } from 'node:http'
 
 type Route = {
+  source?: 'personal' | 'session' | 'release'
+  shared?: { site: string; revision: string; canRepair: () => Promise<boolean> }
   integration?: (body: unknown) => Promise<unknown>
   touch?: () => void
   target: URL
@@ -141,7 +143,12 @@ export function startPreview({
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('X-Robots-Tag', 'noindex, nofollow')
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; worker-src 'none'")
-    const deny = () => res.writeHead(403).end()
+    const deny = () => {
+      if (!req.headers.accept?.includes('text/html')) return res.writeHead(403).end()
+      return res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end(
+        'Access unavailable or expired. Reopen this page from Pi Roam if you still have access.',
+      )
+    }
     if (!allowed(requestOrigin(req))) return deny()
     // Pi only allows same-origin form actions. A top-level link carries a
     // short-lived grant in the fragment, never in an HTTP request target.
@@ -153,7 +160,7 @@ export function startPreview({
         'Content-Security-Policy',
         `default-src 'none'; script-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       )
-      return res.end(`<!doctype html><title>Open preview</title>
+      return res.end(`<!doctype html><title>Open website</title>
         <form method="post" action="/_preview/open"><input type="hidden" name="code"></form>
         <script nonce="${nonce}">
           const code = location.hash.slice(1)
@@ -161,7 +168,7 @@ export function startPreview({
           if (/^[a-f0-9]{64}$/.test(code)) {
             document.forms[0].elements.code.value = code
             document.forms[0].submit()
-          } else document.body.textContent = 'Prepare a new preview in Pi Roam.'
+          } else document.body.textContent = 'Reopen this page from Pi Roam.'
         </script>`)
     }
     if (req.url === '/_preview/open') {
@@ -212,6 +219,32 @@ export function startPreview({
     monitor(grant, res)
     // Forward only starter assets and rendering requests. Never pass Pi or
     // gateway credentials, upstream cookies, redirects or CORS policy through.
+    const { source, shared } = grant
+    async function failure(status: number, app = false) {
+      let repair = ''
+      // A draft has already passed the live editDraft check. A
+      // Shared revision is readable by Viewers too; check edit rights now.
+      if (app && source === 'session') {
+        repair = 'Please fix the rendering error in the Session draft for this website without sharing or publishing it.'
+      } else if (app && shared && await shared.canRepair().catch(() => false)) {
+        // Only the validated catalog slug and Git revision, never site output.
+        repair = `Shared revision ${shared.revision.slice(0, 12)} of ${shared.site} failed to render. Verify the website and revision first. Compare only available generated source with the Session draft and suggest a fix. If unavailable, explain what I can check locally. You cannot inspect my Personal draft. Do not change or publish anything.`
+      }
+      if (res.destroyed || res.headersSent) return
+      const title = app ? 'Website failed to render' : 'Preview host unavailable'
+      res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html>
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>${title}</title><main><h1>${title}</h1>
+        <p>${app ? 'The website returned an application error.' : 'Check the Preview service with your host administrator.'} (HTTP ${status})</p>
+        ${source === 'personal' ? '<p>Personal draft. Pi cannot see this draft. Retry here or, if available, use Edit personal draft in Websites to review saved changes.</p>' : ''}
+        ${source === 'session' ? '<p>Session draft</p>' : ''}
+        <a href="">Retry</a>
+        ${repair ? `<details><summary>Ask Pi to fix</summary>
+          <p>Review and send this request in your website session. No diagnostics are sent automatically.</p>
+          <blockquote>${repair}</blockquote>
+        </details>` : ''}</main>`)
+    }
+    const document = grant.source !== 'release' && req.headers.accept?.includes('text/html')
     const proxy = request(
       target,
       {
@@ -220,6 +253,10 @@ export function startPreview({
         headers: { authorization, accept: req.headers.accept ?? '*/*' },
       },
       (reply) => {
+        if (document && reply.statusCode && reply.statusCode >= 500) {
+          reply.destroy()
+          return failure(reply.statusCode, reply.headers['x-preview-source'] === 'app')
+        }
         if (reply.headers['content-type'])
           res.setHeader('Content-Type', reply.headers['content-type'])
         res.writeHead(reply.statusCode ?? 502)
@@ -229,7 +266,7 @@ export function startPreview({
     res.on('close', () => proxy.destroy())
     proxy
       .on('error', () => {
-        if (!res.headersSent) res.writeHead(502).end()
+        if (!res.headersSent && !res.destroyed) document ? failure(502) : res.writeHead(502).end()
       })
       .end()
   })
