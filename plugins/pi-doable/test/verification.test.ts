@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { afterSave } from '../worker.ts'
 import { Catalog } from '../contract.ts'
-import { checkedReport } from '../visual-check.ts'
+import { checkedReport, checkModels } from '../visual-check.ts'
 import { sceneFixture } from './edit-scene-fixture.ts'
 
 const paths = ['/', '/about']
@@ -16,7 +16,7 @@ it('requires evidence and checks for every route at both widths', () => {
     {...report, issues:['Console error']},
     {...report, captures:captures.map(c=>({...c, images:[]}))},
     {...report, captures:captures.map(c=>({...c, checks:[]}))},
-  ]) assert.equal(checkedReport(paths, data).passed, false)
+  ]) assert.equal(checkedReport(paths, structuredClone(data)).passed, false)
   assert.throws(()=>checkedReport(paths, {...report, captures:[...captures,captures[0]]}))
   assert.throws(()=>checkedReport(paths, {...report, captures:[{...captures[0],images:['not a screenshot']}]}))
 })
@@ -84,3 +84,14 @@ it('checks an actual TanStack checkpoint through the installed plugin and authen
     }
     await assert.rejects(verify(base),{code:'forbidden'})
   })
+
+
+it('requires a rendered model on both screen sizes, not just a successful page load', () => {
+  const app = `import {ModelViewer} from './model-viewer'`
+  const withViews = (count:number) => ({...report, captures:captures.map((c,i)=>
+    i<count ? {...c,checks:['WebGL model rendered']} : c)})
+  assert.equal(checkModels(app, report).passed,false)
+  assert.equal(checkModels('', withViews(1)).passed,false)
+  assert.equal(checkModels(app, withViews(2)).passed,true)
+  assert.equal(checkModels(app, withViews(3)).passed,false)
+})

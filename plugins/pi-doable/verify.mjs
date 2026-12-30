@@ -13,7 +13,14 @@ const policy = [
 const viewports = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
 const report = { passed: false, issues: [], captures: [] }
 
-function staticAsset(type, path) {
+function staticAsset(type, path, search) {
+  // Vite imports the URL module as script, then the viewer fetches the file.
+  if (/^\/src\/models\/[a-zA-Z0-9_-]+\.glb$/.test(path)) {
+    if (type === 'fetch') return !search
+    const query = new URLSearchParams(search)
+    return type === 'script' && query.has('url') && [...query.keys()].every(key =>
+      ['import', 'url', 'no-inline', 't', 'v'].includes(key))
+  }
   if (path.startsWith('/_preview/')) return false
   switch (type) {
     case 'script': return /\.(?:[cm]?[jt]sx?|css|json|svg)$/.test(path) ||
@@ -65,7 +72,7 @@ async function isolate(context, page, { paths, target, authorization }, issue) {
       request.method() === 'GET' && !url.pathname.startsWith('//') &&
       !/%(?:2f|5c|2e|25|00)/i.test(url.pathname) &&
       (document ? paths.includes(url.pathname) && !url.search && request.frame() === page.mainFrame()
-        : staticAsset(request.resourceType(), url.pathname))
+        : staticAsset(request.resourceType(), url.pathname, url.search))
     if (!allowed || ++requests > 400) {
       issue('Blocked non-static or out-of-scope request')
       return route.abort()
@@ -94,8 +101,8 @@ async function isolate(context, page, { paths, target, authorization }, issue) {
 
 // Resize and check actual pixels outside the candidate context. No candidate
 // script can write to the evidence canvas or return text instead of JPEG bytes.
-async function photograph(page, studio, budget, issue) {
-  const png = await page.screenshot()
+async function photograph(page, studio, budget, issue, clip) {
+  const png = await page.screenshot({ clip })
   const { blank, image } = await studio.evaluate(async ({ data, budget }) => {
     const photo = new Image()
     photo.src = 'data:image/png;base64,' + data
@@ -107,6 +114,7 @@ async function photograph(page, studio, budget, issue) {
     ctx.drawImage(photo, 0, 0)
     const pixels = ctx.getImageData(0, 0, photo.width, photo.height).data
     const blank = !pixels.some((value, i) => Math.abs(value - pixels[i % 4]) > 20)
+    if (!budget) return { blank }
     for (const [scale, quality] of [[1, .84], [1, .62], [.8, .55], [.65, .45], [.5, .35]]) {
       canvas.width = photo.width * scale
       canvas.height = photo.height * scale
@@ -116,8 +124,60 @@ async function photograph(page, studio, budget, issue) {
     }
     throw Error()
   }, { data: png.toString('base64'), budget })
-  if (blank) issue('Blank viewport')
+  if (blank) issue(clip ? 'Blank WebGL canvas' : 'Blank viewport')
   return image
+}
+
+// Observe existing contexts only: probing every canvas with getContext would
+// claim unused canvases and break later 2D rendering. No host bindings or data.
+function watchWebGL() {
+  const contexts = new WeakMap()
+  const original = HTMLCanvasElement.prototype.getContext
+  HTMLCanvasElement.prototype.getContext = function (...args) {
+    const context = original.apply(this, args)
+    if (['webgl', 'webgl2', 'experimental-webgl'].includes(args[0]) && (context || !contexts.has(this))) {
+      contexts.set(this, context)
+    }
+    return context
+  }
+  window.__viewerGL = canvas => {
+    const context = contexts.get(canvas)
+    return context === undefined ? null : !!context && !context.isContextLost()
+  }
+}
+
+async function models(page, studio, checks, issue) {
+  let failed = false
+  const fail = reason => { failed = true; issue(reason) }
+  const viewers = page.locator('[data-model-state]')
+  if (await viewers.count()) {
+    await page.waitForFunction(() => !document.querySelector('[data-model-state="loading"]')).catch(() => {})
+    if (await viewers.evaluateAll(nodes => nodes.some(node => node.dataset.modelState !== 'ready' ||
+      !window.__viewerGL(node.querySelector('canvas'))))) fail('WebGL model failed to load')
+  }
+  const canvases = page.locator('canvas')
+  const indices = await canvases.evaluateAll(nodes => nodes.flatMap((node, index) =>
+    window.__viewerGL(node) === null ? [] : [index]).slice(0, 9))
+  if (!Array.isArray(indices) || indices.length > 8) return fail('Too many WebGL canvases to verify')
+  for (const index of indices) {
+    const canvas = canvases.nth(index)
+    if (!await canvas.evaluate(node => window.__viewerGL(node))) { fail('WebGL context unavailable'); continue }
+    if (!await canvas.evaluate(node => node.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) {
+      fail('Hidden WebGL canvas')
+      continue
+    }
+    await canvas.scrollIntoViewIfNeeded()
+    const box = await canvas.boundingBox()
+    const { width, height } = page.viewportSize()
+    const x = Math.max(0, box.x), y = Math.max(0, box.y)
+    const w = Math.min(width, box.x + box.width) - x, h = Math.min(height, box.y + box.height) - y
+    if (w < 2 || h < 2) { fail('WebGL canvas outside viewport'); continue }
+    await photograph(page, studio, 0, fail, { x, y, width: w, height: h })
+  }
+  if (indices.length) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    if (!failed) checks.push('WebGL model rendered')
+  }
 }
 
 async function layout(page, issue) {
@@ -213,11 +273,13 @@ async function inspect(browser, studio, input, route, viewport) {
   try {
     const page = await context.newPage()
     page.setDefaultTimeout(3000)
+    await page.addInitScript(watchWebGL)
     await isolate(context, page, input, issue)
     await page.goto(origin + route, { timeout: 16000 })
     if (page.url() !== origin + route) issue('Unexpected navigation')
     await motion(page, checks, issue)
     await delay(350)
+    await models(page, studio, checks, issue)
     const scrollable = await layout(page, issue)
     const budget = Math.floor(1300000 / (input.paths.length * 2 * (scrollable ? 2 : 1)))
     images.push(await photograph(page, studio, budget, issue))

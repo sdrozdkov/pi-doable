@@ -23,6 +23,20 @@ export function checkedReport(paths: string[], value: unknown): Report {
   return report
 }
 
+// A broken import/context can prevent the canvas ever appearing. Even then
+// mark the checkpoint for independent review. A fallback is not 3D evidence.
+export function checkModels(app: string, report: Report) {
+  const views = report.captures.filter(c => c.checks.includes('WebGL model rendered'))
+  const usesModels = /["'`](?:three(?:\/[^"'`]*)?|\.\/model-viewer(?:\.tsx)?|webgl2?)["'`]/.test(app)
+  if (!usesModels && !views.length) return report
+  const routes = new Set(views.map(c => c.route))
+  if (report.passed && (!routes.size || views.length !== routes.size * 2)) {
+    return { ...report, modelReview: true, passed: false,
+      issues: ['Missing rendered WebGL evidence at desktop or phone width.'] }
+  }
+  return { ...report, modelReview: true }
+}
+
 // Only the private server-side relay grant goes over stdin. Nothing from
 // the site's working directory is used to choose or configure the verifier.
 export async function runVisualCheck(dir: string, route: { target: URL; authorization: string }, paths: string[], signal?: AbortSignal) {

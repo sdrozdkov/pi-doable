@@ -73,3 +73,38 @@ npx --yes pnpm@10.30.3 install --frozen-lockfile --ignore-scripts
 npx --yes pnpm@10.30.3 build
 npx --yes pnpm@10.30.3 typecheck
 ```
+
+## Optional static 3D views
+
+In `src/App.tsx`, import the viewer only where needed. Its parent must have a
+height. Use a stable factory returning a fresh Three.js object and resources;
+the viewer owns and disposes them. It renders on first display and resize,
+not in a continuous loop. Provide English copy and an accessible alternative
+for SSR, loading, invalid models and unavailable WebGL 2.
+
+```tsx
+import { ModelViewer } from './model-viewer'
+import copy from './content.en.json'
+
+function buildModel(T: typeof import('three')) {
+  return new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial())
+}
+
+export function Product() {
+  return (
+    <div style={{ height: 'clamp(240px, 45vw, 540px)' }}>
+      <ModelViewer create={buildModel} label={copy.product} fallback={<span>{copy.product}</span>} />
+    </div>
+  )
+}
+```
+
+For an **existing** self-contained GLB (8 MiB maximum, no external buffers,
+textures or decoder dependencies), use `import url from './models/item.glb?url&no-inline'`
+and replace `create={buildModel}` with `src={url}`. This does not add an upload
+path. Use letters, digits, underscores or hyphens in the filename stem.
+
+Preview and release builds install the Owner's frozen dependencies. Existing
+standalone snapshots retain their own pins. Before building a pre-Three.js
+snapshot standalone with new 3D source, migrate its package and lock to the
+current starter dependencies, retaining its website package name.

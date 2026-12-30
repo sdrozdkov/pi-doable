@@ -155,7 +155,7 @@ scenario: try {
       PI_DOABLE_DRAFT_ORIGIN: `https://drafts.test:${new URL(origin).port}`,
       PI_DOABLE_IDLE_SECONDS: iteration ? '40' : integrations || generation ? '120' : '16',
       ...(process.env.GENERATION === 'edit-limits' && {PI_DOABLE_EDIT_LIMIT:'2'}),
-      PI_DOABLE_DRAFT_LIMIT: process.env.GENERATION === 'design-session' ? '3' : iteration || process.env.GENERATION?.startsWith('edit') ? '2' : generation ? '1' : '2',
+      PI_DOABLE_DRAFT_LIMIT: process.env.GENERATION === 'design-session' ? '3' : iteration || process.env.GENERATION === 'source' || process.env.GENERATION?.startsWith('edit') ? '2' : generation ? '1' : '2',
       PI_DOABLE_CPUS: '1',
     }),
     ...(!catalog && {
@@ -316,7 +316,7 @@ scenario: try {
       ignoreHTTPSErrors: true,
       viewport: { width, height: 812 },
       isMobile: width < 500,
-      hasTouch: width < 500 || process.env.WEBSITE_SESSIONS === 'rail',
+      hasTouch: width < 500 || process.env.WEBSITE_SESSIONS === 'rail' || process.env.GENERATION === 'source',
     })
     context.setDefaultTimeout(websiteSessions || discovery ? 30000 : 7000)
     const page = await context.newPage()
@@ -345,10 +345,30 @@ scenario: try {
         const input = { heading:'North Studio', description:'Weekend workshops', cta:'Visit', assumptions:'Synthetic fixture', pages:[],
           source:{ app:`import hero from './hero.en.json'
             import copy from './content.en.json'
-            export default function App(){return <main><h1>{hero.heading}</h1><aside>{copy.hours}</aside></main>}`,
-            css:'main{padding:24px;background:#173549;color:white}', copy:'{"hours":"Open daily"}', design:'Navy and white' } }
+            import { ModelViewer } from './model-viewer'
+            function buildModel(T: typeof import('three')) {
+              return new T.Mesh(new T.TorusKnotGeometry(0.7,0.22,128,24), new T.MeshStandardMaterial({color:0xffaa55}))
+            }
+            export default function App(){return <main><h1>{hero.heading}</h1>
+              <details><summary>Hours</summary>{copy.hours}</details>
+              <section><ModelViewer create={buildModel} label={copy.model} fallback={<span>{copy.model}</span>} /></section>
+            </main>}`,
+            css:'main{padding:24px;background:#173549;color:white}section{height:clamp(240px,45vh,380px)}',
+            copy:'{"hours":"Open daily","model":"Copper knot"}', design:'Navy and white' } }
         await testModelProvider(server, { workspace, name:'Faux', by, script:[
-          websiteTurn(`return show(await tools.doable__sites__catalog__generate(${JSON.stringify({catalog:thing,input})}))`),
+          websiteTurn(`
+            const generated = await tools.doable__sites__catalog__generate(${JSON.stringify({catalog:thing,input})})
+            const report = generated.verification
+            if (report?.passed && report.checkpoint === generated.checkpoint &&
+                [1440,390].every(width => report.captures.some(view => view.width === width &&
+                  view.checks.includes('WebGL model rendered')))) store('verified',generated.checkpoint)
+            return show(generated)
+          `),
+          // Script the post-review turn for this fixed synthetic model only.
+          websiteTurn(`
+            const checkpoint = load('verified')
+            if (checkpoint) return tools.doable__sites__catalog__edit({catalog:${JSON.stringify(thing)},checkpoint})
+          `),
           'Website request processed.',
         ] }, ctx)
         await page.goto(url)
@@ -367,7 +387,65 @@ scenario: try {
         if (process.env.CAPTURE) await page.screenshot({path:`${process.env.CAPTURE}/studio.png`})
         await surface.getByRole('button',{name:'Run live'}).waitFor()
         assert.equal(await rail.getByRole('button',{name:/Show Edit|Preview session draft/}).count(),0)
-        console.log('PASS + → first message → generated draft → one website entry with editing and live access')
+        for (const width of [1280, 375]) {
+          stage = `Live preview at ${width}px`
+          if (width === 375) {
+            await page.setViewportSize({ width, height:812 })
+            await page.reload()
+          }
+          const activate = locator => width === 375 ? locator.tap() : locator.click()
+          const button = name => surface.getByRole('button',{name,exact:true})
+          await activate(button('Live preview'))
+          await button('Interact').waitFor()
+          const live = surface.frameLocator('iframe[title="Live website"]')
+          const heading = live.getByRole('heading',{name:'North Studio',exact:true})
+          const editor = surface.locator('textarea[aria-label="Edit selected text"]')
+          const model = live.getByRole('img',{name:'Copper knot'}).and(live.locator('[data-model-state="ready"]'))
+          await model.locator('canvas[data-engine^="three.js"]').waitFor()
+          // Without switching modes, a site click must open the trusted native editor.
+          await activate(heading)
+          await editor.waitFor()
+          assert.equal(await editor.inputValue(),'North Studio')
+          if (process.env.CAPTURE) await page.screenshot({path:`${process.env.CAPTURE}/studio-select-${width}.png`})
+          await page.keyboard.press('Escape')
+          await editor.waitFor({state:'hidden'})
+          if (width === 1280) {
+            await live.owner().focus()
+            await page.keyboard.press('ArrowDown')
+            await page.keyboard.press('Enter')
+            await editor.waitFor()
+            assert.equal(await editor.inputValue(),'North Studio')
+            await page.keyboard.press('Escape')
+            await editor.waitFor({state:'hidden'})
+            console.log('PASS live iframe keyboard: ArrowDown → Enter selects heading → Escape')
+          }
+          // The renderer's canvas ignores pointer events; pick its visible host.
+          await activate(model)
+          const prompt = surface.getByRole('dialog',{name:'Ask Pi'})
+          await prompt.waitFor()
+          if (process.env.CAPTURE) await page.screenshot({path:`${process.env.CAPTURE}/studio-model-${width}.png`})
+          await page.keyboard.press('Escape')
+          await prompt.waitFor({state:'hidden'})
+          await activate(button('Interact'))
+          await button('Select elements').waitFor()
+          await activate(live.locator('summary'))
+          await live.locator('details[open]').waitFor()
+          assert.equal(await editor.isVisible(),false)
+          if (process.env.CAPTURE) await page.screenshot({path:`${process.env.CAPTURE}/studio-interact-${width}.png`})
+          console.log(`PASS ${stage}: default selection → native text editor → Escape → Three.js model prompt → Escape → interact`)
+          if (width === 375) {
+            stage = 'Live preview text save'
+            await activate(button('Select elements'))
+            await activate(heading)
+            await editor.fill('North Studio Workshops')
+            await activate(button('Save text edit'))
+            await editor.waitFor({state:'hidden',timeout:120000})
+            await live.getByRole('heading',{name:'North Studio Workshops',exact:true}).waitFor()
+            await model.waitFor()
+            if (process.env.CAPTURE) await page.screenshot({path:`${process.env.CAPTURE}/studio-saved-${width}.png`})
+            console.log(`PASS ${stage}: updated heading in live website`)
+          }
+        }
         break
       }
       if (generation) {

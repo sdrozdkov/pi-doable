@@ -220,7 +220,7 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
         {projected && <button type="button" className={editStyles.history} onClick={() => route.go('',[])}>Current Edit</button>}
       </div>
       {native(history)}
-    </> : <ContextualEdit key={widget} held={held} identity={identity} location={location} projected={projected}
+    </> : <ContextualEdit website={info.id} key={widget} held={held} identity={identity} location={location} projected={projected}
       live={projected && info.id ? <DraftPreview key={info.checkpoint} held={held} id={info.id} sessionDraft compact /> : null}
       lookup={lookup} retryLookup={retryLookup}
       checking={projected && !!edit?.version && latest.kind === 'loading'} checkpoint={info.checkpoint} snapshotVersion={knownVersion}

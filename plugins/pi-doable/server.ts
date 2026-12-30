@@ -1,4 +1,4 @@
-import { blockedCheck, checkedReport } from './visual-check.ts'
+import { blockedCheck, checkedReport, checkModels } from './visual-check.ts'
 import { localProvider } from './staging.ts'
 import { discoveryRoute, enabled, identity, type Resolve } from './deployment.ts'
 import { applyChanges, heroAt, withHero } from './apply.ts'
@@ -30,7 +30,7 @@ import {
   sessionOf,
   checkValue,
   callerKeyOf,
-  defineFacet,
+  defineFacet, contribute,
   json,
   forbidden,
   method,
@@ -50,7 +50,7 @@ import { Confirmations } from './confirmations.ts'
 import { resolveBlock, resolveField, restoredDisplay } from './selection.ts'
 import { snapshot, EditFailure } from './edit.ts'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
-import { People, SessionAccess, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
+import { Http, People, SessionAccess, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
   Catalog, VisualReport, EditPane, EditIdentity, EditScene, EDIT_SCENE_READ_RETRY,
   Generation,
@@ -186,6 +186,13 @@ type EditIO = {
 }
 
 export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}) => defineFacet((host) => {
+  // Only the owner-configured draft namespace, never arbitrary site URLs.
+  const drafts = process.env.PI_DOABLE_DRAFT_ORIGIN
+  if (drafts && /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/.test(drafts) && new URL(drafts).origin === drafts) {
+    contribute(host, websites.id('live-edit'), self => {
+      self.contribute(Http, { csp: { 'frame-src': [`https://*.${new URL(drafts).host}`] } })
+    })
+  }
   type Target = Static<typeof EditTarget>
   type Destination = { agentThing: AgentThingId; conversation: ParamsOf<typeof AgentConversation>['conversation'] }
   type EditAction = {
@@ -694,7 +701,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
         if (await access(tick) !== repo) throw denied()
         const now = current()
         if (now.id !== id || now.project !== project) throw denied()
-        return { checkpoint, ...report }
+        return { checkpoint, ...checkModels(input.source?.app ?? '', report) }
       }
       async function render(requested: string | undefined, ctx: Parameters<typeof sessions.update>[1], correction = false) {
         const tick = correction ? 'editDraft' : 'propose'

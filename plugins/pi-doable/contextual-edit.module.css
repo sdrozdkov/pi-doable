@@ -50,3 +50,7 @@
 .evidence summary { cursor:pointer; }
 .evidence figure { margin:12px 0; }
 .evidence img { display:block; max-width:100%; height:auto; margin:6px auto; }
+.live { position:absolute; inset:0; overflow:hidden; background:color-mix(in srgb,currentColor 7%,transparent); }
+.live iframe { position:absolute; top:0; border:0; transform-origin:top left; background:white; color-scheme:light; }
+.liveStatus { position:absolute; inset:0 0 auto; padding:10px; background:var(--semantic-color-background-canvas); }
+.liveStatus button { color:inherit; background:transparent; border:1px solid currentColor; padding:6px; border-radius:6px; cursor:pointer; }

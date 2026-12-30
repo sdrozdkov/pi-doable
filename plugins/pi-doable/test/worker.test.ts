@@ -14,7 +14,9 @@ import { Catalog } from '../contract.ts'
 async function withWorker(run: (server: TestServer, agent: TestHarness) => Promise<void>, root = fileURLToPath(new URL('../', import.meta.url))) {
   const server = await testServer({ plugins: [root, TEST_MODEL_PROVIDER] }, context)
   try {
-    const agent = await testHarness(server, { plugins: [root] }, context)
+    const agent = await testHarness(server, {
+      settings: 'agent thing', plugins: [root, 'node_modules/@earendil-works/pi-roam/plugins/subagents'],
+    }, context)
     try {
       await run(server, agent)
     } finally {
@@ -60,6 +62,8 @@ it('agents discover session generation and suggestions but no sharing or Preview
     assert.match(await discover('return await api("verify")'), /tools\.doable__sites__catalog__verify\(/)
     const skill = await discover('return (await tools.doable__sites__catalog__frontend_design({})).skill')
     assert.ok(skill.includes(readFileSync('skills/frontend-design/SKILL.md', 'utf8').trim()))
+    const workflow = await discover('return (await tools.doable__sites__catalog__model_workflow({})).skill')
+    assert.ok(workflow.includes(readFileSync('skills/model-workflow/SKILL.md', 'utf8').trim()))
     assert.match(policy, /truncated/i)
     assert.match(policy, /Design System.*original files/i)
     assert.match(policy, /one-off.*unpinned/i)
@@ -115,7 +119,7 @@ it('keeps the checkpoint and a failed verification when checks are unavailable, 
   const blocked = await afterSave(ref, saved, context)
   assert.equal(attempts, 1)
   assert.doesNotMatch(JSON.stringify(blocked), /Private transport/)
-  assert.deepEqual(blocked.structuredOutput, { ...saved, edit: { created: true }, verification: {
+  assert.deepEqual(blocked.structuredOutput, { ...saved, edit: { retryEdit: true, problem:'Edit unavailable. Retry Edit or open Preview session draft.' }, verification: {
     checkpoint: 'v2', passed: false, issues: ['Browser verification unavailable. Check current and retry verify on the same checkpoint.'], captures: [], visualReview: 'required',
   } })
 })
@@ -131,7 +135,7 @@ it('returns native image blocks without embedding pixels in the textual receipt,
   assert.doesNotMatch(JSON.stringify(result.output.filter(b => b.type === 'text')), /\/9j\//)
 })
 
-it('returns verified receipts for each saving tool and can retry verification without a write', async t => {
+it('returns receipts, permits read-only subagent verification and rejects stale or failed 3D reviews', async t => {
   // Exercise production worker tools through Pi; fake only the RPC service so
   // this harness needs neither an external project nor a running browser.
   const root = mkdtempSync(join(tmpdir(), 'website-worker-'))
@@ -176,5 +180,67 @@ it('returns verified receipts for each saving tool and can retry verification wi
       assert.ok(text.includes(`"checkpoint":"${Math.min(index + 1, 3)}","passed":true,"issues":[],"visualReview":"required"`), text)
       assert.match(text, /1440.*image\/jpeg.*390.*image\/jpeg/s)
     }
+    // The reviewer runs the real read-only tool on the same session. Check
+    // both its evidence and which tools are reachable from nested Code Mode.
+    for (const [checkpoint, observed, pass, accepted] of [
+      ['3', '3', true, true], ['3', '3', false, false],
+      ['3', '2', true, false], ['2', '2', true, false],
+    ] as const) {
+      const args = JSON.stringify({ catalog, checkpoint, brief: 'Telescope at /' })
+      const code = modelScripts[1]!.replace('\n', `\nconst {catalog, checkpoint, brief} = ${args}\n`)
+      const inspect = `const {catalog, checkpoint} = ${args}
+        const result = await tools.doable__sites__catalog__verify({catalog, checkpoint})
+        ${showEvidence}
+        return ['edit','generate','revise','restore','select','suggest_edit','suggest_hook']
+          .filter(name => ('doable__sites__catalog__' + name) in tools).length + ' writes'`
+      let evidence = ''
+      agent.respond([
+        fauxAssistantMessage([fauxToolCall('codemode', { code })], { stopReason: 'toolUse' }),
+        fauxAssistantMessage([fauxToolCall('codemode', { code: inspect })], { stopReason: 'toolUse' }),
+        ({ messages }) => {
+          evidence = JSON.stringify(messages.at(-1))
+          return fauxAssistantMessage([fauxToolCall('reply', {
+            checkpoint: observed, pass, findings: 'Reviewed / at 1440 and 390',
+          })], { stopReason: 'toolUse' })
+        },
+        fauxAssistantMessage([fauxText('Done.')]),
+      ])
+      assert.equal((await agent.ask('Review the saved scene.', context)).status, 'done')
+      assert.ok(evidence.includes('0 writes') && evidence.includes('image/jpeg'), evidence.slice(0, 350))
+      assert.match(agent.results().at(-1)!.text, new RegExp(`"accepted":${accepted}`))
+    }
   }, root)
+})
+
+// Execute the trusted, bundled examples as Code Mode scripts. Use Pi's real
+// subagent tools with deterministic model replies, never an external model.
+const modelScripts = Array.from(readFileSync('skills/model-workflow/SKILL.md', 'utf8')
+  .matchAll(/```js\n([\s\S]*?)```/g), match => match[1]!)
+it('fans out two tool-free 3D proposals in the Website session', async () => {
+  await withWorker(async (_, agent) => {
+    const code = modelScripts[0]!.replace('\n', "\nconst brief = 'Brass telescope'\n")
+    agent.respond([
+      fauxAssistantMessage([fauxToolCall('codemode', { code })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxText('First contribution')]),
+      fauxAssistantMessage([fauxText('Second contribution')]),
+      fauxAssistantMessage([fauxText('Done.')]),
+    ])
+    assert.equal((await agent.ask('Propose a 3D scene.', context)).status, 'done')
+    const result = agent.results().at(-1)!
+    assert.match(result.text, /First contribution/)
+    assert.match(result.text, /Second contribution/)
+  })
+})
+
+it('defers the Edit surface for both verified and broken model checkpoints', async () => {
+  let opens = 0
+  for (const passed of [true,false]) {
+    const result = await afterSave({
+      editSession:async()=>{ opens++; return {} },
+      verifySession:async({checkpoint})=>({checkpoint,passed,modelReview:true,issues:[],captures:[]}),
+    },saved,context)
+    assert.ok('edit' in result.structuredOutput)
+    assert.match(result.structuredOutput.edit?.problem ?? '', /3D review required/)
+  }
+  assert.equal(opens,0)
 })

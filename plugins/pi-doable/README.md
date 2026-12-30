@@ -16,7 +16,15 @@ For the opt-in integration test from this directory, set `VERIFY_PORT` to an unu
 
 `generate` and `revise` take a complete `source`: a React 19 `app` default export accepting `{path: string}`, responsive `css`, an English `copy` JSON string and Markdown `design`. Home is implicit; `pages` contains up to six additional slug/title pairs. The host owns routing, pinned `design.css` and dependencies. Each checkpoint keeps `src/App.tsx`, `src/content.en.json`, `src/styles.css` and `DESIGN.md` together. Resume before revising. Migrate old structured drafts by supplying full source on their next chat edit.
 
-Edit walks each route’s server-rendered DOM. Select an element to give Pi its route, ancestor labels and DOM position. Inline edits require a unique English copy or hero value and a matching change in the re-rendered page. The inert representation supports a subset of CSS, not live JavaScript, remote assets or client-only states. Use authenticated Preview for visual validation and interactions.
+Edit walks each route’s server-rendered DOM. Select an element to give Pi its route, ancestor labels and DOM position. Inline edits require a unique English copy or hero value and a matching change in the re-rendered page. The initial snapshot and retained history are inert. In the current session pane choose **Live preview** for the running, isolated application, including JavaScript and WebGL. Click or tap to edit mapped copy or ask Pi about a block. In the focused frame, use arrow keys then Enter, Alt+Enter for a block. A canvas selects the scene container, not a mesh. **Interact** enables normal website controls; **Select elements** resumes picking. Use the route selector when moving between pages. **Run live** still opens a separate tab.
+
+Live preview requires a dedicated draft HTTPS namespace, a matching configured Pi origin, a browser supporting partitioned cookies, and capacity for both the running draft and its isolated validation runner (`PI_DOABLE_DRAFT_LIMIT` at least 2, default 4). If these are unavailable, use the snapshot and separate Preview. Neither the retained Widget nor the Pi origin ever runs site code.
+
+### Three.js and model review
+
+The starter includes Three.js and a [model viewer](../../starter/src/model-viewer.tsx) for procedural geometry or self-contained local GLBs. The [bundled model workflow](skills/model-workflow/SKILL.md) uses Pi subagents for concurrent geometry and scene proposals and a separate read-only verification pass. Enable native subagent tools for the website session. Model saves defer Edit creation or refresh; the main agent requests the exact reviewed checkpoint after both reviews pass. The review verdict is an agent workflow requirement, not an access-control boundary. The server checks browser evidence and checkpoint identity; it does not attest to a human or model verdict.
+
+From the checkout root run `node validation/model-viewer.mjs` for isolated GLB, procedural and failure cases. With Docker Compose and the validation dependencies installed run `GENERATION=source sh validation/catalog.sh` for the disposable Pi browser workflow (including a simulated agent review).
 
 ## Owner setup on a disposable Pi
 

@@ -2,6 +2,12 @@
 
 **Decision:** [Edit is a representation; Preview is the application](../adr/0001-separate-edit-from-preview.md). Do not embed a development URL in a widget or generate a second website. No screenshot substitute, browser plugin or weakening Pi's sandbox. These are delivery requirements, not a claim of compatibility.
 
+## Live preview inside native Edit
+
+The Live preview toggle requires a current authorized Session scene. Use a fresh single-use grant and a partitioned, secure, HTTP-only cookie on the assigned HTTPS draft host. Only that framed session document can name the configured Pi origin in `frame-ancestors`. Only the configured HTTPS draft namespace is added to the Pi page’s frame sources. A missing or rejected grant must never turn into public access. Preserve standalone authenticated Preview.
+
+In selection mode use click, tap, or arrow keys then Enter. Interact restores site controls. Only consider picks from the exact active frame and origin on the chosen route. Map a hit to verified server-side source positions, never to an executable selector. Require exact mapped text for copy editing; offer a block prompt for a client-only model. Keep all replacement text and instructions in native controls. A frame message may not submit, save or authorize anything. Preserve the existing one-use action receipts and stale checks. Widget history stays inert.
+
 ## Requirements by feature
 
 [#14 completed the investigation](../../evidence/14/README.md); it did not pass the original gate. Under [ADR-0003](../adr/0003-session-visible-drafts.md), #18 may proceed after #17 without proving a private Widget lifetime. Materialize only content intended for the session. Indicate in the session UI before opening that other readers and agents can see retained versions, writers may replace them, and access can outlast membership changes. Never include Personal drafts, credentials, Preview tickets or protected diagnostics. Widget authorship, content and state are not trusted.

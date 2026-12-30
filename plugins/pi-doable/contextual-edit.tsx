@@ -1,3 +1,4 @@
+import { LiveEdit } from './live-edit.tsx'
 import { createElement, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as KeyEvent, MouseEvent as ClickEvent, ReactNode } from 'react'
 import { PluginError, type Static } from '@earendil-works/pi-roam/v1'
@@ -76,9 +77,11 @@ function runHit(el: HTMLElement, x: number, y: number) {
 }
 
 let fontID = 0
-export function ContextualEdit({ live, held, identity, location, projected, checking, lookup, retryLookup, checkpoint, snapshotVersion, problem, retryEdit, history, fallback, focusFallback, refreshed }: {
-  live: ReactNode; held: Hold; identity?: Identity; location: Location; projected: boolean; checking: boolean; lookup: 'ready' | 'checking' | 'retry'; retryLookup: () => void; checkpoint?: string; snapshotVersion?: number; problem?: string; retryEdit?: boolean; focusFallback: () => void; history: () => void; fallback: ReactNode; refreshed: () => void
+export function ContextualEdit({ website, live, held, identity, location, projected, checking, lookup, retryLookup, checkpoint, snapshotVersion, problem, retryEdit, history, fallback, focusFallback, refreshed }: {
+  website?: string; live: ReactNode; held: Hold; identity?: Identity; location: Location; projected: boolean; checking: boolean; lookup: 'ready' | 'checking' | 'retry'; retryLookup: () => void; checkpoint?: string; snapshotVersion?: number; problem?: string; retryEdit?: boolean; focusFallback: () => void; history: () => void; fallback: ReactNode; refreshed: () => void
 }) {
+  const [running,setRunning] = useState(false)
+  const [select,setSelect] = useState(true)
   const read = useAction(held)
   const act = useAction(held)
   const api = held.can.editDraft
@@ -151,10 +154,10 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
   }, [active,lookup])
 
   useLayoutEffect(() => {
-    if (!showPage || !site.current) { setShadow(undefined); return }
+    if (running || !showPage || !site.current) { setShadow(undefined); return }
     const el = site.current
     setShadow(el.shadowRoot ?? el.attachShadow({mode:'open'}))
-  }, [showPage])
+  }, [showPage,running])
   const css = shown?.scene.css
   useLayoutEffect(() => {
     if (!shadow || css === undefined) return
@@ -249,8 +252,8 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
     const vv = window.visualViewport
     function position() {
       if (!base || !box || !active || !view) return
-      const where = active.mode === 'text' ? input.current : active.anchor.el
-      if (where) placeEditControl(base,view,box,where,active.mode === 'prompt' ? active.anchor : undefined)
+      const where = !running && active.mode === 'text' ? input.current : active.anchor.el
+      if (where) placeEditControl(base,view,box,where,running || active.mode === 'prompt' ? active.anchor : undefined)
     }
     position()
     const observe = new ResizeObserver(position)
@@ -454,6 +457,10 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
             onClick={() => { location.width = width; setSize(width) }}>{width}</button>)}
         </div>
       </>}
+      {website && showPage && <>
+        <button type="button" aria-pressed={running} disabled={!!active} onClick={()=>{setRunning(!running);setSelect(true)}}>Live preview</button>
+        {running && <button type="button" disabled={!!active} aria-pressed={!select} onClick={()=>setSelect(!select)}>{select ? 'Interact' : 'Select elements'}</button>}
+      </>}
       {!active && live}
       {(showPage || projected) && <button type="button" className={styles.history} onClick={history} disabled={!!active}>History</button>}
       {!projected && !active && <small>Read-only snapshot</small>}
@@ -498,10 +505,15 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
             if (active.mode === 'text' && event.nativeEvent.composedPath().includes(active.anchor.el)) return
             dismiss(false)
           }}>
-          <div className={styles.paper} ref={paper}>
+          {running && website && page ? <LiveEdit key={`${shown!.identity.checkpoint}:${page.route}`} held={held} id={website}
+            page={page} size={size} select={select} onPick={({el,dx,dy,field,block})=>{
+              if (!canAct) return
+              if (field) begin('text',field,{el,dx,dy},{value:field.value,limit:field.limit,caret:field.value.length,width:240,rows:2})
+              else begin('prompt',block,{el,dx,dy})
+            }} /> : <div className={styles.paper} ref={paper}>
             <div className={styles.site} ref={site} style={fontFamily ? {'--edit-font':fontFamily} as CSSProperties : undefined}/>
             {shadow && createPortal(<Fragment key={page?.route}>{render(0)}</Fragment>,shadow)}
-          </div>
+          </div>}
         </div>
         {active && (active.mode === 'prompt' ?
           <div className={styles.prompt} ref={controls} role="dialog" aria-label="Ask Pi" onKeyDown={keys}>
@@ -523,7 +535,11 @@ export function ContextualEdit({ live, held, identity, location, projected, chec
             {recheck}
             <ErrorLine text={error || undefined} />
           </div> :
-          <div className={styles.inlineActions} ref={controls} onKeyDown={keys}>
+          <div className={running ? styles.prompt : styles.inlineActions} ref={controls} onKeyDown={keys}>
+            {running && <><strong>{active.target.label}</strong><div className={styles.promptInput}>
+              <textarea aria-label="Edit selected text" ref={input} rows={2} maxLength={active.browserField?.limit}
+                value={draft} readOnly={pending || stale} onChange={event=>setDraft(event.target.value)} />
+            </div></>}
             {staleInput && <small role="status">{staleInput}</small>}
             {recheck}
             <ErrorLine text={error || undefined} />

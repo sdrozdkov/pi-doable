@@ -220,7 +220,7 @@ const visualFields = {
   }), { max: 14 }),
 }
 export const VisualReport = obj(visualFields)
-export const Verification = obj({ checkpoint: str(), ...visualFields })
+export const Verification = obj({ checkpoint: str(), ...visualFields, modelReview: opt(bool()) })
 export const checkpointFields = { superseded: opt(bool()), previewProblem: opt(str()), retryPreview: opt(bool()), edit: opt(EditResult), checkpoint: str(), base: str(), request: str(), time: str(), actor: union([WorkspaceId, lit('person')]), summary: str() }
 export const Checkpoint = obj(checkpointFields)
 export const FailedEdit = obj({ input: RevisionInput, request: title, attempts: num(), remaining: num() })

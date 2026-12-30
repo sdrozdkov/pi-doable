@@ -68,7 +68,7 @@ export async function shareFirst(repo: string, session: WorkspaceId, person: Per
   return withIndex(repo, 'share-first-', async (run, root) => {
     await mkdir(join(root, path), { recursive: true })
     await run('read-tree', base)
-    await stageWorkspace(run, base, root, process.env.PI_DOABLE_STARTER!, path)
+    await stageWorkspace(run, base, root, process.env.PI_DOABLE_STARTER!, path, checkpoint)
     await run('read-tree', `--prefix=${path}/`, `${checkpoint}:${path}`)
     const tree = await run('write-tree')
     if (!(await listWebsites(repo, tree)).some(site => site.id === id)) throw Error('Invalid website')
@@ -129,6 +129,10 @@ export async function stageRevision(repo: string, id: string, base: string, inpu
     await writeFile(file, JSON.stringify({ ...next, brand: prior.brand, audience: prior.audience }, null, 2) + '\n')
     await run('read-tree', base)
     const files = ['routes', 'App.tsx', 'content.en.json', 'hero.en.json', 'copy', 'styles.css', 'signup.en.json', 'navigation.en.json']
+    // Older checkpoints lack this optional starter module. Install it only
+    // on opt-in; never overwrite a site's existing implementation.
+    if (/["']\.\/model-viewer(?:\.tsx)?["']/.test(input.source.app) &&
+        !await run('ls-tree', base, `${path}/model-viewer.tsx`)) files.push('model-viewer.tsx')
     for (const file of files) {
       const entry = `${path}/${file}`
       if (await run('ls-tree', base, entry) || await stat(join(src, file)).catch(() => false))

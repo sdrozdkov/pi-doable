@@ -1,3 +1,4 @@
+import { pickerScript } from './live-picker.ts'
 import { randomBytes } from 'node:crypto'
 import { createServer, request, type IncomingMessage } from 'node:http'
 
@@ -9,7 +10,7 @@ type Route = {
   target: URL
   authorization: string
 }
-type Grant = Route & { origin: string; expires: number; canRead: () => boolean | Promise<boolean> }
+type Grant = Route & { framed?: boolean; origin: string; expires: number; canRead: () => boolean | Promise<boolean> }
 type Config = {
   origin: string
   draftOrigin?: string
@@ -111,14 +112,15 @@ export function startPreview({
     stream.once('close', () => clearInterval(timer))
   }
   function session(req: IncomingMessage) {
-    const key = req.headers.cookie
-      ?.split(/; */)
-      .find((s) => s.startsWith(cookie + '='))
-      ?.slice(cookie.length + 1)
-    const grant = sessions.get(key ?? '')
-    return grant?.origin === requestOrigin(req) ? grant : undefined
+    const cookies = req.headers.cookie?.split(/; */) ?? []
+    const frame = req.headers['sec-fetch-dest'] === 'iframe'
+    for (const name of frame ? [cookie+'-edit'] : [cookie, cookie+'-edit']) {
+      const key = cookies.find(s => s.startsWith(name+'='))?.slice(name.length+1)
+      const grant = sessions.get(key ?? '')
+      if (grant?.origin === requestOrigin(req) && grant.expires > Date.now()) return grant
+    }
   }
-  async function exchange(req: IncomingMessage) {
+  async function exchange(req: IncomingMessage, framed: boolean) {
     if (
       req.method !== 'POST' ||
       req.headers.origin !== requestOrigin(req) ||
@@ -134,9 +136,11 @@ export function startPreview({
     const grant = launches.get(code)
     launches.delete(code)
     if (!grant || grant.origin !== requestOrigin(req) || !(await permitted(grant))) return
+    if (framed && grant.source !== 'session') return
     const id = token()
-    sessions.set(id, { ...grant, expires: Date.now() + sessionSeconds * 1000 })
-    return id
+    sessions.set(id, { ...grant, framed, expires: Date.now() + sessionSeconds * 1000 })
+    const route = new URLSearchParams(body).get('route') ?? '/'
+    return { id, path: framed && /^[/][a-z0-9-]{0,80}$/.test(route) ? route : '/' }
   }
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store')
@@ -152,32 +156,40 @@ export function startPreview({
     if (!allowed(requestOrigin(req))) return deny()
     // Pi only allows same-origin form actions. A top-level link carries a
     // short-lived grant in the fragment, never in an HTTP request target.
-    if (req.url === '/_preview/launch' && req.method === 'GET') {
+    const framed = req.url === '/_preview/edit' || req.url === '/_preview/frame'
+    if (framed && (!draftOrigin || !requestOrigin(req).endsWith('.'+new URL(draftOrigin).host) ||
+        req.headers['sec-fetch-dest'] !== 'iframe')) return deny()
+    if ((req.url === '/_preview/launch' || req.url === '/_preview/edit') && req.method === 'GET') {
       const nonce = token()
       res.setHeader('Content-Type', 'text/html; charset=utf-8')
       res.setHeader('Referrer-Policy', 'same-origin')
       res.setHeader(
         'Content-Security-Policy',
-        `default-src 'none'; script-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+        `default-src 'none'; script-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors ${framed ? piOrigin : "'none'"}`,
       )
       return res.end(`<!doctype html><title>Open website</title>
-        <form method="post" action="/_preview/open"><input type="hidden" name="code"></form>
+        <form method="post" action="/_preview/${framed ? 'frame' : 'open'}"><input type="hidden" name="code"></form>
         <script nonce="${nonce}">
-          const code = location.hash.slice(1)
+          const [code, route] = location.hash.slice(1).split(':')
           history.replaceState(null, '', location.pathname)
           if (/^[a-f0-9]{64}$/.test(code)) {
             document.forms[0].elements.code.value = code
+            if (route && /^[/][a-z0-9-]{0,80}$/.test(route)) {
+              const path = document.createElement('input')
+              path.type = 'hidden'; path.name = 'route'; path.value = route
+              document.forms[0].append(path)
+            }
             document.forms[0].submit()
           } else document.body.textContent = 'Reopen this page from Pi Roam.'
         </script>`)
     }
-    if (req.url === '/_preview/open') {
-      const id = await exchange(req).catch(() => undefined)
-      if (!id) return deny()
+    if (req.url === '/_preview/open' || req.url === '/_preview/frame') {
+      const opened = await exchange(req, framed).catch(() => undefined)
+      if (!opened) return deny()
       return res
         .writeHead(303, {
-          Location: '/',
-          'Set-Cookie': `${cookie}=${id}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${sessionSeconds}`,
+          Location: opened.path,
+          'Set-Cookie': `${cookie}${framed ? '-edit' : ''}=${opened.id}; Path=/; HttpOnly; Secure; SameSite=${framed ? 'None; Partitioned' : 'Lax'}; Max-Age=${sessionSeconds}`,
         })
         .end()
     }
@@ -259,8 +271,12 @@ export function startPreview({
         }
         if (reply.headers['content-type'])
           res.setHeader('Content-Type', reply.headers['content-type'])
+        const edit = grant.framed && grant.source === 'session' && req.headers['sec-fetch-dest'] === 'iframe' &&
+          reply.headers['content-type']?.split(';')[0] === 'text/html' && reply.statusCode === 200
+        if (edit) res.setHeader('Content-Security-Policy', `frame-ancestors ${piOrigin}; worker-src 'none'; form-action 'self'`)
         res.writeHead(reply.statusCode ?? 502)
-        reply.on('error', () => res.destroy()).pipe(res)
+        if (edit) reply.once('end', () => res.end(pickerScript(piOrigin)))
+        reply.on('error', () => res.destroy()).pipe(res, { end: !edit })
       },
     )
     res.on('close', () => proxy.destroy())

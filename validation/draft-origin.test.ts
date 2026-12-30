@@ -7,7 +7,7 @@ test.for(['personal', 'session', 'shared'] as const)('%s Preview scopes launch, 
   onTestFinished,
 }) => {
   let broken = false
-  const relay = createServer((_, res) => res.writeHead(broken ? 503 : 200, { 'X-Preview-Source': 'app' }).end('draft copy')).listen(0, '127.0.0.1')
+  const relay = createServer((_, res) => res.writeHead(broken ? 503 : 200, { 'X-Preview-Source': 'app', 'Content-Type':'text/html' }).end('draft copy')).listen(0, '127.0.0.1')
   await once(relay, 'listening')
   const address = relay.address()
   if (!address || typeof address === 'string') throw Error()
@@ -31,15 +31,16 @@ test.for(['personal', 'session', 'shared'] as const)('%s Preview scopes launch, 
       ? { shared: { site: 'studio', revision: '123456789abcdef', canRepair: async () => true } }
       : { source }),
   }, first)
-  const send = async (origin: string, code?: string, cookie?: string) => {
+  const send = async (origin: string, code?: string, cookie?: string, iframe = false) => {
     const { request } = await import('node:http')
     const req = request({
       hostname: '127.0.0.1',
       port,
-      path: code ? '/_preview/open' : '/',
+      path: code ? iframe ? '/_preview/frame' : '/_preview/open' : '/',
       method: code ? 'POST' : 'GET',
       headers: {
         accept: 'text/html',
+        'sec-fetch-dest': iframe ? 'iframe' : 'document',
         Host: new URL(origin).host,
         origin,
         cookie: cookie ?? '',
@@ -56,6 +57,23 @@ test.for(['personal', 'session', 'shared'] as const)('%s Preview scopes launch, 
   const cookie = opened.headers['set-cookie'][0].split(';')[0]
   expect((await send(first, undefined, cookie)).statusCode).toBe(200)
   expect((await send(other, undefined, cookie)).statusCode).toBe(403)
+  expect((await send(first, undefined, cookie,true)).statusCode).toBe(403)
+  const code = issue()
+  const frame = await send(first,code,undefined,true)
+  expect(frame.statusCode).toBe(source === 'session' ? 303 : 403)
+  if (source === 'session') {
+    expect((await send(first,code,undefined,true)).statusCode).toBe(403)
+    const set = frame.headers['set-cookie'][0]
+    expect(set).toContain('SameSite=None; Partitioned')
+    const key = set.split(';')[0]
+    expect((await send(other,undefined,key,true)).statusCode).toBe(403)
+    const live = await send(first,undefined,key,true)
+    expect(live.headers['content-security-policy']).toContain('frame-ancestors https://pi.test;')
+    let html = ''
+    for await (const chunk of live) html += chunk
+    expect(html).toContain('doable.pick')
+    expect((await send(first,undefined,cookie)).headers['content-security-policy']).toContain("frame-ancestors 'none'")
+  }
   broken = true
   const response = await send(first, undefined, cookie)
   let page = ''

@@ -14,7 +14,7 @@ Marketing teams need to turn an idea into a working website, revise it visually 
 |---|---|---|
 | [Websites](docs/specs/websites-ux.md) | Native menu groups sessions by website. Screenshot grid and favicon list support discovery. | Core redesign |
 | [Generate and iterate](docs/specs/ai-website-generation.md) | A prompt produces real website source. Draft changes autosave with recoverable checkpoints. | Core redesign |
-| [Edit](docs/specs/edit-rendering.md) | Show one verified inert scene beside chat, with direct mapped text editing and contextual chat prompts. Preserve native HTML Widget history. | Session-visible content only; requirements per feature |
+| [Edit](docs/specs/edit-rendering.md) | Offer snapshot editing or isolated Live preview beside chat, with mapped text editing and contextual chat prompts. Preserve inert HTML Widget history. | Session-visible content only; requirements per feature |
 | Preview | Test the running TanStack Start website in its separate authenticated tab on the Pi host. | Preserve existing isolation and integration controls |
 | [Deployment](docs/specs/deployment.md) | Keep existing confirmed Publish, history and rollback. Later introduce interchangeable providers inside pi-doable. | No release changes during core redesign |
 
@@ -96,7 +96,9 @@ The [navigation flow and host limits](docs/specs/websites-ux.md#revised-project-
 
 ### Edit, Preview and comments
 
-- Edit displays a source-derived representation, never the running application. Apply [render and action requirements](docs/specs/edit-rendering.md) to session-visible content only. Keep authenticated Preview available independently. Checkpoints affect only their specific draft. A later confirmed Apply changes action may advance shared source without deploying.
+- For Three.js/WebGL scene work, split geometry and viewport implementation between concurrent native subagents. Require the main agent and an independent fresh reviewer to inspect the exact saved checkpoint at desktop and phone resolutions before presenting it. Keep the ordinary agent save path from creating or refreshing its pane pending review. See the [model workflow](plugins/pi-doable/skills/model-workflow/SKILL.md).
+
+- Edit defaults to a source-derived snapshot. Its Live preview toggle embeds the authenticated Session draft on the separate Preview origin in the native pane, never in the Widget or Pi origin. Apply [render and action requirements](docs/specs/edit-rendering.md) to session-visible content only. Keep authenticated Preview available independently. Checkpoints affect only their specific draft. A later confirmed Apply changes action may advance shared source without deploying.
 
 - Preview the real development server with hot reload, opening a separate tab from Pi Roam. Built-in HTML Widgets forbid nested frames and private port forwards do not grant collaborator access. Validate a Pi-authenticated collaborator preview route before product work depends on it. Scope both HTTP and hot-reload connections to project and draft permissions; deny unauthenticated requests and revoked users. Session visibility does not grant Preview access; grant review access explicitly or review the shared revision. Use a distinct preview origin for generated code. Never fall back to a public port for private drafts.
 - Use native Pi Roam discussion where Viewer comments can be enforced independently of agent interaction. Otherwise provide a small native comment action tied to website and reviewed revision, with author, time, and resolution status. Do not grant Viewers generic agent send or write rights to implement comments. Visual pinning is deferred.
