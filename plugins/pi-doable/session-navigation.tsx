@@ -3,7 +3,7 @@ import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { idOf, isChordError, type WorkspaceId } from '@earendil-works/pi-roam/v1'
 import { WidgetKind, WidgetView, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
-import { HostedView, useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
+import { AddIcon, HostedView, useLinks, useThings, useThing, useWorkspace, useWatch } from '@earendil-works/pi-roam/v1/web'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { usePageView, useAction, ErrorLine, type Target, type ThingViewProps } from '@earendil-works/pi-roam/v1/web'
@@ -45,7 +45,7 @@ export function useDesignReturn(project: WorkspaceId, visit: string) {
   }
 }
 
-function useGuardedLink() {
+export function useGuardedLink() {
   const links = useLinks()
   return (target: Target, page?: string) => {
     // A new visit even to the current grid must reset its filters and detail.
@@ -129,7 +129,7 @@ function ComposerHint({ workspace, info }: SessionData) {
   }, [workspace, info.creating, info.confirmedOnly])
   return info.creating || info.id ? <div className={styles.disclosure}>
     {info.creating && <span>{info.confirmedOnly
-      ? 'To create a website, choose Websites → Show more → New. Your work stays in this older session.'
+      ? 'To create a website, choose + beside Websites. Your work stays in this older session.'
       : <>Describe your website, attach references, or choose a design system.{' '}
           {suggestion?.session === workspace && suggestion.project === info.project &&
             <strong>Ask Pi to use {suggestion.pin} in your message. Not selected yet. </strong>}
@@ -159,14 +159,14 @@ function SessionSidebar(session: SessionData) {
   return <>
     {info.id && (!info.checkpoint || info.sharedBase) && website}
     {draft && <details key={workspace + info.id}>
-      <summary>{info.sessionDraft ? 'Session' : 'Personal'} draft · Preview{!info.sharedBase && ' & share'}</summary>
+      <summary>{info.name ?? info.id}</summary>
       <div className={styles.draftOptions}>
-        {info.edit?.pane && <button onClick={() => open({kind:'thing',workspace,thing:info.edit!.pane!})}>Show Edit</button>}
+        {info.edit?.pane && <button onClick={() => open({kind:'thing',workspace,thing:info.edit!.pane!})}>Open website</button>}
         {session.lookup === 'ready' && !info.edit?.pane && info.edit?.problem && <div role="status">
           <ErrorLine text={info.edit.problem} />
           {info.edit.retryEdit && <small>Ask Pi to Retry Edit for this saved Checkpoint.</small>}
         </div>}
-        <DraftPreview held={held} id={info.id!} sessionDraft={info.sessionDraft} />
+        {!info.edit?.pane && <DraftPreview held={held} id={info.id!} sessionDraft={info.sessionDraft} />}
         <FirstDraft held={held} id={info.id!} info={info} />
       </div>
     </details>}
@@ -220,7 +220,8 @@ function EditSurface({ session, pane }: { session: SessionData; pane: Pane }) {
         {projected && <button type="button" className={editStyles.history} onClick={() => route.go('',[])}>Current Edit</button>}
       </div>
       {native(history)}
-    </> : <ContextualEdit key={widget} held={held} identity={identity} location={location} projected={projected}
+    </> : <ContextualEdit website={info.id} key={widget} held={held} identity={identity} location={location} projected={projected}
+      live={projected && info.id ? <DraftPreview key={info.checkpoint} held={held} id={info.id} sessionDraft compact /> : null}
       lookup={lookup} retryLookup={retryLookup}
       checking={projected && !!edit?.version && latest.kind === 'loading'} checkpoint={info.checkpoint} snapshotVersion={knownVersion}
       problem={lookup === 'ready' && knownVersion && projected ? edit?.problem : undefined} retryEdit={edit?.retryEdit}
@@ -241,10 +242,11 @@ function FirstDraft({ held, id, info }: { held: CatalogHold; id: string; info: S
     if (result.kind === 'done') refreshWebsites()
   }
   return <div>
-    <strong>{info.sessionDraft ? 'Session draft by Pi' : 'Personal draft'}: {info.name} · {id}</strong> · {info.designSystem}.{' '}
+    <details><summary>Draft details</summary>
+    <strong>{info.name} · {id}</strong> · {info.designSystem}.{' '}
     {!!info.suggestedPins?.length && <span>Suggested for this brand (not applied): {info.suggestedPins.join(', ')}. </span>}
     {info.sessionDraft && <span>Checkpoint {info.checkpoint?.slice(0, 10)}</span>}{' '}
-    {info.assumptions} Verify claims and placeholders.{' '}
+    {info.assumptions} Verify claims and placeholders.</details>
     {!info.sharedBase && <button disabled={action.pending} onClick={share}>Share first draft</button>}
     <ErrorLine text={action.error} />
   </div>
@@ -273,18 +275,18 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId, wat
     })
     return () => { current = false }
   }, [rows, !!held.can.browse, version, expanded])
-  const sites = new Map(bindings.map(({ session, id }) => [session, id]))
+  const sites = new Map(bindings.map(row => [row.session, row]))
   const sessions = (rows ?? []).flatMap(({ workspace, name, presence }) => {
-    const id = sites.get(workspace)
-    return id && presence.kind === 'present' ? [{ id, workspace, name, presence, touched: presence.touchedAt }] : []
+    const site = sites.get(workspace)
+    return site && presence.kind === 'present' ? [{ ...site, workspace, name, presence, touched: presence.touchedAt }] : []
   }).sort((a, b) => b.touched - a.touched)
   const make = useAction(held)
   const links = useLinks()
   const makes = useWatch(place.kind === 'ready' ? place.held.can.present?.makes : undefined)
   const create = held.can.createSite
-  async function start(id?: string) {
+  async function start(id: string) {
     if (!create || make.pending || !mayLeave()) return
-    const result = await make.run((ctx) => create.startSession(id ? { id } : {}, ctx))
+    const result = await make.run((ctx) => create.startSession({ id }, ctx))
     if (result.kind === 'done') links.open({ kind: 'workspace', workspace: result.value })
   }
   async function resume(id: string, workspace: WorkspaceId) {
@@ -299,7 +301,8 @@ export function useWebsiteSessions(held: CatalogHold, project?: WorkspaceId, wat
   }
   const canStart = create && makes?.includes(SessionWorkspace.name)
   const error = make.error ? 'Could not start a session. Check your project access and try again.' : action.error
-  return { onToggle, sessions, canStart, start, resume, pending: make.pending, error }
+  const drafts = sessions.filter(row => row.draftName !== undefined)
+  return { onToggle, sessions, drafts, canStart, start, resume, pending: make.pending, error }
 }
 
 type PresentSession = Pick<ReturnType<typeof useWebsiteSessions>['sessions'][number], 'workspace' | 'name' | 'presence'>
@@ -385,8 +388,11 @@ function ProjectLinks({ model, workspace, name, active, thing, held }: ProjectPr
   const [open, setOpen] = useState(false)
   const [showSessions, setShowSessions] = useState(false)
   const links = useLinks()
-  const place = useWorkspace(showSessions ? workspace : undefined, ['children'])
-  const sessions = place.kind === 'ready' ? place.held.data.children.rows.flatMap(row =>
+  const place = useWorkspace(workspace, ['children'])
+  const makes = useWatch(place.kind === 'ready' ? place.held.can.present?.makes : undefined)
+  const canStart = held.can.createSite && makes?.includes(SessionWorkspace.name)
+  const visit = useGuardedLink()
+  const sessions = showSessions && place.kind === 'ready' ? place.held.data.children.rows.flatMap(row =>
     row.kind === SessionWorkspace.name && row.presence.kind === 'present'
       ? [{ ...row, presence: row.presence }] : []).sort((a,b) => b.presence.touchedAt - a.presence.touchedAt) : []
   function designs() {
@@ -408,10 +414,14 @@ function ProjectLinks({ model, workspace, name, active, thing, held }: ProjectPr
           {sessions.map(row => <RailRowView model={model} key={row.workspace} row={sessionRow(workspace, row)} />)}
         </div>
       </details>
-      <details onToggle={event => setOpen(event.currentTarget.open)}>
-        <summary>Websites</summary>
-        {open && <RailSites model={model} workspace={workspace} thing={thing} held={held} />}
-      </details>
+      <div className={styles.websitesGroup}>
+        <details onToggle={event => setOpen(event.currentTarget.open)}>
+          <summary>Websites</summary>
+          {open && <RailSites model={model} workspace={workspace} thing={thing} held={held} />}
+        </details>
+        {canStart && <button className={styles.newWebsite} type="button" aria-label="New website" title="New website"
+          onClick={() => visit({ kind: 'thing', workspace, thing }, 'new')}><AddIcon /></button>}
+      </div>
       <button onClick={designs}>Design System</button>
       {active && <SessionLookup workspace={active}>
         {session => <SessionSidebar {...session} />}
@@ -441,6 +451,9 @@ function RailSites({ model, workspace, thing, held }: CatalogLocation & { held: 
     return () => { current = false; clearTimeout(timer) }
   }, [version])
   return <>
+    {navigation.drafts.map(row => <button key={row.workspace} onClick={() => navigation.resume(row.id, row.workspace)}>
+      {row.draftName} · Draft
+    </button>)}
     {cards.map((site) => (
       <details key={site.id} onToggle={navigation.onToggle}>
         <summary>{site.name} · {site.id}</summary>

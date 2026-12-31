@@ -2,9 +2,15 @@
 
 **Decision:** [Edit is a representation; Preview is the application](../adr/0001-separate-edit-from-preview.md). Do not embed a development URL in a widget or generate a second website. No screenshot substitute, browser plugin or weakening Pi's sandbox. These are delivery requirements, not a claim of compatibility.
 
+## Live preview inside native Edit
+
+The Live preview toggle requires a current authorized Session scene. Use a fresh single-use grant and a partitioned, secure, HTTP-only cookie on the assigned HTTPS draft host. Only that framed session document can name the configured Pi origin in `frame-ancestors`. Only the configured HTTPS draft namespace is added to the Pi page’s frame sources. A missing or rejected grant must never turn into public access. Preserve standalone authenticated Preview.
+
+In selection mode use click, tap, or arrow keys then Enter. Interact restores site controls. Only consider picks from the exact active frame and origin on the chosen route. Map a hit to verified server-side source positions, never to an executable selector. Require exact mapped text for copy editing; offer a block prompt for a client-only model. Keep all replacement text and instructions in native controls. A frame message may not submit, save or authorize anything. Preserve the existing one-use action receipts and stale checks. Widget history stays inert.
+
 ## Requirements by feature
 
-[#14 completed the investigation](../../evidence/14/README.md); it did not pass the original gate. Under [ADR-0003](../adr/0003-session-visible-drafts.md), #18 may proceed after #17 without proving a private Widget lifetime. Materialize only content intended for the session. Explain before opening that other readers and agents can see retained versions, writers may replace them, and access can outlast membership changes. Never include Personal drafts, credentials, Preview tickets or protected diagnostics. Widget authorship, content and state are not trusted.
+[#14 completed the investigation](../../evidence/14/README.md); it did not pass the original gate. Under [ADR-0003](../adr/0003-session-visible-drafts.md), #18 may proceed after #17 without proving a private Widget lifetime. Materialize only content intended for the session. Indicate in the session UI before opening that other readers and agents can see retained versions, writers may replace them, and access can outlast membership changes. Never include Personal drafts, credentials, Preview tickets or protected diagnostics. Widget authorship, content and state are not trusted.
 
 Use the installed Pi Roam version, disposable identities and synthetic websites. Record host version, commands, roles, timings, payload sizes, visual differences and outcomes. Keep unsupported behavior disabled and report gaps; keep chat, existing controls and authenticated Preview available independently.
 
@@ -26,6 +32,10 @@ Installed contracts to recheck on upgrade: `pi.html-widgets` documentation and P
 Keep one native Edit pane for generation and explicit reopen, without controls below chat. In Pi Roam 1.12 the sandboxed Widget cannot host trusted controls or transfer trusted clicks or geometry. The current Session draft is an interactive native projection of the **same verified scene** serialized into its bound Widget. Keep source-derived styles in a clipped shadow root, using the host’s adopted-stylesheet pattern; render only known inert tags and plain text. Do not inject SSR or Widget HTML into Pi, hydrate generated code or run a second layout pipeline. Show the real Pi Widget for History, direct snapshot opens and shared, stale or legacy fallback. Keep the same Widget ID, native pinned versions, pre-input disclosure and explicit open/close behavior. Historical versions retain their original controls, with no trusted correction or send. Independent authenticated Preview and explicit first sharing remain in the project sidebar, including when Edit is unavailable.
 
 The contextual gestures supersede the #28 review and correction forms. Do not read Widget state or presence to arm, focus, send or save. The Catalog reads a bounded current scene against the authenticated person, project/session/Website, direct pane/Widget, saved Checkpoint and native newest version. A target must occur uniquely in that exact route/scene and agree with the canonical source mapping. The type of action is fixed at opening, and the short-lived, single-use receipt is bound to the person, exact target and operation. Recheck the binding, revision, permission and target on commit; for prompts also recheck the bound session’s designated main conversation and native Send permission. No credentials, Preview tickets, Personal drafts or unsent copy in Widget state. Keep existing Widget version, render and size limits.
+
+In current Edit, hover outlines the text run or block a click would select. Clicking another target replaces the open prompt (discarding, never sending or transferring its instruction) or an unchanged inline editor. Modified inline copy must be saved or cancelled first. A pending write or stale scene cannot be retargeted.
+
+For generated source, pack the route SSR and Vite direct stylesheet together. Reconstruct only supported static styles and SVG primitives, not arbitrary scripts or external resources. A renderer change invalidates the cached DOM projection on the next authorized Edit render; reading a pane never writes a new version. Pinned history stays unchanged.
 
 ## Render and update contract
 

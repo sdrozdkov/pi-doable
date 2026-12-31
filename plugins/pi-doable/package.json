@@ -6,16 +6,22 @@
   },
   "type": "module",
   "scripts": {
-    "test": "node --import @earendil-works/pi-roam/v1/testing/register --test test/*.test.ts",
+    "install:plugin": "node install-plugin.mjs",
+    "test": "node --import @earendil-works/pi-roam/v1/testing/register --test test/*.test.ts test/*.test.mjs",
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@playwright/cli": "0.1.27",
+    "@playwright/mcp": "0.0.88",
+    "playwright-core": "1.67.0-alpha-2026-12-17",
+    "postcss": "8.5.35",
     "htmlparser2": "6.1.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-roam": "1.12.0"
   },
   "devDependencies": {
+    "@earendil-works/chord": "1.12.0",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "typescript": "5.9.3",

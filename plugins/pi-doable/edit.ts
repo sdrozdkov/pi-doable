@@ -1,17 +1,19 @@
 import { DomUtils, parseDocument } from 'htmlparser2'
 import { WIDGET_BYTES_MAX } from '@earendil-works/pi-roam/v1/html-widgets'
 import { checkValue, type Static } from '@earendil-works/pi-roam/v1'
-import type { Generation } from './contract.ts'
+import type { RevisionInput } from './contract.ts'
 import { blocks, fields, itemBlockKey, itemFieldKey, sectionIdFromKey, sectionKey } from './selection.ts'
 import {
   EDIT_CLASSES, EDIT_HTML_TAGS, EDIT_INERT_ROLES, EDIT_SVG_PROPS, EDIT_SVG_SHAPES,
-  EditScene, validEditSvgProps, type EditBlock, type EditNode, type EditSvg,
+  EditScene, svgAttribute, validEditSvgProps, type EditBlock, type EditNode, type EditSvg,
 } from './edit-scene-contract.ts'
 import { secret } from './publish.ts'
-import { generatedStyles, routePaths } from './compose.ts'
+import { projectDOM, editCSS } from './dom-edit.ts'
+import { legacyStyles } from './legacy-edit.ts'
+import { routePaths } from './website-source.ts'
 
 type Element = ReturnType<typeof DomUtils.getElementsByTagName>[number]
-type Input = Static<typeof Generation>
+type Input = Static<typeof RevisionInput>
 export class EditFailure extends Error {}
 function unsupported(): never {
   throw new EditFailure('Unsupported layout or styles.')
@@ -173,32 +175,33 @@ function projectPage(main: Element, input: Input, route: string, index: number) 
 function widgetMarkup(nodes: EditNode[], at = 0): string {
   const n = nodes[at]
   if (n.tag === 'text') return escape(n.text)
-  if (n.svg) {
-    const attrs = EDIT_SVG_PROPS.flatMap(key => n.svg?.[key] !== undefined ? [` ${key}="${n.svg[key]}"`] : []).join('')
-    return `<${n.tag}${attrs}/>`
-  }
   const role = n.node ? ` data-node="${n.node}"` : ''
   const cls = n.className ? ` class="${n.className}"` : ''
   const section = n.tag === 'section' && n.block ? sectionIdFromKey(n.block.key) : undefined
   const id = section ? ` data-section="${section}"` : ''
-  const svg = n.tag === 'svg' ? ' aria-hidden="true" viewBox="0 0 160 52"' : ''
-  const body = n.children.map(child => widgetMarkup(nodes, child)).join('')
-  return `<${n.tag}${role}${cls}${id}${svg}>${body}</${n.tag}>`
+  const svg = n.tag === 'svg' ? ' aria-hidden="true"' + (n.svg ? '' : ' viewBox="0 0 160 52"') : ''
+  const attrs = n.svg ? EDIT_SVG_PROPS.flatMap(key => n.svg?.[key] !== undefined ? [` ${svgAttribute(key)}="${n.svg[key]}"`] : []).join('') : ''
+  const tag = n.tag === 'svgText' ? 'text' : n.tag
+  if (n.svg && !n.children.length && tag !== 'svg') return `<${tag}${cls}${attrs}/>`
+  const start = `<${tag}${role}${cls}${id}${svg}${attrs}>`
+  if (tag === 'br' || tag === 'hr') return start
+  return start + n.children.map(child => widgetMarkup(nodes, child)).join('') + `</${tag}>`
 }
 
-// Exact token sequence allowlist for this generator; compile from the known
-// grammar only. No arbitrary CSS values, imports, selectors or URLs survive.
+// Parse generated CSS into the inert subset. Historical snapshots still
+// require an exact token match against the original trusted grammar.
 function styles(input: Input, css: string, design: string) {
   const compiled = (theme: string, version: 'current' | 'preMark') =>
-    theme + generatedStyles(input, version).replace("@import './design.css';", '')
+    theme + legacyStyles(input, version).replace("@import './design.css';", '')
   const tokens = (s: string) =>
     s
       .replace(/\/\*[^*]*\*\//g, '')
       .match(/[\w.-]+|[^\s]/g)
       ?.join(' ')
-  const actual = tokens(css)
-  let expected = compiled(design, 'current')
-  if (actual !== tokens(expected)) {
+  const dynamic = !input.pages.some(p => p.sections.length) ? input.source : undefined
+  const actual = dynamic ? undefined : tokens(css)
+  let expected = dynamic ? design + editCSS(css) : compiled(design, 'current')
+  if (!dynamic && actual !== tokens(expected)) {
     if (!input.designSystem) unsupported()
     // Reconstruct fixed padding only from the trusted pin, never the received CSS.
     // Both #27 and the earlier unmarked layout used those exact declarations.
@@ -226,17 +229,20 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(checkpoint) || pages.length !== input.pages.length + 1) unsupported()
   const paths = routePaths(input)
   if (paths.some((path) => !/^\/[a-z0-9-]*$/.test(path)) || new Set(paths).size !== paths.length) unsupported()
+  const dynamic = input.source && !input.pages.some(p => p.sections.length)
+  const inline = new Map<string,string>()
   const projected = pages.map((page, index) => {
+    if (dynamic) return projectDOM(page, input, paths[index], index, inline)
     const mains = DomUtils.getElementsByTagName('main', parseDocument(page).children)
     if (mains.length !== 1) unsupported()
     return projectPage(mains[0], input, paths[index], index)
   })
-  // The site has its own layout viewport inside a clipped shadow tree. Only
-  // the two generator breakpoints and lengths in this grammar are supported.
-  const sheet = compiled
+  // Legacy CSS uses a fixed grammar. Dynamic sheets and inline styles
+  // already had viewport and selector rewrites during reconstruction.
+  const sheet = dynamic ? compiled + [...inline].map(([body,cls]) => `.${cls}{${body}}`).join('') : compiled
     .replaceAll('@media(', '@container(')
     .replaceAll('vw', 'cqw')
-    .replace(/\b(form|label|input|button|details|summary)\b/g, ':where([data-node=$1])')
+    .replace(/(?<![=.-])\b(form|label|input|button|details|summary)\b/g, ':where([data-node=$1])')
     .replace('body {', ':host {')
     .replace('100dvh', 'var(--height)')
     .replaceAll('cursor:pointer', 'cursor:default')
@@ -244,11 +250,13 @@ export function snapshot(input: Input, checkpoint: string, pages: string[], css:
 [data-node=input]{background:white;color:black;min-height:calc(1lh + 1.2rem + 2px)}
 [data-node=label]{display:inline}a{text-decoration:underline}
 `
+  // Defaults precede site styles so e.g. a { text-decoration:none } wins.
+  const styled = dynamic ? `:host{font:16px serif;color:black;background:white}:host > div{min-height:var(--height)}${inertStyle}${sheet}` : sheet + inertStyle
   // These two lines come only from theme() after WOFF2/SVG pin validation.
   const fontData = /^@font-face \{ font-family: BrandFont; src: url\(data:font\/woff2;base64,([a-zA-Z0-9+/]+={0,2})\) format\('woff2'\); font-display: swap; \}$/.exec(font)?.[1]
   if ((font && !fontData) || (mark && !/^\.brand-mark \{ border-radius: 0; background: url\(data:image\/svg\+xml;base64,[a-zA-Z0-9+/]+={0,2}\) center \/ contain no-repeat; \}$/.test(mark))) unsupported()
   const scene: EditScene = {
-    css: mark + sheet.replace('BrandFont', 'var(--edit-font, system-ui)') + inertStyle,
+    css: mark + styled.replaceAll('BrandFont', 'var(--edit-font, system-ui)'),
     ...(fontData ? { font: fontData } : {}),
     pages: projected,
   }
@@ -270,7 +278,7 @@ button[aria-pressed=true]{color:Canvas;background:CanvasText}#view{flex:1;overfl
 <div id="view" tabindex="0" aria-label="Page snapshot"><div id="paper"><div id="site"></div></div></div>
 ${projected
   .map(
-    ({ nodes }) => `<template><style>${mark}${sheet}${inertStyle}</style>${widgetMarkup(nodes)}</template>`,
+    ({ nodes }) => `<template><style>${mark}${styled}</style>${widgetMarkup(nodes)}</template>`,
   )
   .join('')}
 <script>

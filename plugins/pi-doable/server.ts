@@ -1,3 +1,4 @@
+import { blockedCheck, checkedReport, checkModels } from './visual-check.ts'
 import { localProvider } from './staging.ts'
 import { discoveryRoute, enabled, identity, type Resolve } from './deployment.ts'
 import { applyChanges, heroAt, withHero } from './apply.ts'
@@ -6,8 +7,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { matchesWebsite } from './search.ts'
 import { git, commitTree } from './git.ts'
 import { revisionTransitions } from './session-draft.ts'
-import { CompositionFailure, routePaths } from './compose.ts'
-import { restoreSite, recompose, generate, shareFirst } from './generation.ts'
+import { SourceFailure, routePaths } from './website-source.ts'
+import { restoreSite, stageRevision, generate, shareFirst } from './generation.ts'
 import { redeploy } from './rollback.ts'
 import { ReleaseLog, history, legacyRows } from './releases.ts'
 import { release, secret } from './publish.ts'
@@ -29,7 +30,7 @@ import {
   sessionOf,
   checkValue,
   callerKeyOf,
-  defineFacet,
+  defineFacet, contribute,
   json,
   forbidden,
   method,
@@ -49,9 +50,9 @@ import { Confirmations } from './confirmations.ts'
 import { resolveBlock, resolveField, restoredDisplay } from './selection.ts'
 import { snapshot, EditFailure } from './edit.ts'
 import { WidgetKind, type WidgetId } from '@earendil-works/pi-roam/v1/html-widgets'
-import { People, SessionAccess, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
+import { Http, People, SessionAccess, Things, thingServer } from '@earendil-works/pi-roam/v1/server'
 import {
-  Catalog, EditPane, EditIdentity, EditScene, EDIT_SCENE_READ_RETRY,
+  Catalog, VisualReport, EditPane, EditIdentity, EditScene, EDIT_SCENE_READ_RETRY,
   Generation,
   RevisionInput,
   Checkpoint,
@@ -88,11 +89,12 @@ const RenderProblem = obj({
   checkpoint: str(), pane: opt(ThingId), widget: opt(ThingId), version: opt(num()),
   problem: str({ max: 320 }), retryEdit: bool(), stamp: str(),
 })
+const DOM_RENDER_VERSION = 2
 const Sessions = websites.thingValue(Catalog, 'sessions', {
   version: 1,
   schema: arr(obj({
     pane: opt(ThingId), widget: opt(ThingId), editWrites: opt(num()), editVersion: opt(num()), rendered: opt(str()),
-    scenePending: opt(bool()), renderProblem: opt(RenderProblem),
+    domRenderVersion: opt(num()), scenePending: opt(bool()), renderProblem: opt(RenderProblem),
     session: WorkspaceId, project: opt(WorkspaceId), id: opt(str()), creating: opt(bool()),
     // A checkpoint belongs to the session OR a person, never both.
     sharedModel: opt(obj({ tree: str(), input: RevisionInput })), sharedBase: opt(str()),
@@ -144,6 +146,7 @@ const Gateway = websites.local('gateway', {
   version: 1,
   params: {},
   members: {
+    verify: method(obj({ tree: str(), paths: arr(str()) }), VisualReport),
     validate: method(
       obj({ tree: str(), paths: arr(str()), edit: opt(obj({ input: RevisionInput, checkpoint: str(), design: str(), shared: bool() })) }),
       obj({ html: opt(str()), scene: opt(EditScene), sceneTooLarge: opt(bool()), failure: opt(str()), pageFailed: opt(bool()) }),
@@ -176,12 +179,20 @@ function denied() {
 
 type RenderedEdit = ReturnType<typeof snapshot>
 type EditIO = {
+  verify?: (tree: string, paths: string[]) => Promise<Static<typeof VisualReport>>
   validate?: (tree: string, paths: string[], render?: (pages: string[], css: string) => RenderedEdit) => Promise<RenderedEdit | undefined>
   persist?: (write: () => Promise<null>) => Promise<null>
   read?: (read: () => Promise<{ scene?: Static<typeof EditScene> }>) => Promise<{ scene?: Static<typeof EditScene> }>
 }
 
 export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}) => defineFacet((host) => {
+  // Only the owner-configured draft namespace, never arbitrary site URLs.
+  const drafts = process.env.PI_DOABLE_DRAFT_ORIGIN
+  if (drafts && /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/.test(drafts) && new URL(drafts).origin === drafts) {
+    contribute(host, websites.id('live-edit'), self => {
+      self.contribute(Http, { csp: { 'frame-src': [`https://*.${new URL(drafts).host}`] } })
+    })
+  }
   type Target = Static<typeof EditTarget>
   type Destination = { agentThing: AgentThingId; conversation: ParamsOf<typeof AgentConversation>['conversation'] }
   type EditAction = {
@@ -241,6 +252,16 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
       },
     )
     return {
+      verify: async ({ tree, paths }, ctx) => {
+        try {
+          if (editIO.verify) return checkedReport(paths, await editIO.verify(tree, paths))
+          const drafts = listener.value?.drafts
+          if (drafts) return await drafts.verify(tree, paths, ctx.abortSignal)
+        } catch (error) {
+          if (error instanceof PreviewCapacity) return blockedCheck('Preview is at capacity. Retry verification later.')
+        }
+        return blockedCheck('Visual verification unavailable. Ask the host administrator to check Preview and sandboxed Chromium.')
+      },
       validate: async ({ tree, paths, edit }) => {
         const validate = editIO.validate ?? listener.value?.drafts?.validate
         const unavailable = 'Preview is unavailable. Ask the host administrator to check the runtime.'
@@ -661,6 +682,27 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
         await checkStillCurrent()
         return scene
       }
+      // Route names and source come only from this authorized session's
+      // exact saved revision. Never disclose a superseded capture on return.
+      async function verifySession(checkpoint: string, ctx: Context, inline = false) {
+        const tick = inline ? 'editDraft' : 'propose'
+        if (inline ? caller.kind !== 'person' : caller.kind !== 'agent' || caller.session !== workspace) throw denied()
+        const repo = await access(tick)
+        function current() {
+          const row = association()
+          const revision = row?.revisions?.at(-1)
+          if (!row?.sessionDraft || !row.project || !row.id || !checkpoint || row.checkpoint !== checkpoint ||
+              revision?.record.checkpoint !== checkpoint) throw denied()
+          return { id: row.id, project: row.project, input: revision.input }
+        }
+        const { id, project, input } = current()
+        const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
+        const report = await gateway.verify({ tree, paths: routePaths(input) }, ctx)
+        if (await access(tick) !== repo) throw denied()
+        const now = current()
+        if (now.id !== id || now.project !== project) throw denied()
+        return { checkpoint, ...checkModels(input.source?.app ?? '', report) }
+      }
       async function render(requested: string | undefined, ctx: Parameters<typeof sessions.update>[1], correction = false) {
         const tick = correction ? 'editDraft' : 'propose'
         if (correction) {
@@ -697,7 +739,12 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             if (ref.newest.value.version !== row.editVersion) return null
             return ref
           }
-          const pending = !shared && row.scenePending && row.pane && widget && row.editVersion && row.rendered === checkpoint
+          // Repack old DOM projections on the next authorized Edit render,
+          // never on a read. Backfilling a different renderer's pending scene
+          // would pair it with a Widget that contains different markup.
+          const dynamic = !!input.source && !input.pages.some(page => page.sections.length)
+          const compatible = !dynamic || row.domRenderVersion === DOM_RENDER_VERSION
+          const pending = compatible && !shared && row.scenePending && row.pane && widget && row.editVersion && row.rendered === checkpoint
             ? { pane: row.pane, widget, version: row.editVersion, checkpoint } : undefined
           const tree = await git(repo, ['rev-parse', `${checkpoint}:sites/${id}`])
           // Initial sharing makes a merge commit but can preserve the exact
@@ -717,7 +764,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           const existing = await withDraftLock(repo, async () => {
             await current()
             if (await surface() === null) return replaced
-            if (widget && matches && !pending) {
+            if (widget && compatible && matches && !pending) {
               const advice = renderAdvice(row)
               return { widget, pane: await address(), ...(advice && { ...advice, snapshotVersion: row.editVersion }) }
             }
@@ -829,6 +876,8 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               r.widget = saved
               r.editVersion = version
               r.rendered = checkpoint
+              if (dynamic) r.domRenderVersion = DOM_RENDER_VERSION
+              else delete r.domRenderVersion
               if (sceneTooLarge) r.renderProblem = oversizeStatus({ checkpoint, pane, widget: saved, version })
               else delete r.renderProblem
               if (scene) r.scenePending = true
@@ -864,6 +913,8 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           return { ...scope, label: field.label, original: field.value, limit: field.limit }
         }
         const matches = pages[0].nodes.flatMap(node => node.tag !== 'text' && node.block?.key === key ? [node.block] : [])
+        if (input.source && /^dom(?:\.\d+)*$/.test(key) && matches.length === 1)
+          return { ...scope, label: matches[0].label, original: undefined, limit: undefined }
         const block = resolveBlock(input, route, key)
         if (matches.length !== 1 || !block || matches[0].label !== block.label) throw denied()
         return { ...scope, label: block.label, original: undefined, limit: undefined }
@@ -910,7 +961,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
         const { route, key, identity } = action.target
         return `Website Edit target: ${action.label}\nWebsite: ${action.id}\nCheckpoint: ${identity.checkpoint}\nRoute: ${route}\nElement key: ${key}\nInstruction:`
       }
-      async function revise(change: Static<typeof Revision> | Static<typeof Restoration>, ctx: Parameters<typeof sessions.update>[1], correction?: () => Promise<void>) {
+      async function revise(change: Static<typeof Revision> | Static<typeof Restoration>, ctx: Parameters<typeof sessions.update>[1], correction?: EditAction & { expired: () => boolean }) {
         const { id, base, request } = change
         if (!correction && (caller.kind !== 'agent' || caller.session !== workspace)) throw denied()
         const tick = correction ? 'editDraft' : 'propose'
@@ -949,13 +1000,14 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           // Keep the confirmed checkpoint retryable until a person finishes it.
           if (row.checkpoint && !row.sharedBase && await git(repo, ['ls-tree', 'HEAD', `sites/${id}`]))
             throw forbidden('Sharing is incomplete. Ask a participant to retry Share first draft before editing.')
+          if (!input.source && !correction && !target) throw invalid('args', 'Supply complete website source for chat edits.')
           if (input.name !== previous.name || input.brand !== previous.brand || input.designSystem !== previous.designSystem)
             throw invalid('args', 'Keep the original name, brand and design pin.')
           const transitions = revisionTransitions(row, base, request)
           type Session = NonNullable<typeof row>
           const persist = async (apply: (current: Session) => Session) => {
             if (await access(tick) !== repo || (shared && (await sharedComposition(repo, id))?.base !== base)) throw denied()
-            await correction?.()
+            if (correction) await currentTarget(correction, ctx)
             ctx.abortSignal?.throwIfAborted()
             await sessions.update(rows => {
               const index = rows.findIndex(r => r.session === workspace)
@@ -972,12 +1024,12 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             await persist(failure.apply)
             throw invalid('args', failure.problem)
           }
-          await correction?.()
+          if (correction) await currentTarget(correction, ctx)
           const staging = target
             ? restoreSite(repo, id, base, target.record.checkpoint)
-            : recompose(repo, id, base, input)
+            : stageRevision(repo, id, base, input)
           const tree = await staging.catch(error => {
-            if (error instanceof CompositionFailure) return sourceFailure('Review pages and section identifiers before retrying.')
+            if (error instanceof SourceFailure) return sourceFailure(error.message)
             throw invalid('args', 'Draft staging unavailable. Check host storage and starter, then retry.')
           })
           if (correction) {
@@ -988,12 +1040,28 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               throw forbidden('Source mapping changed. Refresh Edit.')
           }
           const site = await git(repo, ['rev-parse', `${tree}:sites/${id}`])
-          const { failure, pageFailed } = await gateway.validate({ tree: site, paths: routePaths(input) }, ctx)
+          // Matching a literal to a unique copy value is only a hypothesis.
+          // Require the new render to change exactly that run before saving.
+          const verify = correction && input.source ? {
+            input, checkpoint: base, shared: false,
+            design: input.designSystem ? (await theme(repo, input.designSystem)).css : '',
+          } : undefined
+          const { failure, pageFailed, scene } = await gateway.validate({ tree: site, paths: routePaths(input), edit: verify }, ctx)
           if (failure && pageFailed) return sourceFailure(failure)
           if (failure) throw invalid('args', failure)
+          if (correction && verify) {
+            const { identity, route, key } = correction.target
+            const expected = structuredClone((await readEditScene(identity, ctx)).pages)
+            const run = expected.find(p => p.route === route)?.nodes.find(n => n.tag === 'text' && n.field?.key === key)
+            const field = resolveField(input, route, key)
+            if (!field || run?.tag !== 'text') throw denied()
+            run.text = field.value
+            if (!isDeepStrictEqual(expected, scene?.pages))
+              throw invalid('args', 'This text does not map to one rendered change. Use an Edit prompt instead.')
+          }
           if (await access(tick) !== repo) throw denied()
           ctx.abortSignal?.throwIfAborted()
-          await correction?.()
+          if (correction) await currentTarget(correction, ctx)
           const checkpoint = await git(repo, [...commitTree(caller.kind === 'person' ? caller.person : { session: workspace }), tree, '-p', base, '-m', summary])
           const ref = `refs/doable/first/${firstRequest(repo, workspace, null)}-edit/${checkpoint}`
           await git(repo, ['update-ref', ref, checkpoint])
@@ -1033,8 +1101,8 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
               ctx.abortSignal?.throwIfAborted()
             }).catch(error => {
               if (error instanceof AccessLost) throw forbidden('Creation access changed. Ask a project Admin to check your role.')
-              if (error instanceof DesignFailure || error instanceof GenerationFailure) throw invalid('args', error.message)
-              throw invalid('args', 'Could not prepare the website. Check page data and section identifiers before retrying.')
+              if (error instanceof SourceFailure || error instanceof DesignFailure || error instanceof GenerationFailure) throw invalid('args', error.message)
+              throw invalid('args', 'Could not prepare the website. Check website source and routes before retrying.')
             })
           await authorize()
           await sessions.update(rows => {
@@ -1349,6 +1417,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           if (caller.kind !== 'person') throw denied()
           return firstDraft(input, ctx, caller.person)
         },
+        verifySession: ({ checkpoint }, ctx) => verifySession(checkpoint, ctx),
         editScene: readEditScene,
         editSession: ({ checkpoint }, ctx) => render(checkpoint, ctx),
         commitEditText: async ({ receipt, proposal }, ctx) => {
@@ -1366,9 +1435,12 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           const saved = await revise({
             id, base: identity.checkpoint, request: receipt,
             input, summary: `Corrected ${route} ${key}`,
-          }, ctx, async () => { await currentTarget(action, ctx) })
+          }, ctx, action)
           const edit = await render(saved.checkpoint, ctx, true).catch(() => ({ problem: 'Checkpoint saved. Open Preview to see the current draft.' }))
-          return { ...saved, edit }
+          const verification = await verifySession(saved.checkpoint, ctx, true).catch(() => ({
+            checkpoint: saved.checkpoint, ...blockedCheck('Saved checkpoint could not be verified.'),
+          }))
+          return { ...saved, edit, verification }
         },
         reviseSession: revise,
         restoreSession: revise,
@@ -1412,14 +1484,24 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           await access('browse')
           const callerKey = callerKeyOf(caller)
           const visible = []
+          const canSeeDrafts = await access('createSite').catch(() => undefined)
           for (const row of sessions.value.value) {
             const { session, id } = row
-            if (!id || !hasSharedWebsite(row) || (row.project && row.project !== process.env.PI_DOABLE_PROJECT)) continue
+            if (!id || (row.project && row.project !== process.env.PI_DOABLE_PROJECT)) continue
+            // A checked first draft is a Website for this session, not a
+            // Shared revision. Keep it out of shared search and recent().
+            const draft = !hasSharedWebsite(row)
+            if (draft && (!canSeeDrafts || !row.sessionDraft || !row.checkpoint)) continue
             const child = await things.answerOf({ workspace: session, thing: session, callerKey }, ctx)
             if (!child?.ticks.includes('present') ||
               !child.above?.some((id) => id === process.env.PI_DOABLE_PROJECT)) continue
             const catalog = await things.answerOf({ workspace: session, thing, callerKey }, ctx)
-            if (catalog?.depth === 1 && catalog.ticks.includes('browse')) visible.push({ session, id })
+            if (catalog?.depth !== 1 || !catalog.ticks.includes('browse')) continue
+            if (!draft) visible.push({ session, id })
+            else if (catalog.ticks.includes('createSite')) {
+              const first = row.revisions?.[0]?.input
+              visible.push({ session, id, draftName: first?.name ?? first?.heading ?? id })
+            }
           }
           return visible
         },
@@ -1526,7 +1608,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
             ...(row?.id && { id: row.id, name: card ? card.name : row.id }),
           }
         },
-        startSession: async ({ id }, ctx) => {
+        startSession: async ({ id, model }, ctx) => {
           if (caller.kind !== 'person') throw denied()
           const repo = await access('createSite')
           const site = id ? (await catalogCards(repo)).find((s) => s.id === id) : undefined
@@ -1537,7 +1619,7 @@ export const serverWith = (resolve: Resolve = localProvider, editIO: EditIO = {}
           const { workspace: session } = await place.makeWorkspace({
             kind: SessionWorkspace.name,
             name: site?.name ?? 'Website idea',
-            input: { nameFromFirstMessage: true },
+            input: { nameFromFirstMessage: true, ...(model && { model }) },
           }, ctx)
           await sessions.update((rows) => [...rows, { session, project: process.env.PI_DOABLE_PROJECT as WorkspaceId, ...(id ? { id } : { creating: true }) }], ctx)
           return session

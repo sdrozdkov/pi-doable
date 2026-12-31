@@ -75,7 +75,7 @@ async function materialize(repo: string, id: string, rev: string, root: string) 
     })
     const data = stdout.toString('utf8')
     if (secret.test(data)) throw Error('Secret')
-    if (['.gitignore', 'landing.json', 'brief.json'].includes(path)) continue
+    if (['.gitignore', 'landing.json', 'brief.json', 'DESIGN.md'].includes(path)) continue
     if (required.delete(path)) {
       const original = await readFile(join(starter, path))
       const trusted =

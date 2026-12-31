@@ -3,14 +3,14 @@ import { PreviewLink, startPreviewRequest, type PreparedPreview } from './previe
 import { ErrorLine, type ThingViewProps, useAction } from '@earendil-works/pi-roam/v1/web'
 import type { Catalog } from './contract.ts'
 
-type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string; sessionDraft?: boolean }
+type Props = Pick<ThingViewProps<typeof Catalog>, 'held'> & { id: string; sessionDraft?: boolean; compact?: boolean }
 
 // Mount per website and workspace. Keep the grant in trusted native UI only.
 export function DraftPreview(props: Props) {
   return useDraftPreview(props).control
 }
 
-export function useDraftPreview({ held, id, sessionDraft }: Props) {
+export function useDraftPreview({ held, id, sessionDraft, compact }: Props) {
   const edit = held.can.editDraft
   const action = useAction(held)
   const [ticket, setTicket] = useState<PreparedPreview>()
@@ -39,7 +39,7 @@ export function useDraftPreview({ held, id, sessionDraft }: Props) {
   }
   const source = sessionDraft ? 'session draft' : 'personal draft'
   const label = {
-    initial: `Preview ${source}`,
+    initial: compact ? 'Run live' : `Preview ${source}`,
     failed: `Retry ${source} preview`,
     resume: `Resume ${source} preview`,
     expired: `Resume ${source} preview`,
@@ -47,7 +47,7 @@ export function useDraftPreview({ held, id, sessionDraft }: Props) {
   const launch = !edit ? null : ticket ? (
     <PreviewLink
       ticket={ticket}
-      label={`Open ${source} in new tab`}
+      label={compact ? 'Open live ↗' : `Open ${source} in new tab`}
       clear={(expired) => expired ? expire() : setTicket(undefined)}
     />
   ) : (

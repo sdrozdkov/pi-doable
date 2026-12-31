@@ -22,6 +22,16 @@ it('creating another website preserves the first shared website revision', async
   assert.deepEqual(git('rev-parse', 'HEAD:sites/studio'), studio)
 })
 
+it('rejects an unrecognized standalone lock before merging website dependencies', async (t) => {
+  const { repo, git, create } = await workspace(t)
+  git('reset', '--hard', 'HEAD')
+  writeFileSync(join(repo, 'sites/studio/pnpm-lock.yaml'), 'unexpected lock')
+  git('-c', 'user.name=Demo', '-c', 'user.email=test@example.org', 'commit', '-am', 'custom lock')
+  const before = git('rev-parse', 'HEAD')
+  await assert.rejects(create('Field'), /Unsupported website lock/)
+  assert.deepEqual(git('rev-parse', 'HEAD'), before)
+})
+
 it('creation cannot overwrite a modified shared package', async (t) => {
   const { repo, git, create } = await workspace(t)
   git('reset', '--hard', 'HEAD')

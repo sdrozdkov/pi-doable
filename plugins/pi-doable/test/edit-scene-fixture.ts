@@ -8,7 +8,9 @@ import { owner, testServer, thingsStore } from '@earendil-works/pi-roam/v1/testi
 import { Catalog, type Generation } from '../contract.ts'
 import { serverWith } from '../server.ts'
 
+import { legacyStyles } from '../legacy-edit.ts'
 export const smallDraft = {
+  source: { app: 'export default () => null', css: legacyStyles({ heading: 'Test', description: 'Test', cta: 'Test', assumptions: 'Test', pages: [] }).replace("@import './design.css';\n", ''), copy: '{}', design: 'Legacy snapshot' },
   heading: 'River School', description: 'Learn from local rivers', cta: 'View details', assumptions: 'Synthetic draft.',
   pages: [{ slug: 'about', title: 'About', sections: [{ id: 'times', kind: 'schedule', heading: 'Times',
     items: [{ id: 'morning', title: 'Morning', text: 'Open studios' }] }] }],
@@ -20,10 +22,10 @@ const smallPages = [
 ]
 
 export async function sceneFixture(t: TestContext, options: {
-  input?: Static<typeof Generation>; pages?: string[]; io?: Parameters<typeof serverWith>[1]; limit?: string
+  browserPort?: number; input?: Static<typeof Generation>; pages?: string[]; io?: Parameters<typeof serverWith>[1]; limit?: string
 } = {}) {
-  // No Preview listener, external traffic or real Compose credentials. Only
-  // the SSR boundary is synthetic; catalog, Git, Widget and scene store are real.
+  // Default to synthetic SSR. Only the opt-in browser test starts the
+  // installed plugin with a real Preview listener and disposable runners.
   for (const key in process.env) if (key.startsWith('PI_DOABLE_')) delete process.env[key]
   const { input = smallDraft, pages = smallPages, io, limit = '12' } = options
   let repo: string
@@ -37,7 +39,7 @@ export async function sceneFixture(t: TestContext, options: {
     },
     ...io,
   })
-  const server = await testServer({ facets: [{ name: 'doable.sites', facet }] }, bg)
+  let server = await testServer(options.browserPort ? { plugins: [resolve('.')] } : { facets: [{ name: 'doable.sites', facet }] }, bg)
   t.after(() => server.close(bg))
   const person = await owner(server, bg)
   const by = { kind: 'person' as const, person: person.person }
@@ -49,6 +51,11 @@ export async function sceneFixture(t: TestContext, options: {
   const tree = execFileSync('git', ['mktree'], { cwd: repo, input: '', encoding: 'utf8' }).trim()
   git('update-ref', 'HEAD', git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit-tree', tree, '-m', 'base').trim())
   Object.assign(process.env, {
+    ...(options.browserPort && {
+      PI_DOABLE_PORT: String(options.browserPort), PI_DOABLE_ORIGIN:'https://preview.test',
+      PI_DOABLE_PI_ORIGIN:'https://pi.test', PI_DOABLE_DRAFT_ORIGIN:'https://drafts.test',
+      ...(process.env.CHROME_BIN && {PI_DOABLE_CHROME:process.env.CHROME_BIN}),
+    }),
     PI_DOABLE_PROJECT: project, PI_DOABLE_REPO: repo, PI_DOABLE_STARTER: resolve('../../starter'), PI_DOABLE_EDIT_LIMIT: limit,
   })
   const catalog = await things.make({ workspace: project, kind: Catalog.name, name: 'Websites', input: {}, by }, bg)
@@ -56,6 +63,7 @@ export async function sceneFixture(t: TestContext, options: {
     const ref = await ctx.get(Catalog.contract, { workspace: project, thing: catalog })
     return ref.startSession!({}, ctx)
   }, bg, { principal: person })
+  if (options.browserPort) server = await server.restart(bg)
   const worker = { kind: 'worker', session: sessionOf(workspace) } as const
   const call = <T>(principal: PiRoamPrincipal, run: Parameters<typeof server.host.root<T>>[0]) =>
     server.host.root(run, bg, { principal })

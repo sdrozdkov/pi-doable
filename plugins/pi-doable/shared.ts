@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
+import { runVisualCheck } from './visual-check.ts'
 import { EditFailure } from './edit.ts'
 import { git, listWebsites } from './catalog.ts'
 
@@ -286,6 +287,24 @@ export async function draftPreviews(repo: string) {
       await rm(join(root, entry.name), { recursive: true, force: true })
   }
   return {
+    // A fresh immutable runner, never the live draft, a person's Preview,
+    // or a public port. Keep its idle lease until Chromium has exited.
+    async verify(tree: string, paths: string[], signal?: AbortSignal) {
+      const dir = await mkdtemp(join(root, 'check-'))
+      try {
+        await source(repo, tree, dir)
+        const { route, touch, alive } = await drafts.resolve(dir, { src: join(dir, 'src'), root, cpus, memory })
+        const lease = setInterval(touch, 500)
+        try {
+          const report = await runVisualCheck(dir, route, paths, signal)
+          if (!alive()) throw Error('Verification expired')
+          return report
+        } finally { clearInterval(lease) }
+      } finally {
+        await drafts.release(dir)
+        await rm(dir, { recursive: true, force: true })
+      }
+    },
     // One-shot generation gate: check the exact staged site, not a mutable
     // worktree. Use the same constrained pool and never issue a launch grant.
     async validate<T>(tree: string, paths: string[], render?: (pages: string[], css: string) => T) {

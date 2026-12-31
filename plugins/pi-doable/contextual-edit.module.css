@@ -1,4 +1,4 @@
-.tools { display:flex; flex:none; align-items:center; gap:8px; min-width:0; padding:4px 6px; border-bottom:1px solid var(--semantic-color-border-secondary); }
+.tools { display:flex; flex-wrap:wrap; flex:none; align-items:center; gap:8px; min-width:0; padding:4px 6px; border-bottom:1px solid var(--semantic-color-border-secondary); }
 .tools button, .tools select { font:inherit; color:inherit; background:transparent; border:0; border-radius:7px; min-height:34px; padding:4px 8px; }
 .tools select { max-width:40%; }
 .tools button { cursor:pointer; }
@@ -45,3 +45,12 @@
 
 .retryLookup { display:block; margin:4px 0; }
 .prompt .retryLookup, .inlineActions .retryLookup { padding:5px 7px; font:inherit; min-width:0; }
+
+.evidence { flex:none; max-height:45%; overflow:auto; padding:6px 10px; font-size:13px; overflow-wrap:anywhere; }
+.evidence summary { cursor:pointer; }
+.evidence figure { margin:12px 0; }
+.evidence img { display:block; max-width:100%; height:auto; margin:6px auto; }
+.live { position:absolute; inset:0; overflow:hidden; background:color-mix(in srgb,currentColor 7%,transparent); }
+.live iframe { position:absolute; top:0; border:0; transform-origin:top left; background:white; color-scheme:light; }
+.liveStatus { position:absolute; inset:0 0 auto; padding:10px; background:var(--semantic-color-background-canvas); }
+.liveStatus button { color:inherit; background:transparent; border:1px solid currentColor; padding:6px; border-radius:6px; cursor:pointer; }

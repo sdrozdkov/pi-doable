@@ -94,7 +94,7 @@ it('only a signed-in Participant can submit a private generation payload, never 
     assert.equal(ref.previewDraft, undefined)
     assert.equal(typeof ref.generateSession, 'function')
     await assert.rejects(ref.generateSession!({
-      heading: 'Team', description: 'A team site', assumptions: 'Demo only', cta: 'Meet us', pages: [],
+      source: { app: 'export default () => null', css: 'main{}', copy: '{}', design: 'Test' }, heading: 'Team', description: 'A team site', assumptions: 'Demo only', cta: 'Meet us', pages: [],
     }, c), /new Website session/i)
   })
   await k.holding(reader, project, thing, async ref => assert.equal(typeof ref.generate, 'undefined'))

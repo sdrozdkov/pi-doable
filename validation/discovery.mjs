@@ -182,8 +182,8 @@ export async function discover({ sessionOf, page, role, url, member, server, ctx
       await tab.getByRole('textbox', { name: 'Comment' }).fill('')
       await button('Switch website').press('Enter')
       await tab.getByRole('menuitem', { name: 'New' }).press('Enter')
-      await tab.getByText('This draft is visible in this session, not in the shared catalog.').waitFor()
-      assert.equal(await tab.getByText('Website idea', { exact: true }).count(), 1)
+      await tab.getByRole('region',{name:'New website'}).getByRole('textbox').waitFor()
+      assert.equal(await tab.getByText('Website idea', { exact: true }).count(), 0)
     }
     console.log('PASS search, list and return', tab.viewportSize())
   }
